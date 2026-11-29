@@ -152,15 +152,23 @@ class PlatformTests(unittest.TestCase):
         save_snapshot(self.root / 'data/server-resources.json', result)
         self.assertEqual(servers_snapshot(self.root)['servers'][1]['error_code'], 'timeout')
 
-    def test_retired_server_is_neither_probed_nor_returned(self):
-        old = {'schema_version': '1.0', 'servers': [{'id': 'server-139', 'status': 'online'}]}
-        probe = mock.Mock(return_value={'status': 'online'})
+    def test_all_three_servers_are_collected_saved_and_publicly_projected(self):
+        observed_at = '2026-10-28T00:00:00Z'
+        old = {'schema_version': '1.0', 'servers': [
+            {'id': 'server-139', 'status': 'online', 'observed_at': observed_at,
+             'cpu': {'usage_percent': 23}}]}
+        probe = mock.Mock(return_value={'status': 'online', 'observed_at': observed_at,
+                                       'cpu': {'usage_percent': 11}})
         result = collect(old, {}, {'timeout': 20}, collector=probe)
-        active = ['server-47', 'server-101']
+        active = ['server-47', 'server-101', 'server-139']
         self.assertCountEqual([call.args[0]['id'] for call in probe.call_args_list], active)
         self.assertEqual([row['id'] for row in result['servers']], active)
-        self.write('data/server-resources.json', old)
-        self.assertEqual([row['id'] for row in servers_snapshot(self.root)['servers']], active)
+        save_snapshot(self.root / 'data/server-resources.json', result)
+        projected = servers_snapshot(self.root, dt.datetime(2026, 10, 28, tzinfo=dt.timezone.utc))
+        self.assertEqual([row['id'] for row in projected['servers']], active)
+        self.assertEqual(projected['servers'][2]['name'], '科研服务器 139')
+        self.assertEqual(projected['servers'][2]['address'], '139.196.25.53')
+        self.assertEqual(projected['servers'][2]['cpu']['usage_percent'], 11)
 
     def test_http_routes_are_readonly_authenticated_and_never_collect(self):
         database = self.root / 'catalog.sqlite3'

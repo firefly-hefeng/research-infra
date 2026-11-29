@@ -2,6 +2,7 @@
 // The behavioral harness creates mock nodes on demand. Check the actual page too,
 // so a missing element or a replaced native dialog cannot silently pass those tests.
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const html = fs.readFileSync('web/index.html', 'utf8');
 const source = fs.readFileSync('web/app.js', 'utf8');
@@ -30,4 +31,9 @@ for (const id of ['nav-all-count', 'nav-favorite-count', 'nav-pending-count', 's
 check(/class="[^"]*\bagent-state\b/.test(html), 'Agent state selector must resolve');
 check(/<input\b[^>]*id="api-key"[^>]*type="password"/.test(html), 'API key input must remain masked');
 check(!html.includes('onclick='), 'Page events remain in the CSP-compatible external script');
+check(/<footer>.*<a href="\/auth\/account">飞书账号<\/a>.*<\/footer>/.test(html), 'Feishu account footer remains available');
+for (const file of ['app.js', 'graph.js', 'style.css', 'graph.css']) {
+  const version = crypto.createHash('sha256').update(fs.readFileSync('web/' + file)).digest('hex').slice(0, 12);
+  check(html.includes(`./${file}?v=${version}`), `${file} cache version must match its current SHA-256 prefix`);
+}
 console.log(`UI markup contracts: ${checks} assertions passed.`);

@@ -135,6 +135,7 @@ async function api(path, options = {}) {
   return data;
 }
 function renderLibraryNotice(message = '', retry = false) {
+  if (!$('papers-notice')) { if (message && retry) toast(message); return; }
   $('papers-notice').hidden = !message;
   $('papers-status').textContent = message;
   $('retry-papers').hidden = !retry;
@@ -402,7 +403,7 @@ function relatedPapers(paper) {
     a.paper.card.title.localeCompare(b.paper.card.title) || a.paper.id.localeCompare(b.paper.id)).slice(0, 3);
 }
 function paperSource(p) {
-  if (p.fulltext_available === true && p.bibliography?.fulltext_policy !== 'restricted') {
+  if (p.fulltext_available === true && (!p.bibliography || p.bibliography.fulltext_policy === 'public')) {
     return {url: `${API_BASE}/api/papers/${p.id}/pdf`, local: true};
   }
   const doi = p.card?.doi || p.bibliography?.doi;
@@ -616,7 +617,8 @@ $('grid-view').onclick = () => {$('papers').classList.remove('list'); $('grid-vi
 $('list-view').onclick = () => {$('papers').classList.add('list'); $('list-view').classList.add('selected'); $('grid-view').classList.remove('selected'); $('grid-view').setAttribute('aria-pressed', 'false'); $('list-view').setAttribute('aria-pressed', 'true');};
 $('guide-button').onclick = () => { if (canManage()) $('guide').showModal(); };
 $('close-guide').onclick = () => $('guide').close(); $('close-detail').onclick = () => $('detail').close();
-$('refresh').onclick = $('retry-papers').onclick = () => refresh();
+$('refresh').onclick = () => refresh();
+if ($('retry-papers')) $('retry-papers').onclick = () => refresh();
 $('copy-path').onclick = async () => {try {await navigator.clipboard.writeText(state.inbox); toast('路径已复制');} catch {toast('请手动复制上方路径');}};
 $('scan').onclick = async () => { $('scan').disabled = true; try {const r = await api('/api/scan', {method:'POST',body:'{}'}); await refresh(true); toast(`发现 ${r.added} 篇新论文，归档 ${r.duplicates} 份重复文件${r.skipped.length ? '；' + r.skipped.join('；') : ''}`);} catch(e){toast(e.message);} finally {$('scan').disabled = false;} };
 $('run').onclick = async () => {try {await api('/api/run', {method:'POST',body:'{}'}); toast('整理任务已启动'); await refresh(true);} catch(e){toast(e.message);}};

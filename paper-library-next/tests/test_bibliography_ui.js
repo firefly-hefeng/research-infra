@@ -22,8 +22,15 @@ async function run(pathname) {
   const ctx={document:{getElementById:node},window:{location:{pathname}},URL,console,
     setTimeout,clearTimeout,setInterval,clearInterval,fetch:async(url)=>{calls.push(url);return {status:200,ok:true,json:async()=>({ok:true})}}};
   vm.createContext(ctx);
-  vm.runInContext(source+"\nglobalThis.subject={bibliographyState,renderPapers,openPaper,api,setState:value=>state=value};",ctx);
+  vm.runInContext(source+"\nglobalThis.subject={bibliographyState,renderPapers,openPaper,api,paperSource,setState:value=>state=value};",ctx);
   const subject=ctx.subject;
+  const local = {id:'c'.repeat(64),fulltext_available:true,card:{}};
+  check(subject.paperSource(local).local===true);
+  check(subject.paperSource({...local,bibliography:{fulltext_policy:'public'}}).local===true);
+  for (const bibliography of [{},{fulltext_policy:null},{fulltext_policy:'unknown'},{fulltext_policy:'restricted'}]) {
+    check(subject.paperSource({...local,bibliography})===null);
+  }
+  check(subject.paperSource({...local,fulltext_available:false,bibliography:{fulltext_policy:'public'}})===null);
   const converted=subject.bibliographyState({papers:[raw],jobs:[],agent:{configured:false},running:false});
   check(converted.papers[0].bibliography_only===true);
   check(raw.card===null);

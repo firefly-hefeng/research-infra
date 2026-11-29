@@ -114,6 +114,26 @@ class ReleaseExtractionTests(unittest.TestCase):
             OP.extract_release(archive, self.root / 'duplicate-release', digest)
 
 
+class NamespaceProvisionTests(unittest.TestCase):
+    def test_incoming_member_buckets_keep_group_only_permissions(self):
+        group = mock.Mock(gr_gid=OP.SHARED_GID, gr_mem=['alice'])
+        account = mock.Mock(pw_uid=1001)
+        expected_mount = {'target': '/data/share', 'source': '10.0.0.202:/share', 'fstype': 'nfs'}
+        with mock.patch.object(OP, 'mount', return_value=expected_mount), \
+                mock.patch.object(OP.grp, 'getgrnam', return_value=group, create=True), \
+                mock.patch.object(OP.pwd, 'getpwnam', return_value=account, create=True), \
+                mock.patch.object(OP, 'new_directory') as create, \
+                mock.patch.object(Path, 'exists', return_value=False), \
+                mock.patch.object(Path, 'is_symlink', return_value=False):
+            OP.provision_namespaces()
+        self.assertEqual(create.call_args_list, [
+            mock.call(Path('/data/share/incoming'), 0, OP.SHARED_GID, 0o2755),
+            mock.call(Path('/data/share/incoming/alice'), 1001, OP.SHARED_GID, 0o2750),
+            mock.call(Path('/data/share/incoming/rmp'), 1001, OP.SHARED_GID, 0o2750),
+            mock.call(Path('/data/share/datasets/managed'), OP.UID, OP.SHARED_GID, 0o2755),
+            mock.call(Path('/data/share/models/managed'), OP.UID, OP.SHARED_GID, 0o2755)])
+
+
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Real inode/symlink rehearsal requires Linux')
 class MigrationGateTests(unittest.TestCase):
     def setUp(self):

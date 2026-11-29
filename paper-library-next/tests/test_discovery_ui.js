@@ -39,6 +39,7 @@ async function setup(pathname, papers, hash = '', options = {}) {
   let timer = 0, seed = 391;
   const document = {hidden: false, activeElement: {tagName: 'BODY'}};
   const node = id => {
+    if (options.missingNodes?.includes(id)) return null;
     if (!nodes.has(id)) {
       const events = new Map(), classes = new Set();
       let html = '', text = '';
@@ -493,6 +494,22 @@ async function relatedAndRetry() {
   check(app.node('papers-status').textContent.includes('上次读取') && !app.node('retry-papers').hidden, 'A failed refresh preserves the last good result');
 }
 
+async function missingNoticeAndRetry() {
+  let unavailable = true;
+  const app = await setup('/papers/', [paper(1)], '', {
+    missingNodes: ['papers-notice', 'papers-status', 'retry-papers'],
+    stateResponse: () => unavailable ? response({error:'temporarily unavailable'},503) : null
+  });
+  check(app.node('papers-notice') === null && app.node('retry-papers') === null,
+    'The fixture really omits the production notice and retry nodes');
+  check(app.node('toast').textContent.includes('暂时无法读取文献库'),
+    'A failed load degrades to toast when the notice is absent');
+  unavailable = false;
+  await app.refresh();
+  check(app.node('toast').textContent.includes('论文库已刷新'),
+    'Refresh and event binding still work without notice or retry nodes');
+}
+
 async function publicReading(pathname) {
   const collection = [bibliography(1, 'Speech'), paper(2, 'Other')];
   const app = await setup(pathname, collection, '#catalog');
@@ -541,6 +558,7 @@ async function publicReading(pathname) {
   }
   for (const pathname of ['/', '/papers/']) await publicReading(pathname);
   await relatedAndRetry();
+  await missingNoticeAndRetry();
   await sessionRecoveryFlow();
   for (const pathname of ['/', '/papers/']) await insightReading(pathname);
   await insightRefreshPreservesNotes();

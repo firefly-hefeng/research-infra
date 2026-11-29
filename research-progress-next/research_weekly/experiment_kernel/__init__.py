@@ -1,6 +1,5 @@
-"""Load the common scientific protocols from the source tree or the deployed package."""
-from pathlib import Path
+"""Self-contained scientific protocols synced from ``research-data-center-next/tools``.
 
-source = Path(__file__).resolve().parents[3] / "research-data-center-next" / "tools"
-if not (Path(__file__).parent / "research_experiment.py").is_file() and source.is_dir():
-    __path__.append(str(source))
+The reviewed implementations are vendored in this package so standalone
+production deployments never import source code from an adjacent portal tree.
+"""

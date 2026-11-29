@@ -22,7 +22,10 @@ def write_job_json(library, relative, value, secret=''):
     fd, name = tempfile.mkstemp(prefix='job-', suffix='.tmp', dir=path.parent)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-            os.chmod(name, 0o600)
+            if os.name != 'nt':
+                os.fchmod(stream.fileno(), 0o600)
+            else:
+                os.chmod(name, 0o600)
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())

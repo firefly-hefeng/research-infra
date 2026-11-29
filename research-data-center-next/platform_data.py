@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 SERVERS = (
     {'id': 'server-47', 'name': '科研服务器 47', 'address': '47.117.138.84'},
     {'id': 'server-101', 'name': '科研服务器 101', 'address': '101.132.97.146'},
+    {'id': 'server-139', 'name': '科研服务器 139', 'address': '139.196.25.53'},
 )
 MOUNTS = {'/', '/data', '/data/share', '/data/share_cold'}
 STALE_SECONDS = 300

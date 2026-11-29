@@ -20,8 +20,8 @@ for name in ('data/catalog.json','data/build-report.json','data/collection-confi
              'data/sources/public-assets-20261018.csv','data/sources/live-public-metadata.json'):
     assert '/data/users/' not in (root/name).read_text(encoding='utf-8'), 'Private source path in '+name
 files = [root/p for p in ['catalog.py','server.py','progress_proxy.py','ingestion.py','platform_data.py','compute_history.py','research_portfolio.py','README.md','AGENTS.md','.gitignore',
-    'resource_library.py','tools/sync_feishu_library.py','tools/prepare_feishu_library.py',
-    'data/library-taxonomy.json','data/feishu-library.json','data/feishu-library-editorial.json','data/workspace-docs.json','data/README.md',
+    'resource_library.py','resource_directory.py','tools/sync_feishu_library.py','tools/prepare_feishu_library.py',
+    'data/library-taxonomy.json','data/resource-directory.json','data/resource-taxonomy.json','data/feishu-library.json','data/feishu-library-editorial.json','data/workspace-docs.json','data/README.md',
     'tools/build_catalog.py','tools/build_inventory.py','tools/research_annotations.py','tools/build_research_guide.py','tools/collect_metadata.py','tools/path_migration.py','tools/agent_client.py','tools/direction_context.py','tools/package_release.py','tools/install_release.py','tools/check_docs.py','tools/verify_deployment.py',
     'data/catalog.json','data/build-report.json','data/collection-config.json',
     'data/resource-registry.json','data/resource-mapping.json','data/resource-mapping.csv','data/research-guide.json','data/research-portfolio.json',
