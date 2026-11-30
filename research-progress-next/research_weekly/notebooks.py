@@ -14,9 +14,17 @@ from .daily_reports import team_sharing_enabled
 from .experiment_observations import observation_counts, observation_detail, observations_page, preview_snapshot, recent_observations
 from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_uri
 from .notebook_projects import project_memberships
+from .eln_api import load_registry, registry_root
+from .eln_model import normalize_experiment, validate_experiment
 
 blueprint = Blueprint("notebooks", __name__, url_prefix="/api/notebooks")
 NOTE_FIELDS = ("question", "method", "result", "next_step")
+RECORD_FIELDS = {
+    "schema_version", "id", "experiment_id", "project_id", "kind", "name", "owner",
+    "collaborators", "times", "status", "question", "hypothesis", "purpose", "basic",
+    "datasets", "design", "execution", "results", "interpretation", "evidence", "gaps",
+    "missing_fields", "legacy", "provenance",
+}
 
 
 def config():
@@ -181,7 +189,7 @@ def normal_entry():
     if not request.is_json:
         abort(415, "实验记录须使用 application/json")
     data = request.get_json()
-    allowed = {"request_id", "title", "run_id", *NOTE_FIELDS}
+    allowed = {"request_id", "title", "run_id", "experiment_id", "observation_id", "record", *NOTE_FIELDS}
     if not isinstance(data, dict) or set(data) - allowed:
         abort(400, "实验记录字段无效")
     try:
@@ -200,6 +208,21 @@ def normal_entry():
     if run_id not in ("", None) and not valid_run_id(run_id):
         abort(400, "无效的 MLflow 运行编号")
     fields["run_id"] = run_id or None
+    for key in ("experiment_id", "observation_id"):
+        value = data.get(key)
+        if value not in (None, "") and (not isinstance(value, str) or len(value) > 256):
+            abort(400, f"{key} 格式无效")
+        if value not in (None, ""):
+            fields[key] = value
+    if data.get("record") is not None:
+        raw = data["record"]
+        if not isinstance(raw, dict) or set(raw) - RECORD_FIELDS:
+            abort(400, "record 含未定义的顶级字段")
+        record = normalize_experiment(raw)
+        errors = validate_experiment(record)
+        if errors:
+            abort(400, "record 结构化实验记录无效：" + ", ".join(errors))
+        fields["record"] = record
     return ident, fields
 
 
@@ -208,6 +231,23 @@ def replay(db, key, content):
     if row and row[2] != content:
         abort(409, "该请求编号已用于另一份记录")
     return entry_json(row) if row else None
+
+
+def validate_links(cfg, project_id, member_id, fields):
+    record = fields.get("record")
+    if record and record.get("project_id") != project_id:
+        abort(400, "record 不属于当前项目")
+    experiment_id = fields.get("experiment_id")
+    if experiment_id:
+        registry = load_registry(registry_root(cfg))
+        experiment = next((row for row in registry["experiments"] if row.get("id") == experiment_id), None)
+        if experiment is None or experiment.get("project_id") != project_id:
+            abort(404, "此项目中未找到该 ELN 实验")
+        if record and record.get("id") != experiment_id:
+            abort(400, "record 与 experiment_id 不一致")
+    observation_id = fields.get("observation_id")
+    if observation_id and observation_detail(cfg, project_id, member_id, observation_id) is None:
+        abort(404, "此项目与成员下未找到该目录实验")
 
 
 @blueprint.post("/<project_id>/<member_id>/entries")
@@ -221,6 +261,7 @@ def append(project_id, member_id):
         previous = replay(db, key, content)
     if previous:
         return jsonify(entry=previous), 200
+    validate_links(cfg, project_id, member_id, fields)
     if fields["run_id"]:
         reader = configured_reader(cfg, project_id, member_id)
         reader.check_run(fields["run_id"])

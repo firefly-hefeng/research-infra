@@ -5,7 +5,7 @@ import json
 import math
 import os
 import re
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from .tracking import PACKAGES, data_reference, experiment_name
 
@@ -22,9 +22,28 @@ def tracking_uri(cfg):
     return cfg.get("notebooks", {}).get("tracking_uri") or os.getenv("MLFLOW_TRACKING_URI", "")
 
 
+def http_url(value, *, base=False):
+    if not isinstance(value, str):
+        return None
+    try:
+        url = urlsplit(value)
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username or url.password
+                or url.query or (url.fragment and base)):
+            return None
+    except ValueError:
+        return None
+    return value.rstrip("/") if base else value
+
+
+def tracking_public_url(cfg):
+    notebooks = cfg.get("notebooks", {})
+    return http_url(notebooks.get("tracking_public_url"), base=True) or http_url(tracking_uri(cfg), base=True)
+
+
 class Reader:
     def __init__(self, cfg, project_id, member_id):
         self.uri = urlsplit(tracking_uri(cfg))
+        self.public_url = tracking_public_url(cfg)
         self.name = experiment_name(project_id, member_id)
 
     def request(self, endpoint, fields, *, post=False, allow_missing=False):
@@ -85,7 +104,7 @@ class Reader:
         if page_token:
             args["page_token"] = page_token
         result = self.request("runs/search", args, post=True)
-        runs = [project_run(r) for r in result.get("runs", [])
+        runs = [project_run(r, self.public_url) for r in result.get("runs", [])
                 if str(r.get("info", {}).get("experiment_id")) == experiment]
         token = result.get("next_page_token") or ""
         return {"tracking_status": "ok", "runs": runs, "more_runs": bool(token), "next_page_token": token}
@@ -98,7 +117,7 @@ class Reader:
         info = ((result or {}).get("run") or {}).get("info", {})
         if info.get("run_id") != run_id or str(info.get("experiment_id")) != experiment or info.get("lifecycle_stage") == "deleted":
             raise RunNotFound()
-        return project_run(result["run"])
+        return project_run(result["run"], self.public_url)
 
     def history(self, run_id, metric):
         self.check_run(run_id)
@@ -172,19 +191,50 @@ def run_datasets(run, tags):
     return rows
 
 
-def project_run(run):
+def metric_metadata(tags):
+    result = {}
+    for key, value in tags.items():
+        match = re.fullmatch(r"research\.metric\.(.+)\.(unit|aggregation|direction)", key)
+        if match:
+            result.setdefault(match.group(1), {})[match.group(2)] = value
+    return result
+
+
+def entities(raw):
+    # MlflowClient Run.to_dictionary uses mappings; Tracking REST uses key/value arrays.
+    if isinstance(raw, dict):
+        return dict(raw)
+    return {item["key"]: item["value"] for item in raw or []}
+
+
+def project_run(run, public_url=None):
     info = run["info"]
     data = run.get("data") or {}
-    tags = {t["key"]: t["value"] for t in data.get("tags", [])}
+    tags = entities(data.get("tags"))
     commit = tags.get("research.git.commit", tags.get("mlflow.source.git.commit", ""))
+    experiment = str(info.get("experiment_id") or "")
+    link = http_url(tags.get("research.mlflow_run_url"))
+    base = http_url(public_url, base=True)
+    if link is None and base and experiment:
+        link = base + "/#/experiments/" + quote(experiment, safe="") + "/runs/" + quote(info["run_id"], safe="")
     return {
         "id": info["run_id"], "name": info.get("run_name") or tags.get("mlflow.runName") or info["run_id"],
         "status": info.get("status"), "start_time": info.get("start_time"), "end_time": info.get("end_time"),
-        "params": {x["key"]: x["value"] for x in data.get("params", [])},
-        "metrics": {x["key"]: x["value"] for x in data.get("metrics", []) if finite(x.get("value"))},
+        "params": entities(data.get("params")),
+        "metrics": {key: value for key, value in entities(data.get("metrics")).items() if finite(value)},
+        "project_id": tags.get("research.project_id"), "member_id": tags.get("research.member_id"),
+        "experiment_id": tags.get("research.experiment_id"), "owner": tags.get("research.owner"),
+        "research_direction": tags.get("research.research_direction"), "hypothesis": tags.get("research.hypothesis"),
+        "data_version": tags.get("research.data_version"), "data_split": tags.get("research.data_split"),
+        "evaluation_protocol": tags.get("research.evaluation_protocol"), "code_version": tags.get("research.code_version"),
+        "eln_path": tags.get("research.eln_path"), "conclusion": tags.get("research.conclusion"),
+        "backfill": {"true": True, "false": False}.get(tags.get("research.backfill")),
+        "mlflow_experiment_id": experiment or None, "mlflow_run_url": link,
+        "metric_metadata": metric_metadata(tags),
+        "error": {"type": tags.get("research.error.type"), "summary": tags.get("research.error.summary")}
+                 if tags.get("research.error.type") else None,
         "git_commit": commit if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit) else None,
         "git_dirty": {"true": True, "false": False}.get(tags.get("research.git.dirty")),
-        "data_version": tags.get("research.data_version"),
         "capture": "autolog" if tags.get("research.capture") == "autolog" else None,
         "environment": run_environment(tags), "datasets": run_datasets(run, tags),
     }

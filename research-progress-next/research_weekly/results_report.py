@@ -47,18 +47,38 @@ def render(data):
     projects = {p["id"]: p for p in data["projects"]}
     directions = {d["id"]: d for d in data["directions"]}
     title = data.get("title") or "团队成果总结"
-    out = [f"# {safe(title)}", "", f"{safe(data['as_of'])}　·　{len(directions)} 个核心方向　·　{len(projects)} 个具体项目", "",
+    evidence_labels = {"controlled": "受控对照", "development": "开发/回顾评测",
+                       "engineering": "工程验收", "exploratory": "探索阶段"}
+    best_labels = {"comparable_best": "同协议最优", "single_high": "单次最高", "reliable": "可靠结果",
+                   "incomparable": "不可直接比较", "undetermined": "目前无法可靠判定"}
+    review_label = "人工审阅版" if data.get("review_status", "human_reviewed") == "human_reviewed" else "Agent 自动整理版"
+    out = [f"# {safe(title)}", "",
+           f"{safe(data['as_of'])}　·　{review_label}　·　{len(directions)} 个核心方向　·　{len(projects)} 个具体项目", "",
            safe(data["overview"]), "", citations(data.get("overview_source_ids")), "",
            " · ".join(f"[{safe(d['name'])}](#{anchor('direction', d['id'])})" for d in directions.values()), ""]
+    generation = data.get("generation", {})
+    if generation:
+        out += facts([("生成方式", generation.get("note")), ("基于扫描", generation.get("based_on_scan_at")),
+                      ("基线版本", generation.get("baseline_revision")), ("模型", generation.get("model")),
+                      ("输入指纹", generation.get("input_sha256"))]) + [""]
     out += ["## 核心方向", ""]
-    out += table(["主要研究方向", "代表性成果与适用范围", "当前阶段"], [
-        [f"[{safe(d['name'])}](#{anchor('direction', d['id'])})", safe(d["conclusion"]), safe(d["stage"])] for d in directions.values()])
+    out += table(["主要研究方向", "代表性成果与适用范围", "证据状态", "当前阶段"], [
+        [f"[{safe(d['name'])}](#{anchor('direction', d['id'])})", safe(d["conclusion"]),
+         safe(evidence_labels.get(d.get("evidence_status"), d.get("evidence_status"))), safe(d["stage"])]
+        for d in directions.values()])
     for d in directions.values():
         out += [f'<a id="{anchor("direction", d["id"])}"></a>', "", f"## {safe(d['name'])}", "", safe(d["conclusion"]), ""]
         if d.get("source_ids"):
             out += [citations(d["source_ids"]), ""]
         out += facts([("科学问题", d["question"]), ("主要技术路线", d["route"]), ("当前阶段", d["stage"]),
-                      ("验证范围", d.get("reliability")), ("需要补充", d.get("gaps"))]) + [""]
+                      ("证据状态", evidence_labels.get(d.get("evidence_status"), d.get("evidence_status"))),
+                      ("证据摘要", d.get("evidence_note")), ("验证范围", d.get("reliability")), ("需要补充", d.get("gaps"))]) + [""]
+        lead_figures = [f for ident in d.get("representative_ids", d["project_ids"])
+                        for g in projects[ident].get("physical", []) for f in g.get("figures", []) if f.get("featured")]
+        for f in lead_figures[:1]:
+            out += [f"#### 方向代表图：{safe(f.get('title') or '原始结果图')}", "",
+                    f"![{safe(f.get('title') or '原始结果图')}](https://rmp.wuwangwo.top/progress/{f['url']})", "",
+                    safe(f.get("caption")), "", location(f), ""]
         out += table(["所属项目", "负责人", "核心结论"], [
             [f"[{safe(projects[i]['name'])}](#{anchor('project', i)})", safe(projects[i]["owners"]), safe(projects[i]["conclusion"])]
             for i in d["project_ids"]])
@@ -66,24 +86,12 @@ def render(data):
             p = projects[ident]
             out += [f'<a id="{anchor("project", ident)}"></a>', "", f"### {safe(p['name'])}", "", safe(p.get("description")), "", safe(p["conclusion"]), "",
                     citations(p["source_ids"]), ""]
-            out += facts([("主要负责人", p.get("owners")), ("负责人依据", p.get("owner_basis")), ("科学问题", p.get("question")),
-                          ("路线", p.get("route")), ("次要关联", [directions[x]["name"] for x in p.get("secondary_direction_ids", [])]),
-                          ("当前阶段", p.get("stage")), ("最优判定", p.get("best")), ("重复验证与可靠结果", p.get("reliable")),
+            out += facts([("最优状态", best_labels.get(p.get("best_status"), p.get("best_status"))),
+                          ("最优判定", p.get("best")), ("证据状态", evidence_labels.get(p.get("evidence_status"), p.get("evidence_status"))),
+                          ("可靠性摘要", p.get("evidence_note")), ("重复验证与可靠结果", p.get("reliable")),
                           ("局限及风险", p.get("limits"))]) + [""]
-            review = p.get("evidence_review", {})
-            if review:
-                out += ["#### 实验原件复核", "", safe(review["limit"]), "", citations(review["source_ids"]), ""]
-                for item in review["tables"]:
-                    out += [f"**{safe(item['title'])}**", ""]
-                    out += table(list(map(safe, item["columns"])), [list(map(safe, row)) for row in item["rows"]])
-                    out += [safe(item["caption"]), "", citations(item["source_ids"]), ""]
-            for r in p.get("results", []):
-                out += [f"#### {safe(r['title'])}", "", safe(r.get("claim")), ""]
-                out += facts([("依据类型", r.get("evidence_type")), ("模型与版本", r.get("model")), ("数据与版本", r.get("dataset")), ("划分", r.get("split")),
-                              ("评价协议", r.get("protocol")), ("关键指标", r.get("metric")), ("基线", r.get("baseline")),
-                              ("与基线之差", r.get("delta")), ("实验或记录日期", r.get("date"))]) + ["", citations(r.get("source_ids")), ""]
             groups = p.get("physical", [])
-            figs = [f for g in groups for f in g.get("figures", [])]
+            figs = sorted((f for g in groups for f in g.get("figures", [])), key=lambda f: not f.get("featured"))
             for f in figs:
                 out += [f"#### {safe(f.get('title') or '原始结果图')}", "",
                         f"![{safe(f.get('title') or '原始结果图')}](https://rmp.wuwangwo.top/progress/{f['url']})", "",
@@ -92,9 +100,26 @@ def render(data):
                               ("坐标及对照", f.get("axes")), ("统计标注", f.get("statistics")), ("图表局限", f.get("limitations") or f.get("quality")),
                               (f.get("date_kind") or "日期", f.get("date")), ("原件 SHA-256", f.get("original_sha256") or f.get("sha256")),
                               ("展示图 SHA-256", f.get("sha256") if f.get("original_sha256") != f.get("sha256") and f.get("original_sha256") else None)]) + ["", location(f), ""]
-            if not figs and not review:
-                out += ["**缺失图表**　本项目尚无经核验、可在团队页面展示的原始结果图。", ""]
-            for source in (s for g in groups for s in g.get("sources", []) if s.get("table") or s.get("metrics")):
+            representative = list(p.get("representative_result_ids", []))
+            results = sorted(p.get("results", []), key=lambda r: representative.index(r["id"]) if r.get("id") in representative else len(representative))
+            for r in results:
+                out += [f"#### {safe(r['title'])}", "", safe(r.get("claim")), ""]
+                out += facts([("依据类型", r.get("evidence_type")), ("模型与版本", r.get("model")), ("数据与版本", r.get("dataset")), ("划分", r.get("split")),
+                              ("评价协议", r.get("protocol")), ("关键指标", r.get("metric")), ("基线", r.get("baseline")),
+                              ("与基线之差", r.get("delta")), ("实验或记录日期", r.get("date"))]) + ["", citations(r.get("source_ids")), ""]
+            review = p.get("evidence_review", {})
+            if review:
+                out += ["#### 实验原件复核", "", safe(review["limit"]), "", citations(review["source_ids"]), ""]
+                for item in review["tables"]:
+                    out += [f"**{safe(item['title'])}**", ""]
+                    out += table(list(map(safe, item["columns"])), [list(map(safe, row)) for row in item["rows"]])
+                    out += [safe(item["caption"]), "", citations(item["source_ids"]), ""]
+            if not figs:
+                out += ["**缺失图表**　本项目尚无经核验、可在团队页面展示的原始结果图；建议补充能直接比较核心科学问题的原图。", ""]
+            raw_sources = [s for g in groups for s in g.get("sources", []) if s.get("table") or s.get("metrics")]
+            if raw_sources:
+                out += ["<details>", "<summary>原始指标、配置摘要与表格补充</summary>", ""]
+            for source in raw_sources:
                 out += [f"#### {safe(source.get('title') or PurePosixPath(source['path']).name)}", "", location(source), ""]
                 out += facts([("指标", source.get("metrics")), ("读表说明", source.get("context")), ("原件日期", source.get("date"))]) + [""]
                 tab = source.get("table")
@@ -105,7 +130,11 @@ def render(data):
                     head = (tab.get("headers") or tab.get("columns")) if isinstance(tab, dict) else None
                     head = head or (list(rows[0]) if isinstance(rows[0], dict) else [f"列 {i+1}" for i in range(len(rows[0]))])
                     out += table(list(map(safe, head)), [[safe(r.get(k)) for k in head] if isinstance(r,dict) else list(map(safe,r)) for r in rows])
-            out += facts([("待补验证", p.get("gaps"))]) + [""]
+            if raw_sources:
+                out += ["</details>", ""]
+            out += facts([("主要负责人", p.get("owners")), ("负责人依据", p.get("owner_basis")), ("科学问题", p.get("question")),
+                          ("路线", p.get("route")), ("次要关联", [directions[x]["name"] for x in p.get("secondary_direction_ids", [])]),
+                          ("当前阶段", p.get("stage")), ("待补验证", p.get("gaps"))]) + [""]
     out += ["## 跨方向验证进展", ""]
     out += table(["方向", "当前证据能支持什么", "主要验证缺口"], [
         [safe(d["name"]), safe(d["reliability"]), safe(d["gaps"])] for d in directions.values()])

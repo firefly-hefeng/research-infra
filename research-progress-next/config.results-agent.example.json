@@ -1,0 +1,27 @@
+{
+  "summary": {
+    "mode": "api",
+    "api_base": "https://api.deepseek.com",
+    "model": "deepseek-v4-pro",
+    "api_key_env": "RESEARCH_MODEL_API_KEY",
+    "thinking": {"type": "enabled"},
+    "reasoning_effort": "max",
+    "max_tokens": 65536,
+    "timeout_seconds": 900,
+    "allow_remote_results": false
+  },
+  "results_agent": {
+    "enabled": true,
+    "seed_synthesis": "/data/rmp/research-progress/data/.state/results-agent-seed/synthesis.json",
+    "seed_physical": "/data/rmp/research-progress/data/.state/results-agent-seed/physical-evidence.json",
+    "seed_discovery": "/data/rmp/research-progress/data/.state/results-agent-seed/discovery-index.json",
+    "snapshots": [
+      "/data/share/public/rmp/.research-results-agent/101.json.gz",
+      "/data/share/public/rmp/.research-results-agent/47.json.gz"
+    ],
+    "output": "/data/rmp/research-progress/data/.state/research-results",
+    "status_file": "/data/rmp/research-progress/data/.state/research-results-agent-status.json",
+    "max_source_chars": 20000,
+    "max_prompt_chars": 350000
+  }
+}

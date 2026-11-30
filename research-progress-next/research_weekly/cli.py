@@ -57,6 +57,11 @@ def main():
     intake = sub.add_parser("process-uploads"); intake.add_argument("--once", action="store_true", help="处理一轮待整理周报后退出")
     progress = sub.add_parser('refresh-progress', help='汇总近期日报、周报和方向文书')
     progress.add_argument('--force', action='store_true', help='立即重试当前输入')
+    results = sub.add_parser('refresh-results', help='扫描后生成带原文依据的团队成果版本')
+    results.add_argument('--force', action='store_true', help='即使输入指纹未变也重新整理')
+    eln_report = sub.add_parser('build-eln-report', help='生成便携、可下钻的静态 ELN 报告')
+    eln_report.add_argument('--registry', help='ELN registry；缺省为 notebooks.eln_registry 或状态目录下的 eln/registry')
+    eln_report.add_argument('--output', help='报告目录；缺省为状态目录下的 eln/report')
     args = parser.parse_args()
     try:
         cfg = load_config(args.config); init_dirs(cfg, provision_members=args.cmd == "init")
@@ -109,6 +114,15 @@ def main():
         elif args.cmd == 'refresh-progress':
             from . import progress_digest
             print(json.dumps(progress_digest.refresh(cfg, force=args.force), ensure_ascii=False))
+        elif args.cmd == 'refresh-results':
+            from . import results_agent
+            print(json.dumps(results_agent.refresh(cfg, force=args.force), ensure_ascii=False))
+        elif args.cmd == 'build-eln-report':
+            from .eln_api import registry_root
+            from .eln_report import build_report
+            registry = Path(args.registry) if args.registry else registry_root(cfg)
+            output = Path(args.output) if args.output else cfg['roots']['state'] / 'eln' / 'report'
+            print(json.dumps(build_report(registry, output), ensure_ascii=False, sort_keys=True))
     except (ValueError, OSError, KeyError) as exc:
         print(f"失败：{exc}", file=sys.stderr)
         return 1

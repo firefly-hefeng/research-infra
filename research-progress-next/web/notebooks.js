@@ -70,9 +70,11 @@ const projectNotebooks = (() => {
   }
 
   function route(project, member) {
-    const params = new URLSearchParams({project});
+    const params = new URLSearchParams();
+    if (project) params.set('project', project);
     if (member) params.set('member', member);
-    location.hash = 'notebooks?' + params;
+    if (project && !member && workspace.querySelector('.eln-view')) params.set('view', 'project');
+    location.hash = 'notebooks' + (params.toString() ? '?' + params : '');
   }
   projectSelect.onchange = () => route(projectSelect.value);
   memberSelect.onchange = () => route(projectSelect.value, memberSelect.value);
@@ -622,7 +624,7 @@ const projectNotebooks = (() => {
     guide.append(node('summary','接入训练'));
     const download = node('a','下载 tracking.py');
     download.href = 'api/notebooks/tracking.py'; download.download = 'tracking.py';
-    const setup = node('p'); setup.append(download,'，放在训练脚本旁，在训练环境中运行 ',node('code','python -m pip install mlflow'),'。');
+    const setup = node('p'); setup.append(download,'，放在训练脚本旁，在训练环境中运行 ',node('code','python -m pip install mlflow==3.18.0'),'。');
     const server = node('p'); server.append('101 号机在启动训练前运行 ',node('code','export MLFLOW_TRACKING_URI=http://127.0.0.1:5050'),'。47 号机先建立到 101 号机的 SSH 隧道，再将该变量设为本机转发端口的地址。');
     const code = [
       'import mlflow',
@@ -798,6 +800,10 @@ const projectNotebooks = (() => {
     status.textContent = '正在读取实验记录本…';
     workspace.replaceChildren();
     const download = byId('notebook-download'); download.hidden=true;
+    if (params.get('experiment') || (!params.get('member') && (!params.get('project') || params.has('view')))) {
+      await labELN.open(params, {workspace, status, projectSelect, memberSelect, isCurrent:()=>current===version});
+      return;
+    }
     try {
       const books = await index(refresh);
       if (current !== version) return;
@@ -805,7 +811,7 @@ const projectNotebooks = (() => {
       const preferredBook = projects.find(p=>p.members.some(m=>m.observation_count>0));
       const askedProject = params.get('project'), askedMember = params.get('member');
       const project = askedProject ? projects.find(p => p.id === askedProject) : preferredBook || projects[0];
-      options(projectSelect, projects, project?.id, project ? '' : '选择项目');
+      options(projectSelect, projects, project?.id, '实验室总览');
       const members = project?.members || [];
       const member = askedMember ? members.find(m => m.id === askedMember) : members.find(m=>m.observation_count>0) || members[0];
       options(memberSelect, members, member?.id, member ? '' : '选择成员');

@@ -1,0 +1,17 @@
+{
+  "allowed_prefixes": [
+    "/data/users/",
+    "/data/share/",
+    "/data/rmp/research-progress/data/"
+  ],
+  "max_files": 200000,
+  "max_file_bytes": 2097152,
+  "max_text_bytes": 20000,
+  "roots": [
+    {
+      "project_id": "AD-S20",
+      "path": "/data/users/example/projects/registered-result-root",
+      "audience": "team"
+    }
+  ]
+}

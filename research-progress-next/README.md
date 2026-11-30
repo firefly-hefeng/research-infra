@@ -39,6 +39,29 @@ python -m research_weekly.build_results synthesis.json physical-evidence.json /p
 
 说明文字按学术审校方式维护。总览中的指标可经 `overview_source_ids` 定位。项目说明写清科学问题、比较对象、实测结果和验证边界。复读实验原件后，在项目的 `evidence_review` 中记录可支持的结论、局限、已查目录和引用。每张摘录表附列名、原值、单位、读表说明和来源编号。若仅有训练日报，说明最近一次可确认的进展及缺少的验证材料。网页和下载版使用同一套项目记录。
 
+项目的 `best_status` 分为 `comparable_best`（同协议最优）、`single_high`（单次最高）、`reliable`（可靠结果）、`incomparable`（不可直接比较）和 `undetermined`（目前无法可靠判定）；`best_result_ids` 与 `representative_result_ids` 指向项目内稳定的结果 ID。方向和项目的 `evidence_status` 分为受控对照、开发/回顾评测、工程验收和探索阶段，只描述证据形态，不作跨指标排名。`review_status` 区分人工审阅版与 Agent 自动整理版。
+
+从构建版本目录生成内嵌原图的离线 HTML：
+
+```bash
+python -m research_weekly.results_offline /path/to/state/research-results/<revision> 团队成果总结.html
+```
+
+### 每周成果 Agent
+
+本地 Agent 由节点扫描器和中心 DeepSeek worker 组成，不运行常驻模型服务。`results_scan.py` 只读遍历注册根目录，以 SQLite 保存文件指纹，原子生成私有 gzip 快照。注册示例见 `deploy/results-agent-roots.example.json`；`allowed_prefixes` 是硬边界，软链接、密钥、患者级材料、逐样本预测、录音、权重和缓存不进入团队文本。只有 `audience: "team"` 的聚合指标与必要文本片段可进入模型输入。
+
+```bash
+python -m research_weekly.results_scan scan --registry roots.json --node 101 --cache files.sqlite3 --out snapshot.json.gz
+python -m research_weekly.cli --config /path/to/config.json refresh-results
+```
+
+`results_agent` 配置项及完整示例见 `config.results-agent.example.json`。`seed_synthesis`、`seed_physical` 和可选 `seed_discovery` 是人工审阅基线，`snapshots` 列出双机快照，`output` 指向私有成果版本目录。worker 复用 `summary` 的模型与密钥设置，可用 `results_agent` 覆盖模型参数。远程 DeepSeek 必须显式开启 `summary.allow_remote_results: true`；密钥仍由 `/etc/research-weekly/environment` 注入。
+
+模型只能返回已有项目 ID、来源 ID 和连续原文引文。服务端逐字核对引文、拒绝跨项目扫描证据，保留原方向、归属、数值结果、冲突和图像；输入变化、非法最优状态、伪造引文或构建失败均不切换 `current`。自动版标明模型、输入指纹和扫描范围，不能把服务端校验理解为人工科学复核。状态回执默认在成果目录旁的 `research-results-agent-status.json`。
+
+`deploy/research-results-scan.service|.timer` 在每周一 08:30 扫描，`research-results-weekly.service|.timer` 在 09:20 汇总，均为带锁的 oneshot，`Persistent=true`。部署时由 `/etc/research-results-agent.env` 提供节点、注册表和快照路径，并核对服务器时区。手动验收可先运行一次 service，再检查回执和 timer；扫描失败或模型失败使本轮 service 非零退出，旧成果版本继续可读。
+
 ## 查阅历史方向文档
 
 周会用[四栏写作说明](deploy/knowledge/02-周报怎么写.md)。阶段复盘由实验室核心结论展开到研究主题、成员证据和原件，顶部三级金字塔在同一容器内桌面三列、移动纵向，显示四栏判断数、主题数、署名覆盖及层间联系数。新增的批量复盘与已有的近期自动整理可以分别运行。[阶段复盘与项目盘核对](experiments/lab-review.md)

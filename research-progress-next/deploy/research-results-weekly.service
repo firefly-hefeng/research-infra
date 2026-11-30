@@ -1,0 +1,26 @@
+[Unit]
+Description=Build the source-checked weekly team results edition with DeepSeek
+After=network-online.target research-weekly-summary.service
+RequiresMountsFor=/data/rmp/research-progress
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+WorkingDirectory=/data/rmp/research-progress
+EnvironmentFile=/etc/research-weekly/environment
+EnvironmentFile=-/etc/research-results-agent.env
+StateDirectory=rmp-results-agent
+StateDirectoryMode=0700
+ExecStart=/usr/bin/flock -n /var/lib/rmp-results-agent/weekly.lock /data/rmp/research-progress/.venv/bin/python -m research_weekly.cli --config /data/rmp/research-progress/config.server.json refresh-results
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/data/rmp/research-progress/data/.state /var/lib/rmp-results-agent
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=1G
+CPUQuota=100%
+TimeoutStartSec=45min

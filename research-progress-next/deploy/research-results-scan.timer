@@ -1,0 +1,9 @@
+[Unit]
+Description=Scan research result evidence every Monday
+
+[Timer]
+OnCalendar=Mon *-*-* 08:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

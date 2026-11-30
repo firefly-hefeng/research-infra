@@ -1,0 +1,24 @@
+[Unit]
+Description=Scan registered research result evidence for the weekly agent
+After=local-fs.target network-online.target
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+WorkingDirectory=/data/rmp/research-progress
+EnvironmentFile=/etc/research-results-agent.env
+StateDirectory=rmp-results-agent
+StateDirectoryMode=0700
+ExecStart=/usr/bin/flock -n /var/lib/rmp-results-agent/scan.lock /usr/bin/env ${RESULTS_PYTHON} -m research_weekly.results_scan scan --registry ${RESULTS_REGISTRY} --node ${RESULTS_NODE} --cache /var/lib/rmp-results-agent/files.sqlite3 --out ${RESULTS_SNAPSHOT}
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/rmp-results-agent /data/share/public/rmp/.research-results-agent
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=4G
+CPUQuota=100%
+TimeoutStartSec=45min

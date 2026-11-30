@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="assets/team-reading.css">
   <link rel="stylesheet" href="assets/team-inventory.css">
   <link rel="stylesheet" href="assets/notebook-reading.css">
+  <link rel="stylesheet" href="assets/eln.css">
   <script src="assets/progress-shell.js" defer></script>
   <script src="assets/d3.v7.min.js" defer></script>
   <script src="assets/rhythm.js" defer></script>
@@ -22,6 +23,7 @@
   <script src="assets/team-inventory.js" defer></script>
   <script src="assets/project-figures.js" defer></script>
   <script src="assets/team-hierarchy.js" defer></script>
+  <script src="assets/eln.js" defer></script>
   <script src="assets/notebooks.js" defer></script>
   <link rel="stylesheet" href="assets/research-results.css">
   <script src="assets/research-results.js" defer></script>
@@ -71,7 +73,7 @@
               </nav>
             </details>
             <a class="text-link" id="inventory-jump" href="#team?section=inventory">盘点原表 ↓</a>
-            <a id="framework-source" class="text-link" hidden target="_blank" rel="noopener noreferrer" aria-label="查看飞书原表">飞书原表 ↗</a>
+            <a id="framework-source" class="text-link" href="https://wcn5kauqqbj1.feishu.cn/base/XIVwbtMQ8aooPvsIgoBcVWBoncd?table=tblsbLoOmK401eac&amp;view=vewzQJi3fo" target="_blank" rel="noopener noreferrer" aria-label="查看飞书原表">飞书原表 ↗</a>
             <button type="button" id="hierarchy-refresh" class="secondary" aria-label="刷新总览">刷新</button>
           </div>
         </header>
@@ -139,7 +141,7 @@
     <section id="view-notebooks" class="view" aria-labelledby="notebooks-heading" hidden>
       <header class="page-heading"><div><h1 id="notebooks-heading">实验记录本</h1></div>
         <div class="project-actions">
-          <a class="primary" id="notebook-download" download hidden>下载实验本 .ipynb</a>
+          <a class="primary" id="notebook-download" href="#notebooks" download hidden>下载实验本 .ipynb</a>
           <button class="secondary" type="button" id="notebook-refresh">刷新记录本</button>
         </div>
       </header>

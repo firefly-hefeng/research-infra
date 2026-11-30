@@ -41,11 +41,18 @@ def check_refs(row, field, allowed):
         raise ValueError(f"{row.get('id', row.get('title'))}: unknown {field} {sorted(missing)}")
 
 
+BEST_STATUSES = {"comparable_best", "single_high", "reliable", "incomparable", "undetermined"}
+EVIDENCE_STATUSES = {"controlled", "development", "engineering", "exploratory"}
+REVIEW_STATUSES = {"human_reviewed", "automatic"}
+
+
 def assemble(catalogue, inventory, asset_dir):
     projects = index(catalogue["projects"], "project")
     records = index(catalogue["records"], "record")
     directions = index(catalogue["directions"], "direction")
     sources = index(catalogue["sources"], "source")
+    if catalogue.get("review_status", "human_reviewed") not in REVIEW_STATUSES:
+        raise ValueError("Invalid review status")
     owners = {r: row["project_id"] for r, row in records.items()}
     for row in records.values():
         if row["project_id"] not in projects:
@@ -58,12 +65,23 @@ def assemble(catalogue, inventory, asset_dir):
             raise ValueError(f"Inconsistent primary assignments for {d['id']}")
         check_refs(d, "representative_ids", members)
         check_refs(d, "source_ids", sources)
+        if d.get("evidence_status", "exploratory") not in EVIDENCE_STATUSES:
+            raise ValueError(f"Invalid evidence status for {d['id']}")
     for p in projects.values():
         if p["direction_id"] not in directions or p["direction_id"] in p.get("secondary_direction_ids", []):
             raise ValueError(f"Invalid direction assignment for {p['id']}")
         check_refs(p, "secondary_direction_ids", directions)
         if set(p["record_ids"]) != {r for r, owner in owners.items() if owner == p["id"]}:
             raise ValueError(f"Record assignments differ for {p['id']}")
+        if p.get("best_status", "undetermined") not in BEST_STATUSES:
+            raise ValueError(f"Invalid best status for {p['id']}")
+        if p.get("evidence_status", "exploratory") not in EVIDENCE_STATUSES:
+            raise ValueError(f"Invalid evidence status for {p['id']}")
+        result_ids = [row.get("id") for row in p.get("results", []) if row.get("id")]
+        if len(result_ids) != len(set(result_ids)):
+            raise ValueError(f"Repeated result id for {p['id']}")
+        for field in ("best_result_ids", "representative_result_ids"):
+            check_refs(p, field, result_ids)
         for row in [p, *p.get("results", [])]:
             if not row.get("source_ids"):
                 raise ValueError(f"Missing scientific source for {p['id']}")
