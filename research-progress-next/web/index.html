@@ -23,6 +23,8 @@
   <script src="assets/project-figures.js" defer></script>
   <script src="assets/team-hierarchy.js" defer></script>
   <script src="assets/notebooks.js" defer></script>
+  <link rel="stylesheet" href="assets/research-results.css">
+  <script src="assets/research-results.js" defer></script>
   <script src="assets/app.js" defer></script>
 </head>
 <body>
@@ -127,7 +129,7 @@
         </header>
         <p id="digest-status" class="digest-status" role="status">正在读取研究全景。</p>
         <nav class="digest-related" aria-label="相关研究资料">
-          <a class="text-link" href="direction-methods#algorithm-map">按算法查方法与结果 ↗</a>
+          <a class="text-link" href="#research">查看团队成果与证据 ↗</a>
           <a id="lab-review-link" class="text-link" href="api/lab-review" hidden>阅读阶段复盘与成员证据 ↗</a>
         </nav>
         <div id="digest-content"><p class="muted">基于近期报告，整理研究主线、已知结果、关键约束与下一步。</p></div>
@@ -150,37 +152,14 @@
       <div id="notebook-workspace"></div>
     </section>
 
-    <section id="view-notebooks" class="view" aria-labelledby="notebooks-heading" hidden>
-      <header class="page-heading"><div><h1 id="notebooks-heading">实验记录本</h1></div>
-        <div class="project-actions">
-          <a class="primary" id="notebook-download" download hidden>下载实验本 .ipynb</a>
-          <button class="secondary" type="button" id="notebook-refresh">刷新记录本</button>
-        </div>
-      </header>
-      <div class="panel notebook-selectors">
-        <label>项目<select aria-label="项目" id="notebook-project"></select></label>
-        <label>成员<select aria-label="成员" id="notebook-member"></select></label>
-      </div>
-      <p id="notebook-status" class="workspace-status" role="status"></p>
-      <div id="notebook-workspace"></div>
-    </section>
-
-    <section id="view-directions" class="view" aria-labelledby="directions-heading" hidden>
-      <header class="page-heading">
-        <div><h1 id="directions-heading">研究方向</h1><p>查阅各方向的研究问题、最近一次核对的结果和下一步实验。</p></div>
-        <div class="project-actions"><a href="direction-methods#algorithm-map" class="text-link">按算法查方法 ↗</a><a href="#research" class="secondary">查看研究成果</a></div>
-      </header>
-      <div id="direction-list" class="direction-list" aria-live="polite"></div>
-    </section>
-
     <section id="view-research" class="view" aria-labelledby="research-heading" hidden>
       <header class="page-heading">
         <div><h1 id="research-heading">成果管理</h1></div>
+        <a class="secondary" id="results-download" href="api/research-results/report.md" download>下载完整总结 ↓</a>
       </header>
-      <p id="research-status" class="muted" role="status">正在读取研究成果…</p>
-      <button id="research-retry" type="button" class="secondary" hidden>重新加载</button>
-      <a id="research-portal-link" class="text-link" hidden>在科研工作台查看成果</a>
-      <div id="research-portfolio"></div>
+      <section id="direction-list" class="direction-list" aria-label="历史引文原文" hidden></section>
+      <div id="results-live" role="status" class="muted"></div>
+      <div id="research-results"></div>
     </section>
 
     <section id="registration-panel" class="panel registration-panel" aria-labelledby="registration-heading" hidden>

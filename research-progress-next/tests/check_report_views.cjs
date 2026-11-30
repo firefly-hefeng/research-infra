@@ -143,10 +143,10 @@ async function main(){
       const workspace = await page.locator('.progress-workspace').boundingBox();
       assert.ok(tabs.y + tabs.height <= workspace.y + 1, 'progress navigation sits above the workspace');
       const sidebar = await page.locator('progress-sidebar').elementHandle();
-      const directionsLink = navigation.getByRole('link', { name: '研究方向' });
-      await directionsLink.click();
-      await page.locator('#view-directions').waitFor();
-      assert.equal(await directionsLink.getAttribute('aria-current'), 'page');
+      const resultsLink = navigation.getByRole('link', { name: '成果管理' });
+      await resultsLink.click();
+      await page.locator('#view-research').waitFor();
+      assert.equal(await resultsLink.getAttribute('aria-current'), 'page');
       const dailyLink = navigation.getByRole('link', { name: '提交日报' });
       await dailyLink.click();
       await page.locator('#view-daily').waitFor();
