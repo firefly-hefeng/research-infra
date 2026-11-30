@@ -1,0 +1,97 @@
+/* The output is the unit of observation. Keep its measurements and provenance together. */
+#view-notebooks > .notebook-selectors {
+  display: grid;
+  grid-template-columns: minmax(0,2fr) minmax(9rem,1fr);
+  max-width: 63rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#view-notebooks > .notebook-selectors select {width:100%}
+#notebook-status {margin:.6rem 0 1.1rem;color:#526073;font-variant-numeric:tabular-nums}
+#notebook-workspace {gap:.85rem}
+.notebook-auto {background:white}
+.notebook-auto > :first-child,.notebook-auto > .capture-header {margin-top:0}
+.capture-header {
+  display:flex;justify-content:space-between;align-items:center;gap:.6rem 1rem;
+  padding-bottom:.8rem;border-bottom:1px solid #e2e6ec;
+}
+.capture-header h2,.capture-selectors {margin:0}
+.capture-header .capture-selectors {min-width:0;max-width:65%}
+.capture-selectors label {display:flex;align-items:center;gap:.6rem;white-space:nowrap}
+.capture-selectors select {width:min(28rem,100%);text-overflow:ellipsis}
+.observation-heading {padding:1.15rem 0 .9rem;align-items:center}
+.observation-heading h3 {font-size:clamp(1.16rem,2vw,1.6rem);line-height:1.28;letter-spacing:-.025em;margin:.2rem 0}
+.observation-context {font-weight:650;color:#435168;font-size:.82rem}
+.observation-dateline {font-size:.8rem;color:#586577;font-variant-numeric:tabular-nums}
+.observation-heading .hub-tag {padding:.2rem .5rem;line-height:1.4}
+.observation-readings {
+  display:grid;grid-template-columns:minmax(0,2.4fr) minmax(13rem,1fr);
+  align-items:start;gap:clamp(1rem,2.4vw,2rem);
+}
+.observation-readings > :only-child {grid-column:1/-1}
+.observation-readings {margin-bottom:.85rem}
+.observation-readings > * {min-width:0}
+.observation-card h4 {margin:0;color:#253041;font-size:.98rem;line-height:1.5;font-weight:670}
+.observation-card .run-plot {background:white;border-color:#d5dce6;margin:0;padding:clamp(.65rem,1.4vw,1.15rem)}
+.observation-plot-heading {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.45rem .75rem}
+.observation-plot-heading label {display:flex;align-items:center;gap:.5rem;font-size:.78rem}
+.observation-plot-heading select {width:fit-content;max-width:100%;text-overflow:ellipsis}
+.curve-reading {display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem .8rem;padding:.55rem 0}
+.curve-series-name {font-weight:650;color:#394454}
+.curve-range {color:#505d71;font-size:.83rem;font-variant-numeric:tabular-nums}
+.curve-endpoints {display:flex;flex-wrap:wrap;gap:.3rem .85rem;margin:0;font-size:.84rem}
+.curve-endpoints > div {display:inline-flex;align-items:baseline;gap:.3rem}
+.curve-endpoints dt {color:#566477}
+.curve-endpoints dd {color:#263447;margin:0;font-variant-numeric:tabular-nums;font-weight:650}
+.observation-card .run-legend {color:#38465a}
+.observation-card .run-plot svg {max-height: none}
+.observation-card .observation-metrics {padding:.8rem 1rem;background:#f8fafc;border:1px solid #dce2e9;border-radius:8px}
+.observation-metrics .metric-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));margin:.4rem 0 0;gap:0 .8rem}
+.observation-metrics .metric-cards > div {border:0;border-radius:0;border-top:1px solid #dee4eb;background:transparent;padding:.55rem 0}
+.observation-metrics .metric-cards dt {display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;color:#465267;font-size:.8rem}
+.observation-metrics .metric-cards dt code {font-size:.72rem;color:#536275;background:transparent;padding:0}
+.observation-metrics .metric-cards dd {font-size:clamp(1.16rem,1.65vw,1.55rem);line-height:1.25}
+.observation-metrics .run-files,.observation-metrics .metric-note,.capture-limit {font-size:.82rem;color:#546073}
+.capture-limit,.metric-note {line-height:1.5;margin:.45rem 0 0}
+.capture-limit {padding:.35rem 0 .35rem .65rem;border-left:3px solid #d1a243}
+.observation-evidence {margin:1rem 0 .6rem}
+.observation-evidence h4 {margin-bottom:.42rem}
+.observation-evidence .run-files {padding:.48rem 0}
+.observation-evidence summary {font-size:.9rem}
+.fact-preview {margin-left:.65rem;color:#556376;font-size:.8rem;font-weight:400}
+.observation-reference > .secondary {display:inline-block}
+.notebook-section,.notebook-editor {min-width:0}
+.run-files pre {max-width:100%;overflow-x:auto}
+@media(max-width:860px) {
+  .observation-readings {grid-template-columns:minmax(0,1fr)}
+  .observation-metrics .metric-cards {grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
+}
+@media(max-width:600px) {
+  #view-notebooks > .notebook-selectors {grid-template-columns:minmax(0,1.65fr) minmax(5.5rem,1fr)}
+  #notebook-status {margin:.4rem 0 .6rem;font-size:.8rem}
+  .capture-header {display:grid;gap:.48rem}
+  .capture-header .capture-selectors {max-width:100%}
+  .capture-selectors select {width:100%;min-width:0}
+  .observation-heading {align-items:start;gap:.45rem;flex-wrap:wrap;padding:.7rem 0}
+  .observation-context,.observation-dateline {line-height:1.4}
+  .observation-heading h3 {font-size:1.18rem}
+  .observation-plot-heading {display:grid;gap:.2rem}
+  .observation-plot-heading label {display:grid;grid-template-columns:auto minmax(0,1fr);font-size:.76rem}
+  .curve-reading {gap:.25rem .65rem}
+  .curve-endpoints {gap:.25rem .7rem}
+  .observation-readings .run-axis,.observation-readings .run-axis-label {font-size:11px}
+  .observation-metrics .metric-cards {grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr))}
+  .fact-preview {margin-left:.4rem}
+}
+@media(max-width:380px) {
+  #view-notebooks > .notebook-selectors {grid-template-columns:minmax(0,1fr)}
+  .observation-plot-heading label {display:grid;grid-template-columns:minmax(0,1fr)}
+}
+
+.project-source-books:empty { display: none; }
+.project-source-books { margin: .65rem 1rem; }
+.notebook-source-links { list-style: none; margin: 0; padding: 0; }
+.notebook-source-links li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .65rem; }
+.notebook-source-links .text-link { white-space: normal; overflow-wrap: anywhere; }
+.notebook-source-links small { color: #526073; overflow-wrap: anywhere; }

@@ -2,9 +2,9 @@
 
 [独立电子实验记录本](experiments/README.md)
 
-桌面端左侧保留科研工作台主导航，下面可切换进度总览、研究方向、成果管理和报告提交等子页。手机端可横向滑动两行导航切换模块和子页。
+进度总览按团队登记的落地层级展示项目。卡片可按板块和阶段筛选，展开后查阅限制、下一步、关联成果和实验资料。成员日报、周报和研究全景可从“报告与复盘”进入。
 
-先用周报看阶段成果，再用日报查每日推进。研究全景从研究问题、关键发现、共同瓶颈和验证优先级统筹近况，方向脉络与原始文书放在后面。
+点击“盘点原表”可直接浏览、搜索和下载工作簿。卡片中的原表行号会跳到对应工作表并标出来源行。顶部导航还可切换到实验记录本、研究方向、成果管理和报告提交。
 
 | 常用入口 | 使用方式 |
 | --- | --- |
@@ -107,3 +107,36 @@ python3 -m venv .venv
 `research_brief` 另给出研究大局、关键发现、共同瓶颈和验证优先级；建议与报告中已有安排明确区分，均附促成判断的报告来源。D3 记录图将日报按日、周报按周展示，可以回到原件；图中计数仅代表归档报告。
 
 本次团队授权使用 DeepSeek 整理共享报告正文和方向文书；日报附件、周报原始二进制文件不进入进展模型。输出写入 `paths.team/progress-digest.json` 和同名 Markdown，旧版留在 `paths.state/progress-digest-history/`。首页和团队页在可见时每 30 秒读取。整理失败保留上一版并显示更新状态，默认 5 分钟后重试。可用 `refresh-progress --force` 手动重跑；源记录和成员归属保持不变。
+
+### 项目与成果盘点表
+
+进度总览的工作表预览、搜索和原件下载共用一份 XLSX。将附件按原名称放入 `paths.state/team-inventory/科研项目与成果盘点（含来源和负责人）.xlsx`，在已由门户保护的部署中开启 `security.team_reports_shared`。工作表由 openpyxl 只读解析。替换原件后，下次访问读取新内容。各工作表前两行依次为表名和说明，第 3 行为表头，后续行保留原 Excel 行号。
+
+`GET /progress/api/team-inventory` 返回表名、列、记录数和卡片所用的成果关联。`/progress/api/team-inventory/sheets/<序号>` 按 0 起算的工作表序号读取，支持 `q`、`offset`、`limit`（1–100）和 `row`（原 Excel 行号）。`/progress/api/team-inventory/workbook` 下载原件。
+
+候选记录的「归并后项目 ID」对应正式项目。对于尚待归并的候选，卡片只展示主机与登记目录完全一致、或主机与已核对成果的直接所在目录完全一致的来源线索。来源相互冲突时留在原表查阅。原表中的来源目录负责人和项目主力成员各自按原来源展示。
+
+「关键成果和文件」与正式项目的已核对关系存放在工作簿同目录的 `material-links.json`，连同原工作簿作为私有运行资料维护。文件格式为 `{"version":1,"links":[{"project_id":"<正式项目 ID>","name":"<项目材料或模型成果>","host":"<主机或来源>","path":"<关键文件或目录>"}]}`，三个来源字段均直接复制原单元格内容。替换工作簿时，旧映射只对成果名、来源和路径全部匹配的记录生效；新增材料或路径变更需核对实际归属后更新对应条目。缺文件、冲突、未登记项目及未获确认的材料均可在工作表中查阅。
+
+### 实验记录本的数据来源
+
+记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本；如果盘点表有明确关联，且来源记录本已有输出目录，项目卡片和空的正式记录本都提供来源入口。
+
+本地预览要复现目录采集结果，需要与共享索引配套的项目清册、成员编号和 `experiment-observations.sqlite3`。仅导入项目卡片或手记库不会带入实验目录。使用时间点快照时，在采集库同目录保存 `preview-capture-snapshot.json`，其中 `last_observed_at` 是最后采集时间，`captured_at` 是导出时间，均使用带时区的 ISO 8601 时间。预览页显示采集时间，并提供线上记录本入口。
+
+### 项目卡片里的图表
+
+在进度服务的 Python 环境中，从可读取的团队共享盘安装图表，然后刷新“团队进度”。下列命令在 `research-progress-next` 下执行。
+
+```sh
+python -m research_weekly.project_figures --config config.server.json --public-root /data/share/public
+```
+
+命令按已核对的项目目录重建当前图表清单，保存在 `paths.state/project-figures/`。目前包括以下材料。
+
+- **S20 认知障碍筛查**。在 `dengjixuan/ad_s20_20261111/` 核对 `manifests/weights_runtime.manifest.json` 的组件体积、文件总数与 `acceptance.json` 中的校验数量，展示不同运行组件的存储需求。
+- **空间音频定位与问答**。从 `liusizhe/rms-aqa-spatial-omni-20261025/runs/moss-w_only-s3407-C/metrics-step-*.json` 读取两个固定验证子集的聚合计数，按训练步数绘制 grounded Stage-2 准确率。分母或指标定义改变时，导入会提示重新核对。
+- **AD 可解释性总包**。在 `dengjixuan/ad_explainability_20261128_v1/verification/` 核对 JUnit 测试记录与验收汇总，按套件统计通过数量。此图描述软件验收。
+- **MOSS 分轨转写**。展示 `yanzicheng/MOSS/assets/Model_Architecture.png` 中 OpenMOSS 发布的基础模型架构，并保留发行包的 Apache-2.0 许可证。换图时须核对新版本及图源。
+
+成功安装的材料随项目卡片展开显示。服务沿用团队进度的共享设置，只提供已收录的图表和绘图数据。重新执行安装命令即可更新。

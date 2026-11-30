@@ -13,6 +13,10 @@ from .members import NameExists, registered_members, register
 from .lab_review_json import project as shared_review_json
 from .research_agent_api import agent as research_agent
 from .direction_methods import blueprint as direction_methods
+from .notebooks import blueprint as notebooks
+from .team_inventory import blueprint as team_inventory
+from .project_figures import blueprint as project_figures
+from . import team_framework
 
 
 def create_app(config_path=None):
@@ -22,6 +26,9 @@ def create_app(config_path=None):
     app = Flask(__name__, static_folder=None)
     app.register_blueprint(research_agent)
     app.register_blueprint(direction_methods)
+    app.register_blueprint(notebooks)
+    app.register_blueprint(team_inventory)
+    app.register_blueprint(project_figures)
     app.config.update(MAX_CONTENT_LENGTH=cfg['summary'].get('max_upload_bytes', 20 * 1024 * 1024) + 100_000,
                       RESEARCH=cfg)
 
@@ -65,13 +72,19 @@ def create_app(config_path=None):
 
     @app.get('/assets/<name>')
     def assets(name):
-        if name not in {'app.js', 'style.css', 'progress-shell.js', 'progress-shell.css', 'activity.js', 'activity.css', 'digest.js', 'digest.css', 'lab-review.css', 'direction-methods.css', 'd3.v7.min.js', 'D3-LICENSE', 'rhythm.js', 'rhythm.css'}:
+        if name not in {'app.js', 'style.css', 'progress-shell.js', 'progress-shell.css', 'activity.js', 'activity.css', 'digest.js', 'digest.css', 'lab-review.css', 'direction-methods.css', 'd3.v7.min.js', 'D3-LICENSE', 'rhythm.js', 'rhythm.css', 'team-hierarchy.js', 'notebooks.js', 'progress-projects.css', 'team-reading.css', 'notebook-reading.css', 'team-inventory.js', 'team-inventory.css', 'project-figures.js'}:
             abort(404)
         return send_from_directory(PROJECT / 'web', name)
 
     @app.get('/healthz')
     def health():
         return jsonify(status='ok')
+
+    @app.get('/api/team/framework')
+    def framework():
+        if not daily_reports.team_sharing_enabled(cfg):
+            raise PermissionError()
+        return jsonify(team_framework.read(cfg))
 
     def eligible(uid):
         if not isinstance(uid, str) or not ID.fullmatch(uid):

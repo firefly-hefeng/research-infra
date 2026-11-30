@@ -1,0 +1,87 @@
+#hierarchy-board {
+  grid-template-columns: minmax(190px, 21%) minmax(0, 1fr);
+  column-gap: clamp(20px, 2.4vw, 36px);
+}
+.manual-results .hub-results-title { margin-top: 0; }
+.manual-results .manual-group { gap: .7rem; }
+.manual-results .manual-group h3 { margin: .25rem 0 0; }
+.manual-project { background: white; }
+.manual-project > summary { padding: .85rem 1rem; gap: .42rem .35rem; }
+.manual-project .project-identity { flex-direction: column; align-items: start; gap: .2rem; }
+.project-identity small { padding: 0; background: none; color: #685831; letter-spacing: .01em; }
+.manual-project .project-identity b { font-size: 1.04rem; line-height: 1.42; }
+.project-preview, .project-inventory-preview, .project-card-footer { grid-column: 1 / -1; }
+.project-preview { display: block; font-size: .91rem; line-height: 1.6; color: #35404e; }
+.project-preview-label { margin-inline-end: .5rem; font-size: .79rem; font-weight: 650; color: #546172; }
+.project-preview-value,.project-contributors { font-weight: 400; }
+.project-inventory-preview:empty, .project-inventory:empty, .project-figures:empty { display: none; }
+.project-card-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .35rem .65rem; margin-top: .2rem; padding-top: .45rem; border-top: 1px solid #edf0f3;
+}
+.project-tags { align-items: center; gap: .25rem .55rem; }
+.project-section-name { font-size: .79rem; color: #505b6a; }
+.project-stage { white-space: normal; }
+.project-stage[data-stage="0"] { background: #f0ecf9; color: #564083; border-color: #dcd0ef; }
+.project-stage[data-stage="1"] { background: #e9f2fc; color: #204e86; border-color: #c5d9ef; }
+.project-stage[data-stage="2"] { background: #fff1d6; color: #76450b; border-color: #ead3a4; }
+.project-stage[data-stage="3"] { background: #fcece8; color: #813d29; border-color: #ebc6bc; }
+.project-stage[data-stage="4"] { background: #def3eb; color: #215c48; border-color: #b6ddcd; }
+.project-stage[data-stage="5"] { background: #e6f2f4; color: #205861; border-color: #bfdbdf; }
+.project-stage[data-stage="6"] { background: #f7eaf0; color: #72314f; border-color: #e6c8d6; }
+.project-contributors { font-size: .79rem; color: var(--muted); }
+.project-inventory, .project-figures:not(:empty) { margin: .85rem 1rem; }
+.project-inventory { border-top: 1px solid var(--line); padding-top: .7rem; }
+.project-inventory h4 { font-size: .94rem; margin: 0 0 .35rem; }
+.inventory-record { margin: 0; padding: .5rem 0; font-size: .89rem; }
+.inventory-record + .inventory-record { border-top: 1px solid #e6e8ec; }
+.inventory-record p { margin: .12rem 0; color: #495664; }
+.inventory-record summary { cursor: pointer; color: #2c3a49; }
+.inventory-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .3rem .85rem; margin: .65rem 0; }
+.inventory-facts dt { color: var(--muted); }
+.inventory-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inventory-origins { display: flex; flex-wrap: wrap; gap: .25rem .8rem; color: var(--muted); font-size: .82rem; }
+.inventory-row-link { font: inherit; color: #254e74; background: transparent; border: 0; padding: .18rem 0; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 850px) {
+  #hierarchy-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: .65rem; }
+}
+@media (max-width: 650px) {
+  #hierarchy-board:not(:has(.hub-filter-details[open], .hub-recent[open])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "facets recent" "results results";
+  }
+  .manual-project > summary { padding: .75rem .85rem; }
+  .project-card-footer { align-items: start; }
+  .inventory-facts { grid-template-columns: 1fr; gap: .1rem; }
+  .inventory-facts dd { margin-bottom: .35rem; }
+}
+.project-figure {
+  margin: 1rem 0 0;
+  padding-top: .9rem;
+  border-top: 1px solid #dce2e6;
+  min-width: 0;
+}
+.project-figure figcaption,
+.project-figure summary { font-size: .85rem; }
+.project-figure svg,
+.project-figure img {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  margin: .65rem 0;
+}
+.project-figure table {
+  border-collapse: collapse;
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+.project-figure th, .project-figure td {
+  padding: .25rem .5rem;
+  text-align: left;
+}
+.project-figure small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #526071;
+}
