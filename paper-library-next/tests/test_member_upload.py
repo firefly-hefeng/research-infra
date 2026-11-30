@@ -135,9 +135,14 @@ class MemberUploadTests(unittest.TestCase):
 
         class AuthStub(BaseHTTPRequestHandler):
             def do_GET(self):
-                self.send_response(204)
-                self.send_header('X-RMP-Subject', 'c' * 64)
-                self.send_header('X-RMP-Member-Name', quote('陆永骅'))
+                if (self.path == '/internal/mcp/member'
+                        and self.headers.get('Host') == 'platform.example:8443'
+                        and self.headers.get('Cookie') == 'rmp_session=abc'):
+                    self.send_response(204)
+                    self.send_header('X-RMP-Subject', 'c' * 64)
+                    self.send_header('X-RMP-Member-Name', quote('陆永骅'))
+                else:
+                    self.send_response(401)
                 self.end_headers()
             def log_message(self, *args):
                 pass
@@ -148,9 +153,11 @@ class MemberUploadTests(unittest.TestCase):
         fake_handler = SimpleNamespace(
             server=SimpleNamespace(server_address=('127.0.0.1', 4186)),
             client_address=('127.0.0.1', 12345),
-            headers={'Cookie': 'rmp_session=abc'},
+            headers={'Cookie': 'rmp_session=abc', 'Host': 'other.example'},
         )
-        with patch.dict(os.environ, {'PAPER_LOCAL_DEMO': '0', 'PAPER_MEMBER_AUTH_PORT': str(auth_srv.server_port)}):
+        with patch.dict(os.environ, {'PAPER_LOCAL_DEMO': '0',
+                                     'PAPER_MEMBER_AUTH_PORT': str(auth_srv.server_port),
+                                     'PAPER_PUBLIC_ORIGIN': 'https://platform.example:8443'}):
             subj, member_name = member_for(fake_handler)
         self.assertEqual((subj, member_name), ('c' * 64, '陆永骅'))
 

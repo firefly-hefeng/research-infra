@@ -24,8 +24,8 @@ def member_for(handler):
     # Only the development launcher enables its single, named local member.
     # A browser-provided name, subject or identity header is never authoritative.
     port = os.environ.get('PAPER_MEMBER_AUTH_PORT', '').strip()
-    origin_host = urlsplit(os.environ.get('PAPER_PUBLIC_ORIGIN', '')).hostname or ''
-    demo_host_ok = not origin_host or origin_host in ('127.0.0.1', 'localhost', '::1')
+    origin = urlsplit(os.environ.get('PAPER_PUBLIC_ORIGIN', ''))
+    demo_host_ok = not origin.hostname or origin.hostname in ('127.0.0.1', 'localhost', '::1')
     if (os.environ.get('PAPER_LOCAL_DEMO') == '1'
             and not port and demo_host_ok
             and handler.server.server_address[0] in ('127.0.0.1', '::1')
@@ -34,9 +34,12 @@ def member_for(handler):
     cookie = handler.headers.get('Cookie')
     if not port or not cookie:
         return '', ''
+    headers = {'Cookie': cookie}
+    if origin.netloc:
+        headers['Host'] = origin.netloc
     conn = http.client.HTTPConnection('127.0.0.1', int(port), timeout=3)
     try:
-        conn.request('GET', '/internal/mcp/member', headers={'Cookie': cookie})
+        conn.request('GET', '/internal/mcp/member', headers=headers)
         result = conn.getresponse()
         subject = result.getheader('X-RMP-Subject', '')
         if result.status == 204 and re.fullmatch(r'[0-9a-f]{64}', subject):

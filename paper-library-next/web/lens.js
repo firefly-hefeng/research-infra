@@ -223,6 +223,21 @@
     return items;
   }
 
+  function requestFailure(code, payload) {
+    const detail = payload?.message || payload?.error?.message || payload?.error;
+    const message = typeof detail === 'string' && !/^[a-z_]+$/i.test(detail) ? detail : '';
+    if (code === 401) {
+      const libraryLogin = payload?.login_required === true;
+      return { status: 'login', libraryLogin, message: libraryLogin
+        ? '请登录文献库后继续精读。' : '请重新登录飞书，再查看本篇精读。' };
+    }
+    if (code === 403) return { status: 'forbidden', message: message || '当前账号没有此篇精读的访问权限。' };
+    if (code === 429 || code === 408 || code >= 500) {
+      return { status: 'offline', message: `精读服务暂时无法响应（HTTP ${code}），请稍后再查看。` };
+    }
+    return { status: 'rejected', message: message || `精读请求未能完成（HTTP ${code}）。` };
+  }
+
   function render(view, data) {
     const { paper, folder, body, subtitle, modelBadge, modelLabel, reanalyze } = view;
     body.replaceChildren();
@@ -231,6 +246,10 @@
     const publicAbstract = data.coverage === 'public_abstract';
     const answerProof = item => publicAbstract ? null : proof(paper, item, restricted);
 
+    const modelHttp = data.status === 'error' && /^阅读模型返回 HTTP (\d{3})$/.exec(data.message || '');
+    const modelRejected = modelHttp && /^4/.test(modelHttp[1]) && !['408', '429'].includes(modelHttp[1]);
+    const needsSource = data.status === 'error' && /PDF|原件缺少|原件状态|核验原件/.test(data.message || '');
+    const modelOffline = data.status === 'error' && /阅读模型暂时无法连接|阅读模型返回 HTTP 5\d\d/.test(data.message || '');
     if (ready && data.model) {
       modelBadge.dataset.live = 'true';
       modelLabel.textContent = '当前模型 ' + data.model;
@@ -240,13 +259,34 @@
     } else {
       modelBadge.dataset.live = 'idle';
       modelLabel.textContent = {
-        queued: '队列生成中', loading: '正在加载', unavailable: publicAbstract ? '暂无公开摘要' : '原件不可用',
-        offline: '服务暂不可用', error: '需要重试', available: '等待分析'
+        queued: '正在生成', loading: '正在加载', unavailable: publicAbstract ? '缺少已核验公开摘要' : '原件不可用',
+        offline: '精读服务连接失败', login: '需要登录', forbidden: '访问受限', rejected: '请求失败',
+        error: modelRejected ? '模型请求被拒绝' : modelOffline ? '模型连接失败' : needsSource ? '原件待处理' : '分析未完成',
+        available: '等待分析'
       }[data.status] || '论文导读';
     }
 
-    reanalyze.disabled = data.status === 'loading' || data.status === 'queued' || data.status === 'unconfigured' || data.status === 'unavailable';
-    reanalyze.title = reanalyze.disabled ? modelLabel.textContent : (publicAbstract ? '基于出版方公开摘要重新生成导读' : '重新分析本篇论文');
+    const action = {ready: '重新分析', offline: '重新加载', error: '重试分析', login: data.libraryLogin ? '登录文献库' : '登录飞书'}[data.status];
+    reanalyze.hidden = reanalyze.disabled = !action || Boolean(modelRejected || needsSource);
+    reanalyze.textContent = action || '';
+    reanalyze.onclick = () => {
+      if (active !== view || reanalyze.disabled) return;
+      if (data.status === 'login') {
+        if (data.libraryLogin) {
+          const dialog = document.getElementById('login');
+          if (dialog && !dialog.open) {
+            dialog.addEventListener('close', () => refresh(view), {once: true});
+            dialog.showModal();
+          }
+        } else {
+          const { pathname, search, hash } = window.location;
+          window.location.assign('/auth/login?' + new URLSearchParams({return_to: pathname + search + hash}));
+        }
+      } else {
+        if (data.status === 'offline') render(view, { status: 'loading' });
+        refresh(view, data.status !== 'offline', ready);
+      }
+    };
 
     if (publicAbstract) {
       subtitle.textContent = data.message || (ready ? 'DeepSeek 导读仅依据出版方公开摘要。' : 'DeepSeek 将依据出版方公开摘要生成导读。');
@@ -259,7 +299,7 @@
       subtitle.textContent = data.message || ({
         queued: '已加入本机 DeepSeek 精读队列…',
         loading: '正在读取论文精读分析…',
-        unconfigured: '当前展示已提取中文导读；配置本机 DeepSeek 后支持全篇深度分析与专题追问。',
+        unconfigured: '请联系管理员配置阅读模型。',
         unavailable: '论文原件缺失，仅展示题录与已有导读。'
       }[data.status] || '');
     }
@@ -306,16 +346,7 @@
       sec.append(element('h2', '', `专题视角分析：${folder.name}`), element('p', 'pi-state-note',
         publicAbstract ? '正在分析出版方公开摘要…' : '正在后台阅读 PDF 并生成专题分析…'));
       article.append(sec);
-    } else if (data.status === 'error' || data.status === 'offline') {
-      appendDivider(article);
-      const errBox = element('div', 'pi-error-box');
-      errBox.append(element('p', '', data.message || '本次深读分析未能完成，请重试。'));
-      const retry = element('button', 'pi-pill pi-pill-outline', '重试分析');
-      retry.type = 'button';
-      retry.addEventListener('click', () => refresh(view, true, true));
-      errBox.append(retry);
-      article.append(errBox);
-    } else if (!publicAbstract) {
+    } else if (!publicAbstract && ['available', 'unconfigured'].includes(data.status)) {
       const qs = Array.isArray(folder.reading_questions) && folder.reading_questions.length ? folder.reading_questions : [];
       if (qs.length || folder.scope_rule) {
         appendDivider(article);
@@ -371,10 +402,12 @@
     try {
       const res = await fetch(apiRoot + '/community/lens?' + query, options);
       if (!current()) return;
-      if (res.status === 401 || res.status === 403) throw new Error('当前会话无法读取本篇精读分析。');
-      if (!res.ok) throw new Error('暂时无法连接精读分析服务。');
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!current()) return;
+      if (!res.ok) return render(view, requestFailure(res.status, data));
+      if (!data || typeof data.status !== 'string') {
+        return render(view, {status: 'offline', message: '精读接口未返回有效的分析状态，请稍后重新加载。'});
+      }
       document.dispatchEvent(new CustomEvent('paper-lens-state', {
         detail: { paperId: paper.id, folderId: folder.id, status: data.status }
       }));
@@ -385,8 +418,8 @@
       if (data.status === 'queued') {
         view.timer = setTimeout(() => refresh(view, false, false), 1800);
       }
-    } catch (error) {
-      if (current()) render(view, { status: 'offline', message: error.message || '精读分析暂时不可用。' });
+    } catch {
+      if (current()) render(view, { status: 'offline', message: '未能连接到文献精读服务，请检查网络后重新加载。' });
     }
   }
 
@@ -408,6 +441,7 @@
     const headingBox = element('div');
     headingBox.append(element('h3', '', 'AI 精读分析'));
     const subtitle = element('p', 'pi-ai-sub', '');
+    subtitle.setAttribute('role', 'status');
     headingBox.append(subtitle);
     titleWrap.append(headingBox);
 
@@ -442,9 +476,6 @@
         controller: new AbortController(),
       };
       active = view;
-      reanalyze.onclick = () => {
-        if (active === view && !reanalyze.disabled) refresh(view, true, true);
-      };
       render(view, { status: 'loading' });
       refresh(view);
     }
