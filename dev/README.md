@@ -12,7 +12,7 @@ powershell -ExecutionPolicy Bypass -File dev/start.ps1
 
 页面直接读取 `research-data-center-next/static/`、`research-progress-next/web/` 和 `paper-library-next/web/`；HTML/CSS/JS 修改后刷新即可，Python 修改需要重启进程。仓库与线上版本存在差异，本地不是生产服务器的完整镜像。
 
-`.local-dev/` 保存本地目录数据库、演示成员、报告、空论文库与日志，不纳入 Git。资源和算力页面展示仓库自带的元数据快照，不是实时监控。未连接模型服务或自动调度。论文 PDF 文本提取仍需要自行安装 Poppler；空库页面预览不需要。
+`.local-dev/` 保存本地数据库、演示成员、报告、论文库和日志，不纳入 Git。论文库初次创建时为空，可在文献页上传 PDF。开发入口以固定的本地成员测试 Star、私人标签和专题。资源和算力页面展示仓库自带的元数据快照。分类精读可按[文献模块说明](../paper-library-next/README.md)接入同机模型，自动调度默认关闭。原有论文整理流程的 PDF 文本提取需要 Poppler。
 
 `windows_locks.py` 仅由本地启动器注入到 Windows 子进程，使用真正的 Windows 文件锁。周报的原子写入显式保留 LF 换行，避免 Windows 转换为 CRLF 后重复提交误报冲突；Linux 行为不变。Linux 共享数据入库及冷备任务不在本地启动。
 

@@ -166,15 +166,16 @@ async function fullCollection(pathname) {
   await app.click('clear-filters');
   equal(node('category').value, unusual, 'Clear filters retains the category page');
   equal(idsIn(node('papers').innerHTML), [identifier(3)], 'Clear filters restores category papers');
+  const readingOrigin = app.location.hash;
   await app.click('open-fixture', {open: identifier(3)});
-  check(node('detail').open, 'Cards open the original reader');
+  check(node('detail').open && !node('library-view').hidden && app.location.hash === readingOrigin, 'Cards open paper details over the filtered catalog');
   check(node('detail-content').innerHTML.includes('Existing index'), 'Bibliography provenance remains visible');
   check(!node('detail-content').innerHTML.includes('下载原件'), 'Restricted bibliography does not expose a download');
   check(node('generate-reading').hidden, 'Bibliography does not acquire automatic reading actions');
   node('notes').value = 'Unsaved research note';
   await node('detail').dispatch('input', {target: {id: 'notes'}});
   await app.click('detail-tag-fixture', {detailTag: '语音'});
-  check(!node('detail').open && !node('library-view').hidden, 'Reader tag opens results and closes the reader');
+  check(!node('detail').open && !node('library-view').hidden, 'Reader tag closes the dialog and opens the catalog');
   equal(node('category').value, '', 'Reader tag searches across categories');
   check(app.location.hash.includes('tag='), 'Reader tag is linkable');
   await app.click('open-fixture', {open: identifier(3)});
@@ -456,7 +457,7 @@ async function sessionRecoveryFlow() {
   check(recovery && !recovery.hidden, 'Expired Feishu session exposes the preserved recovery banner');
   check(!app.node('login').open, 'Feishu expiration does not open the separate password dialog');
   const login = recovery.querySelector('a');
-  check(login.target === '_blank' && login.href.includes('return_to=%2Fpapers%2Fmanage%23catalog'), 'Recovery returns to the management route in a separate tab');
+  check(login.target === '_blank' && new URL(login.href, 'https://example.test').searchParams.get('return_to') === '/papers/manage#catalog', 'Recovery preserves the management catalog URL');
   equal(app.node('notes').value, 'Unsaved research note', 'Session expiration preserves the open note draft');
   expired = false;
   app.setPapers([{...paper(1),card:{...paper(1).card,updated_at:'2026-11-20'}}]);
@@ -492,6 +493,21 @@ async function relatedAndRetry() {
   unavailable = true;
   await app.refresh();
   check(app.node('papers-status').textContent.includes('上次读取') && !app.node('retry-papers').hidden, 'A failed refresh preserves the last good result');
+}
+
+async function linkedReaderDialog() {
+  const record = paper(1);
+  const linked = '#reader?paper=' + record.id + '&folder=clinical';
+  const app = await setup('/papers/', [record], linked);
+  check(app.node('detail').open && !app.node('discovery-view').hidden, 'Direct paper links open a native dialog over discovery');
+  check(app.node('detail-content').innerHTML.includes(record.card.title), 'The linked record is displayed');
+  equal(app.location.hash, linked, 'Opening the direct link preserves its paper and perspective');
+  await app.route('#reader?paper=' + record.id);
+  equal(app.location.hash, '#reader?paper=' + record.id, 'Removing the perspective from a link clears the previous selection');
+  await app.click('close-detail');
+  check(!app.node('detail').open && app.location.hash === '#discover', 'Closing a direct link returns to discovery');
+  await app.route('#reader?paper=' + identifier(2));
+  check(app.node('detail').open && app.node('detail-content').innerHTML.includes('这篇论文不在当前文献库中'), 'A missing linked paper explains how the lookup ended');
 }
 
 async function missingNoticeAndRetry() {
@@ -558,6 +574,7 @@ async function publicReading(pathname) {
   }
   for (const pathname of ['/', '/papers/']) await publicReading(pathname);
   await relatedAndRetry();
+  await linkedReaderDialog();
   await missingNoticeAndRetry();
   await sessionRecoveryFlow();
   for (const pathname of ['/', '/papers/']) await insightReading(pathname);
