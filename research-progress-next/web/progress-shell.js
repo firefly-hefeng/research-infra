@@ -15,6 +15,10 @@ class ProgressSidebar extends HTMLElement {
       server: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M12 6.5h5M12 17.5h5"/>',
       file: '<path d="M14 2H5v20h14V7l-5-5Zm0 0v5h5M8 12h8M8 16h8"/>',
       code: '<path d="m7 6-6 6 6 6m10-12 6 6-6 6m-3-15-4 18"/>',
+      search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+      users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"/>',
+      compass: '<circle cx="12" cy="12" r="9"/><path d="m15 9-2 4-4 2 2-4 4-2Z"/>',
+      menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
     };
     const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24">' + icons[name] + '</svg>';
     const primary = [
@@ -23,30 +27,54 @@ class ProgressSidebar extends HTMLElement {
       ['服务器资源', '/#servers', 'server'], ['原点文档', '/#documents', 'file'],
     ];
     const views = [
-      ['team', '进度总览'], ['directions', '研究方向'], ['research', '成果管理'],
-      ['daily', '提交日报'], ['upload', '提交周报'], ['knowledge', '使用说明'],
+      ['team', '进度总览', 'layers'], ['notebooks', '实验记录本', 'book'], ['directions', '研究方向', 'compass'], ['research', '成果管理', 'chart'],
+      ['daily', '提交日报', 'file'], ['upload', '提交周报', 'file'], ['knowledge', '使用说明', 'code'],
     ];
     this.innerHTML = `
-      <aside class="progress-rail" aria-label="主导航">
+      <div class="progress-rail">
+       <div class="hub-global"><div class="hub-global-inner">
         <a class="progress-brand" id="registry-link" href="/" aria-label="科研工作台首页">
-          ${icon('layers')}<span>科研工作台<small>SOUNEX LAB</small></span>
+          <span class="hub-mark">${icon('layers')}</span><strong>Sounex Hub</strong>
         </a>
+        <form class="hub-search" role="search" aria-label="搜索团队项目">
+          <button type="submit" aria-label="搜索项目">${icon('search')}</button>
+          <input type="search" aria-label="搜索项目名称、编号或成员" placeholder="搜索项目、编号或成员" maxlength="120" autocomplete="off">
+        </form>
+        <button class="hub-menu" type="button" aria-label="工作区菜单" aria-expanded="false" aria-controls="hub-global-links">${icon('menu')}</button>
+        <div class="hub-global-links" id="hub-global-links">
         <nav class="progress-modules" aria-label="科研工作区">
           ${primary.map(([label, href, symbol]) => href === '#team'
             ? `<a data-progress-section="team" aria-current="location">${icon(symbol)}${label}</a>`
             : `<a href="${href}">${icon(symbol)}${label}</a>`).join('')}
         </nav>
-        <nav class="progress-views" aria-label="科研进度导航">
-          ${views.map(([view, label]) => `<a data-progress-section="${view}">${label}</a>`).join('')}
-        </nav>
-        <div class="progress-help">
-          <a href="/#documents/workspace-guide">${icon('book')}如何使用</a>
-          <a href="/#agent">${icon('code')}Agent 接入</a>
+        <div class="progress-help"><a href="/#agent">${icon('code')}Agent 接入</a></div>
         </div>
-      </aside>`;
+       </div></div>
+       <div class="hub-tabs"><nav class="progress-views" aria-label="科研进度导航">
+         ${views.map(([view,label,symbol]) => `<a data-progress-section="${view}">${icon(symbol)}${label}</a>`).join('')}
+       </nav></div>
+      </div>`;
     for (const link of this.querySelectorAll('[data-progress-section]')) {
       link.href = home + '#' + link.dataset.progressSection;
     }
+    const form = this.querySelector('.hub-search'), search = form.querySelector('input');
+    form.onsubmit = event => {
+      event.preventDefault();
+      const q = search.value.trim();
+      location.href = home + '#team' + (q ? '?' + new URLSearchParams({q}) : '');
+    };
+    const menu = this.querySelector('.hub-menu');
+    const setMenu = open => menu.setAttribute('aria-expanded',String(open));
+    menu.onclick = () => setMenu(menu.getAttribute('aria-expanded') !== 'true');
+    this.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+        setMenu(false); menu.focus();
+      }
+    });
+    this.addEventListener('focusout', event => {
+      if (!this.contains(event.relatedTarget)) setMenu(false);
+    });
+    this.addEventListener('click', event => { if (event.target.closest('a')) setMenu(false); });
     this.updateSelection();
   }
 

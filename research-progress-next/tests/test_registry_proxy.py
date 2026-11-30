@@ -24,7 +24,8 @@ def test_proxy_respects_registry_boundary(field,status,monkeypatch):
     h=Handler();setattr(h,field,False);proxy.proxy_progress(h);assert h.result[0]==status
 
 @pytest.mark.parametrize('endpoint,length',[('/api/uploads',2),('/api/daily/uploads',2),('/api/members',2),
-                                            ('/api/daily/uploads',125_000)])
+                                            ('/api/daily/uploads',125_000),
+                                            ('/api/notebooks/H-001/alice/entries',2)])
 def test_proxy_routes_upload_without_forwarding_credentials(monkeypatch,endpoint,length):
     seen={}
     class Conn:
@@ -44,8 +45,29 @@ def test_proxy_routes_upload_without_forwarding_credentials(monkeypatch,endpoint
     assert h.result[0]==201 and seen['path']==endpoint and seen['body']==body
     assert 'Authorization' not in seen['headers'] and 'Cookie' not in seen['headers']
     assert seen['headers']['X-Requested-With']=='ResearchWeekly'
+    assert seen['headers']['Origin']=='http://127.0.0.1:8766'
+
+@pytest.mark.parametrize('endpoint',[
+    '/api/notebooks/H-001/alice', '/api/notebooks/H-001/alice/entries/',
+    '/api/notebooks//alice/entries', '/api/notebooks/H-001//entries',
+    '/api/notebooks/-H-001/alice/entries', '/api/notebooks/H-001/Alice/entries',
+    '/api/notebooks/H-001/a/entries', '/api/notebooks/H-001%2Fother/alice/entries',
+    '/api/notebooks/'+'a'*97+'/alice/entries', '/api/notebooks/H-001/'+'a'*33+'/entries'])
+def test_proxy_rejects_invalid_notebook_entry_paths(monkeypatch,endpoint):
+    def forbidden(*a,**kw):raise AssertionError('must not reach backend')
+    monkeypatch.setattr(proxy,'HTTPConnection',forbidden)
+    h=Handler();h.command='POST';h.path='/progress'+endpoint
+    proxy.proxy_progress(h);assert h.result[0]==405
+
+@pytest.mark.parametrize('method',['PUT','PATCH','DELETE'])
+def test_proxy_rejects_other_notebook_entry_methods(monkeypatch,method):
+    def forbidden(*a,**kw):raise AssertionError('must not reach backend')
+    monkeypatch.setattr(proxy,'HTTPConnection',forbidden)
+    h=Handler();h.command=method;h.path='/progress/api/notebooks/H-001/alice/entries'
+    proxy.proxy_progress(h);assert h.result[0]==405
 
 def test_proxy_rejects_unknown_write_and_large_payload():
     h=Handler();h.command='POST';h.path='/progress/api/team';proxy.proxy_progress(h);assert h.result[0]==405
     h.path='/progress/api/uploads';h.headers['Content-Length']='100001';proxy.proxy_progress(h);assert h.result[0]==413
     h.path='/progress/api/daily/uploads';h.headers.replace_header('Content-Length',str(proxy.DAILY_UPLOAD_MAX_BODY+1));proxy.proxy_progress(h);assert h.result[0]==413
+    h=Handler();h.command='POST';h.path='/progress/api/notebooks/H-001/alice/entries';h.headers['Content-Length']='100001';proxy.proxy_progress(h);assert h.result[0]==413

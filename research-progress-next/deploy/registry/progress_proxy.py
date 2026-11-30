@@ -1,8 +1,10 @@
 """Bounded /progress/ reverse proxy for the existing loopback-only registry."""
 from http.client import HTTPConnection, HTTPException
+import re
 from urllib.parse import urlsplit
 
 DAILY_UPLOAD_MAX_BODY = 20 * 1024 * 1024 + 100_000
+NOTEBOOK_ENTRIES = re.compile(r'/api/notebooks/[A-Za-z0-9][A-Za-z0-9_-]{0,95}/[a-z][a-z0-9_-]{1,31}/entries\Z')
 
 
 def proxy_progress(handler):
@@ -16,8 +18,8 @@ def proxy_progress(handler):
     path=parsed.path[len('/progress'):]
     if not path.startswith('/') or path.startswith('//') or '\\' in path:
         return handler._json({'error':'无效路径'},400)
-    if handler.command not in ('GET','HEAD','POST') or (handler.command=='POST' and path not in {'/api/uploads','/api/daily/uploads','/api/members'}):
-        return handler._json({'error':'该模块只接受姓名登记和日报、周报上传，其余内容只读'},405)
+    if handler.command not in ('GET','HEAD','POST') or (handler.command=='POST' and path not in {'/api/uploads','/api/daily/uploads','/api/members'} and not NOTEBOOK_ENTRIES.fullmatch(path)):
+        return handler._json({'error':'该路径不接受此操作'},405)
     body=None
     headers={}
     if handler.command=='POST':

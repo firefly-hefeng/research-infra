@@ -2,7 +2,7 @@
 
 入口：[科研平台](/#agent) · [接口与任务](agent-modules.md) · [平台回环 MCP](platform-mcp.md) · [建设现状](agent-status.md) · [机器合同](agent-contract.json) · [维护约定](agent-maintenance.md)。
 
-先按研究方向查已有成果、资料和近期进展，再沿来源读原报告与文献。打开[方向实验台](/progress/research-agent)，输入研究方向即可运行已登记的实验。结果按实验保存，列出原件、输入版本、计算方法、指标和局限。成员可把实验链接直接放进周报。业务[机器接口](agent-contract.json)与网页共用飞书登录和团队可见范围；统一 MCP 使用下述独立回环边界。
+整理全组进展先看团队页首屏的「落地层级」，沿飞书的层级、板块及项目顺序核对成果、限制和下一步。每个项目行可进入成员实验本，下方可追到日报、周报与原件。业务接口与网页共用飞书登录和团队可见范围。[团队进展](/progress/#team) · [电子实验记录本](/progress/#notebooks)
 
 <a id="access"></a>
 服务器上的 Agent 可将 `http://127.0.0.1:8772/mcp` 配置为 Streamable HTTP 服务，直接查询团队、成员、方向、方法、数据、算力、文档、文献和已有实验记录。个人电脑先按[平台回环 MCP](platform-mcp.md)建立 SSH 隧道，再连接转发后的本机地址。MCP 不另设身份层，不得经公网代理或非回环监听开放。
@@ -21,6 +21,8 @@ MCP 十个工具均为团队共享范围内的只读查询，不是逐人 RBAC �
 | Agent 无浏览器、浏览器工具禁止访问或电脑不在身边 | 成员在首页 Agent 区点击“下载研究上下文”，把本地文件路径交给 Agent。文件包含资料元数据、团队共享摘要和论文共享笔记，不含凭据、PDF、数据集、权重或日报附件 |
 
 上下文文件是**导出时刻的快照**。查看 `generated_at`、每个 `sources` 的状态及其数据观察时间；失败来源不是空数据。需要最新进展时重新导出。导出的资料、论文共享笔记和报告仍遵守原团队共享范围。
+
+离线包中的进展摘要可能引用项目。人工分类原表快照通过在线接口或回环 MCP 查看，成员实验本与训练运行通过已登录的实验本读取。
 
 已登录浏览器内的读取示例：
 
@@ -42,7 +44,14 @@ python tools/agent_client.py --base-url http://127.0.0.1:8765 library
 
 遇到 401、403、身份页 HTML 或重定向时，先核对访问方式，不能把它解释为“资料为空”或“token 必然填错”。`GET /api/session` 仅描述内层目录服务，不证明外层飞书会话有效。
 
-## 2. 从研究方向开始
+## 2. 按人工项目整理团队进展
+
+1. 用已登录浏览器读取 `GET /progress/api/team/framework`，或通过回环 MCP 的 `team_progress` 读取 `data.framework`。按原顺序使用落地层级和归并项目 ID，沿用所属板块。记下来源视图、采集时间和分类版本。框架缺失或材料无法指向现有项目时，保留待归类。
+2. 核对 `/progress/api/progress-digest`。仅当 `document.framework_revision` 与分类版本一致，才按 `document.directions[].id` 归并到项目。每条判断沿证据的 `source_id` 回到来源，核对原句、日期和报告人。项目基线与本周新增结果分别标明。
+3. 从「最近实验」进入项目成员实验本，或请求 `GET /progress/api/notebooks/observed?limit=6`。按 `project_id`、`member_id` 和 `observation_id` 查看来源目录、指标曲线、条件、数据和环境。引用时写清节点、来源文件、采集时间、指标横轴和哈希范围，并核对该项目的扫描覆盖。成员的手记、报告引文和 MLflow 运行各有自己的编号。
+4. 需要交付实验记录时，下载该成员的主实验本，或选中某条目录观测、某次 MLflow 运行下载独立 Jupyter 文件。在成员记录本中查看「项目进展原文」可追溯已归到此项目、由该成员提交的日报或周报。团队首页 Agent 区的离线上下文包只收录其合同列出的固定来源。目录观测和生成的实验本通过在线成员入口取得。[接口与训练接入](agent-modules.md#项目成员实验记录本)
+
+### 查询某个研究方向的资料
 
 **生成方向资料包。** 从首页 Agent 区下载研究上下文，在仓库的 `research-data-center-next` 目录运行。可输入方向 ID 或能唯一匹配的名称。默认输出适合阅读的 Markdown；JSON 保留证据 ID、报告原件链接、指标口径与各来源读取时间。
 
@@ -53,13 +62,13 @@ python tools/agent_client.py --snapshot /path/to/context.json direction "中文�
 
 要查看可选方向，使用同一客户端的 `directions` 命令。已授权的服务器也可使用 `--base-url http://127.0.0.1:8765` 代替 `--snapshot`。在线方向资料包只读文献目录 `/papers/api/catalog`，离线兼容已有的 `/papers/api/export` 快照。回环入口若没有转发独立论文服务，资料包会注明文献源未取得；完整的已登录浏览器导出可同时包含该源。
 
-阅读顺序为**研究问题和方向基线 → 同 ID 成果与验证边界 → 本期引用的成员报告 → 待核对的资料**。近期部分仅关联汇总里明确归属该方向的证据；覆盖期内没有关联报告时保留基线与日期。候选文献、数据、模型根据显示的关键词召回，每组默认显示 5 条，`--limit` 可调整至 25 条。团队是否已使用某份资料、适用协议与访问条件，需要从原报告或归档工件确认。输出的原件链接继续使用飞书登录和原授权。
+读方向资料包时，先看研究问题与基线，再查同 ID 成果、验证范围、本期引用的成员报告及待核对的资料。方向资料包与团队项目可能使用不同编号，近期关联沿用明确的 ID 和证据。候选文献、数据、模型根据显示的关键词召回，每组默认显示 5 条，`--limit` 可调整至 25 条。团队是否已使用某份资料、适用协议与访问条件，需要从原报告或归档工件确认。输出的原件链接继续使用飞书登录和原授权。运行已登记的方向实验可使用[方向实验台](/progress/research-agent)。
 
 | 需要了解什么 | 先读哪里 | 再追到哪里 |
 | --- | --- | --- |
 | 已有成果与适用范围 | `/api/platform/research` | 方向、报告、代码与评估来源；不同人群、划分和量纲不直接比较 |
 | 数据与模型基础 | `/api/platform/library` | `registry_id` 对应的 `/api/resource-mapping/{id}`、来源卡与飞书原表。分类在客户端筛选，library 不接收筛选参数 |
-| 成员与方向近期进展 | `/progress/api/progress-digest` | `/progress/api/directions`、`/progress/api/team/activity` 及返回的原件链接 |
+| 团队项目与近期进展 | `/progress/api/team/framework` | 同一分类版本的 `/progress/api/progress-digest`、项目实验本及 `/progress/api/team/activity` 中的原件 |
 | 文献与依据 | `/papers/api/export` | `/papers/api/state`、论文 ID、证据页码及允许访问的 PDF；`/api/platform/literature` 只是资料卡参考来源索引 |
 | 重要文书与资源 | `/api/workspace-docs`、`/api/platform/servers` | 飞书原件及算力周月报；存储路径与负载快照不代表有运行授权 |
 

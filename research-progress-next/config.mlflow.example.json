@@ -1,0 +1,8 @@
+{
+  "notebooks": {
+    "tracking_uri": "http://127.0.0.1:5050",
+    "tracking_public_url": "http://127.0.0.1:5050",
+    "backend_store_uri": "sqlite:///var/mlflow/tracking.db",
+    "artifacts_destination": "var/mlflow/artifacts"
+  }
+}

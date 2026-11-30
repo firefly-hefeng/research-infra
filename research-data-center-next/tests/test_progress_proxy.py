@@ -30,7 +30,8 @@ class Handler:
 
 class ProgressProxyTests(unittest.TestCase):
     def test_only_explicit_intake_endpoints_forward(self):
-        endpoints = {'/api/uploads': b'{}', '/api/daily/uploads': b'a' * 125_000, '/api/members': b'{}'}
+        endpoints = {'/api/uploads': b'{}', '/api/daily/uploads': b'a' * 125_000, '/api/members': b'{}',
+                     '/api/notebooks/H-001/alice/entries': b'{}'}
         for endpoint, body in endpoints.items():
             with self.subTest(endpoint=endpoint):
                 conn=mock.Mock();response=conn.getresponse.return_value
@@ -48,6 +49,7 @@ class ProgressProxyTests(unittest.TestCase):
                 self.assertNotIn('Authorization',kwargs['headers'])
                 self.assertNotIn('Cookie',kwargs['headers'])
                 self.assertEqual(kwargs['headers']['X-Requested-With'],'ResearchWeekly')
+                self.assertEqual(kwargs['headers']['Origin'],'http://127.0.0.1:8766')
                 conn.close.assert_called_once()
 
     def test_denied_origins_auth_and_extra_writes_never_connect(self):
@@ -56,10 +58,17 @@ class ProgressProxyTests(unittest.TestCase):
                 handler=Handler('/api/members');setattr(handler,field,False)
                 progress_proxy.proxy_progress(handler)
                 self.assertIn(handler.result[0],(401,403))
-            for endpoint in ['/api/daily','/api/members/alice','/api/daily/uploads/','/api/summarize']:
+            for endpoint in ['/api/daily','/api/members/alice','/api/daily/uploads/','/api/summarize',
+                             '/api/notebooks/H-001/alice', '/api/notebooks/H-001/alice/entries/',
+                             '/api/notebooks//alice/entries', '/api/notebooks/H-001//entries',
+                             '/api/notebooks/-H-001/alice/entries', '/api/notebooks/H-001/Alice/entries',
+                             '/api/notebooks/H-001/a/entries', '/api/notebooks/H-001%2Fother/alice/entries',
+                             '/api/notebooks/' + 'a' * 97 + '/alice/entries',
+                             '/api/notebooks/H-001/' + 'a' * 33 + '/entries']:
                 handler=Handler(endpoint);progress_proxy.proxy_progress(handler)
                 self.assertEqual(handler.result[0],405)
             limits = {'/api/uploads': 100_000, '/api/members': 100_000,
+                      '/api/notebooks/H-001/alice/entries': 100_000,
                       '/api/daily/uploads': progress_proxy.DAILY_UPLOAD_MAX_BODY}
             for endpoint, limit in limits.items():
                 with self.subTest(endpoint=endpoint):
@@ -67,6 +76,14 @@ class ProgressProxyTests(unittest.TestCase):
                     handler.headers.replace_header('Content-Length', str(limit + 1))
                     progress_proxy.proxy_progress(handler)
                     self.assertEqual(handler.result[0], 413)
+            conn.assert_not_called()
+
+    def test_notebook_entries_reject_other_write_methods(self):
+        with mock.patch.object(progress_proxy,'HTTPConnection') as conn:
+            for method in ['PUT','PATCH','DELETE']:
+                handler=Handler('/api/notebooks/H-001/alice/entries');handler.command=method
+                progress_proxy.proxy_progress(handler)
+                self.assertEqual(handler.result[0],405)
             conn.assert_not_called()
 
 

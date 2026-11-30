@@ -53,7 +53,7 @@ const server=http.createServer((request,response)=>{
     const filename=url.pathname.endsWith('/1')?'evidence.txt':url.pathname.endsWith('/2')?'results.pdf':'2026-11-14.md';
     response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'});return response.end('synthetic source bytes');
   }
-  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|team-reading\.css|notebook-reading\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if(url.pathname==='/platform-theme.css')filename='../../research-data-center-next/static/platform-theme.css';
   if(url.pathname==='/astronomy/hubble-1024.webp')filename='../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if(!filename){response.writeHead(404);return response.end();}
@@ -73,6 +73,24 @@ async function main(){
       await page.goto(base+'/progress/#team?week=2026-W45');
       const he=()=>page.locator('#daily-feed [data-member="he"]');
       await he().locator('dd').getByText(fields.done,{exact:true}).waitFor();
+      const originalAddress=page.url(), contents=page.locator('#team-contents');
+      await contents.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      const weeklyJump=contents.getByRole('link',{name:'成员周报'});
+      assert.equal(new URL(await weeklyJump.evaluate(a=>a.href)).hash.includes('week=2026-W45'),true);
+      await weeklyJump.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.activeElement.id==='weekly-heading');
+      assert.equal(await contents.evaluate(el=>el.open),false);
+      assert.match(await page.locator('#activity-week').innerText(),/2026-W45/);
+      await page.goBack();
+      assert.equal(page.url(),originalAddress);
+      await contents.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      await contents.getByRole('link',{name:'成员日报'}).focus();
+      await page.keyboard.press('Escape');
+      assert.equal(await contents.evaluate(el=>el.open),false);
+      assert.equal(await contents.locator('summary').evaluate(el=>document.activeElement===el),true);
       assert.equal(await he().getAttribute('open'),'');
       assert.equal(await he().locator('dl > div').count(),4);
       assert.equal(await he().locator('a[download]').count(),3);
@@ -104,21 +122,17 @@ async function main(){
       const primary = page.getByRole('navigation', { name: '科研工作区' });
       const navigation = page.getByRole('navigation', { name: '科研进度导航' });
       const teamLink = primary.getByRole('link', { name: '团队进度' });
+      const menu=page.getByRole('button',{name:'工作区菜单'});
+      if (await menu.isVisible()) await menu.click();
       assert.deepEqual(await primary.getByRole('link').allTextContents(),
         ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '原点文档']);
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
       assert.equal(await navigation.getByRole('link', { name: '进度总览' }).getAttribute('aria-current'), 'page');
       const rail = await primary.boundingBox();
       const workspace = await page.locator('.progress-workspace').boundingBox();
-      if (width > 520) {
-        assert.ok(rail.width > 0 && rail.x + rail.width <= workspace.x + 1, 'navigation stays left of the workspace');
-      } else {
-        const links = primary.getByRole('link');
-        const first = await links.first().boundingBox();
-        const last = await links.last().boundingBox();
-        assert.ok(Math.abs(first.y - last.y) <= 1, 'mobile navigation is a single horizontal row');
-        assert.ok(workspace.x <= 1 && workspace.width >= width - 1, 'mobile workspace uses the viewport width');
-      }
+      assert.ok(rail.width>0 && workspace.x<=1 && workspace.width>=width-1,'content uses the full viewport below the Hub header');
+      if (await menu.isVisible()) { await menu.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false'); }
+      else assert.ok(rail.y+rail.height<=workspace.y+1,'global navigation precedes the workspace');
       const sidebar = await page.locator('progress-sidebar').elementHandle();
       const directionsLink = navigation.getByRole('link', { name: '研究方向' });
       await directionsLink.click();
@@ -128,7 +142,9 @@ async function main(){
       await dailyLink.click();
       await page.locator('#view-daily').waitFor();
       assert.equal(await dailyLink.getAttribute('aria-current'), 'page');
+      if (await menu.isVisible()) await menu.click();
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
+      if (await menu.isVisible()) await menu.press('Escape');
       assert.ok(await sidebar.evaluate(element => element.isConnected), 'subpage navigation retains the same sidebar');
       await sidebar.dispose();
       await page.locator('#daily-member').selectOption('he');
@@ -162,6 +178,7 @@ async function main(){
       for(const id of ['empty-a','empty-b']) {
         await page.locator('#daily-member-filter').selectOption(id);
         await page.waitForFunction(id=>document.querySelector('#daily-member-filter').value===id,id);
+        await page.locator('#daily-feed').getByRole('heading',{name:/尚无日报记录/}).waitFor();
         assert.equal(await page.locator('#daily-feed [data-member]').count(),0);
       }
       await page.locator('#daily-member-filter').selectOption('he');await he().waitFor();

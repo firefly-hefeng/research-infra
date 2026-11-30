@@ -1,0 +1,3 @@
+mlflow==3.18.0
+# The systemd tracking service uses MLflow's production worker on non-Windows hosts.
+gunicorn==26.2.0; platform_system != "Windows"

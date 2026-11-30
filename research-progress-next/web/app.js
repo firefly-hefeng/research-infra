@@ -401,9 +401,8 @@ async function loadDirections(selectedId, focusHash) {
       }
       header.append(title);
       const meta = [item.updated_at && `核对于 ${item.updated_at}`, item.lead && `负责人 ${item.lead}`].filter(Boolean);
-      if (meta.length) header.append(node('p', meta.join(' · '), 'record-source'));
+      if (meta.length) header.prepend(node('p', meta.join(' · '), 'record-source'));
       card.append(header);
-      const parts = [['question', '研究问题'], ['progress', '当前进展'], ['next', '下一步']];
       if (detail) {
         const body = node('div');
         const paragraphs = item.markdown.trim().split(/\r?\n/);
@@ -411,12 +410,17 @@ async function loadDirections(selectedId, focusHash) {
         markdown(body, paragraphs.join('\n').replace(/^((?:核对日期|负责人)[：:].*\r?\n)/gm, ''));
         card.append(body);
       } else {
-        for (const [field, label] of parts) {
+        if (item.question) {
+          const question = node('div', undefined, 'direction-question');
+          markdown(question, item.question, 3);
+          header.append(question);
+        }
+        for (const [field, label] of [['progress','已记录的进展'], ['next','下一步实验']]) {
           if (!item[field]) continue;
-          const section = node('section', undefined, 'direction-part');
+          const section = node('section', undefined, 'direction-part direction-' + field);
           section.append(node('h3', label));
           const body = node('div');
-        markdown(body, item[field], 3);
+          markdown(body, item[field], 3);
           section.append(body);
           card.append(section);
         }
@@ -436,8 +440,8 @@ async function loadDirections(selectedId, focusHash) {
     status.remove();
     if (focusHash === location.hash && document.activeElement === document.body) {
       const title = root.querySelector('.direction-card h2');
-      title.focus({preventScroll:true});
-      title.scrollIntoView({block:'start',behavior:'instant'});
+      title?.focus({preventScroll:true});
+      title?.scrollIntoView({block:'start',behavior:'instant'});
     }
   } catch (error) {
     if (epoch !== directionEpoch) return;
@@ -503,12 +507,56 @@ async function loadResearchPortfolio() {
   }
 }
 $('research-retry').addEventListener('click', loadResearchPortfolio);
+const contentsMenu = $('team-contents');
+const sectionHeadings = new Map([['weekly','weekly-heading'], ['daily','activity-heading'],
+  ['digest','digest-heading'], ['context','context-heading']]);
+function goToSection(key) {
+  if (!sectionHeadings.has(key)) return;
+  const heading = $(sectionHeadings.get(key));
+  if (key === 'daily') $('activity-records').open = true;
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:'start'});
+}
+function updateContentsLinks(params) {
+  const context = new URLSearchParams(params);
+  if (context.has('date') && !context.has('daily_week')) {
+    if (context.has('week')) context.set('daily_week', context.get('week'));
+    if (context.has('member')) context.set('daily_member', context.get('member'));
+    context.delete('week');
+    context.delete('member');
+  }
+  context.delete('report');
+  context.delete('date');
+  for (const link of contentsMenu.querySelectorAll('a')) {
+    const key = new URLSearchParams(link.hash.split('?')[1]).get('section');
+    context.set('section',key);
+    link.hash = 'team?' + context;
+  }
+}
+contentsMenu.addEventListener('click', event => {
+  const link = event.target.closest('a');
+  if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  contentsMenu.open = false;
+  if (link.hash === location.hash) goToSection(new URLSearchParams(link.hash.split('?')[1]).get('section'));
+});
+contentsMenu.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && contentsMenu.open) {
+    contentsMenu.open = false;
+    contentsMenu.querySelector('summary').focus();
+  }
+});
+document.addEventListener('click', event => {
+  if (contentsMenu.open && !contentsMenu.contains(event.target)) contentsMenu.open = false;
+});
+contentsMenu.addEventListener('focusout', event => {
+  if (!contentsMenu.contains(event.relatedTarget)) contentsMenu.open = false;
+});
 async function renderRoute() {
   const focusHash = directionFocusHash === location.hash ? directionFocusHash : undefined;
   directionFocusHash = undefined;
   const [slug, query] = location.hash.slice(1).split('?');
   if (slug === 'main-content') return;
-  const view = ['daily', 'upload', 'directions', 'research', 'knowledge'].includes(slug) ? slug : 'team';
+  const view = ['daily', 'upload', 'directions', 'research', 'knowledge', 'notebooks'].includes(slug) ? slug : 'team';
   if (view !== 'team') teamActivity.stop();
   document.querySelectorAll('.view').forEach(section => section.hidden = section.id !== 'view-' + view);
   $('progress-sidebar').setAttribute('active-view', view);
@@ -520,13 +568,17 @@ async function renderRoute() {
   try {
     if (view === 'team') {
       const params = new URLSearchParams(query);
-      const activity = await teamActivity.open(params);
+      updateContentsLinks(params);
+      const [activity] = await Promise.all([teamActivity.open(params), teamHierarchy.open(false,params.get('q') || '')]);
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
       selectedMember = teamActivity.weeklyMember() || undefined;
-      await loadTeam(activity?.week ?? params.get('week'));
+      const archive = loadTeam(activity?.week ?? params.get('week'));
+      if (!params.has('report') && !params.has('date')) goToSection(params.get('section'));
+      await archive;
     }
     if (view === 'directions') await loadDirections(new URLSearchParams(query).get('item'), focusHash);
     if (view === 'research') await loadResearchPortfolio();
+    if (view === 'notebooks') await projectNotebooks.open(new URLSearchParams(query));
     if (view === 'knowledge') await loadKnowledge();
   } catch (error) {
     toast(error.message);
