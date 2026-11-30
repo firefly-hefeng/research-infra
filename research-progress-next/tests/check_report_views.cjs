@@ -53,7 +53,7 @@ const server=http.createServer((request,response)=>{
     const filename=url.pathname.endsWith('/1')?'evidence.txt':url.pathname.endsWith('/2')?'results.pdf':'2026-11-14.md';
     response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'});return response.end('synthetic source bytes');
   }
-  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if(url.pathname==='/platform-theme.css')filename='../../research-data-center-next/static/platform-theme.css';
   if(url.pathname==='/astronomy/hubble-1024.webp')filename='../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if(!filename){response.writeHead(404);return response.end();}
@@ -65,7 +65,7 @@ async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port, browser=await chromium.launch({headless:true});
   try {
-    for(const width of [1440,390,320]) {
+    for(const width of [1440,592,390,320]) {
       revision=1;failDaily=false;deferred=false;stress=false;slowWeekly=slowDaily=false;
       const page=await browser.newPage({viewport:{width,height:1000},hasTouch:width<600});
       page.setDefaultTimeout(5000);await page.clock.install();
@@ -101,12 +101,40 @@ async function main(){
       assert.equal(await page.locator('#activity-weekly-status').innerText(),'');
       assert.equal(await page.locator('#weekly-archive').getAttribute('open'),null);
 
-      const navigation=page.getByRole('navigation',{name:'科研进度导航'});
-      await navigation.getByRole('link',{name:'提交日报'}).click();
+      const primary = page.getByRole('navigation', { name: '科研工作区' });
+      const navigation = page.getByRole('navigation', { name: '科研进度导航' });
+      const teamLink = primary.getByRole('link', { name: '团队进度' });
+      assert.deepEqual(await primary.getByRole('link').allTextContents(),
+        ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '原点文档']);
+      assert.equal(await teamLink.getAttribute('aria-current'), 'location');
+      assert.equal(await navigation.getByRole('link', { name: '进度总览' }).getAttribute('aria-current'), 'page');
+      const rail = await primary.boundingBox();
+      const workspace = await page.locator('.progress-workspace').boundingBox();
+      if (width > 520) {
+        assert.ok(rail.width > 0 && rail.x + rail.width <= workspace.x + 1, 'navigation stays left of the workspace');
+      } else {
+        const links = primary.getByRole('link');
+        const first = await links.first().boundingBox();
+        const last = await links.last().boundingBox();
+        assert.ok(Math.abs(first.y - last.y) <= 1, 'mobile navigation is a single horizontal row');
+        assert.ok(workspace.x <= 1 && workspace.width >= width - 1, 'mobile workspace uses the viewport width');
+      }
+      const sidebar = await page.locator('progress-sidebar').elementHandle();
+      const directionsLink = navigation.getByRole('link', { name: '研究方向' });
+      await directionsLink.click();
+      await page.locator('#view-directions').waitFor();
+      assert.equal(await directionsLink.getAttribute('aria-current'), 'page');
+      const dailyLink = navigation.getByRole('link', { name: '提交日报' });
+      await dailyLink.click();
+      await page.locator('#view-daily').waitFor();
+      assert.equal(await dailyLink.getAttribute('aria-current'), 'page');
+      assert.equal(await teamLink.getAttribute('aria-current'), 'location');
+      assert.ok(await sidebar.evaluate(element => element.isConnected), 'subpage navigation retains the same sidebar');
+      await sidebar.dispose();
       await page.locator('#daily-member').selectOption('he');
       await page.locator('#daily-field-done').fill('独立于阅读筛选的何锋草稿');
       await page.locator('#daily-attachments').setInputFiles([{name:'draft.txt',mimeType:'text/plain',buffer:Buffer.from('draft')},{name:'draft.csv',mimeType:'text/csv',buffer:Buffer.from('key,value\na,1')}]);
-      await navigation.getByRole('link',{name:'团队进度'}).click();
+      await navigation.getByRole('link',{name:'进度总览'}).click();
       await page.locator('#activity-weekly-list').getByText('本周尚未收到周报',{exact:true}).waitFor();
       await page.locator('#activity-member').selectOption('he');
       await page.waitForFunction(()=>document.querySelector('#activity-member').value==='he');

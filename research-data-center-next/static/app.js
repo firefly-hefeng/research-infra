@@ -35,7 +35,7 @@
     guide: null, ingestion: null, ingestionController: null,
     platform: "home", servers: null, serversController: null,
     computeReportController: null,
-    research: null, researchController: null,
+    researchCount: null, researchController: null,
     platformReady: false, serversPollTimer: null,
     literature: null, literatureController: null, literaturePage: 1,
     literatureQuery: { q: "", category: "", domain: "" },
@@ -102,18 +102,22 @@
   const legacyDataAnchors = new Set(["research-guide", "resources", "catalog", "ingestion", "ingestion-queue", "ingestion-admin", "agent", "storage-status"]);
 
   function selectPlatform(value, load = true) {
+    if (value === "research") {
+      window.location.replace("/progress/#research");
+      return;
+    }
     const dataViews = ["data", "data-platform", "library-models", "feishu-ledger"];
     const view = value.startsWith("documents/") ? "documents" : value;
     const legacyData = legacyDataAnchors.has(value);
-    const current = ["servers", "research", "literature", "documents"].includes(view) ? view : (dataViews.includes(view) || legacyData) ? "data-platform" : "home";
+    const current = ["servers", "literature", "documents"].includes(view) ? view : (dataViews.includes(view) || legacyData) ? "data-platform" : "home";
     state.platform = current;
-    for (const id of ["servers", "research", "literature", "data-platform", "documents"]) $(id).hidden = id !== current;
+    for (const id of ["servers", "literature", "data-platform", "documents"]) $(id).hidden = id !== current;
     for (const id of ["overview", "home-progress", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
     $("resource-library").hidden = legacyData;
     $("legacy-data-workspace").hidden = !legacyData;
     $("platform-back").hidden = current === "home";
     $("data-navigation").hidden = current !== "data-platform";
-    $("workspace-label").textContent = { home: "工作台", servers: "服务器资源", research: "研究成果", literature: "资源参考", "data-platform": "数据管理", documents: "原点文档" }[current];
+    $("workspace-label").textContent = { home: "工作台", servers: "服务器资源", literature: "资源参考", "data-platform": "数据管理", documents: "原点文档" }[current];
     document.querySelectorAll("[data-platform-link]").forEach((link) => {
       const active = link.dataset.platformLink === current;
       link.classList.toggle("active", active);
@@ -129,7 +133,7 @@
     const work = [workspaceView?.show(current, value, legacyData, force)];
     if ((current === "home" || legacyData) && (force || !state.summary)) work.push(fetchSummary(signal));
     if ((current === "home" || current === "servers") && (force || !state.servers) && !$("servers-refresh").disabled) work.push(loadServers(signal));
-    if ((current === "home" || current === "research") && (force || !state.research) && !state.researchController) work.push(loadResearch(signal));
+    if (current === "home" && (force || state.researchCount === null) && !state.researchController) work.push(loadResearch(signal));
     if (current === "literature" && (force || !state.literature)) work.push(loadLiterature(signal));
     if (legacyData) {
       if (force || !state.mapping) work.push(loadMapping());
@@ -155,12 +159,15 @@
     const processes = Array.isArray(gpu.processes) ? gpu.processes.slice(0, 64) : null;
     const zeroMemory = metricValue(gpu.memory_used_bytes) === 0;
     const highUtilization = (metricValue(gpu.utilization_percent) ?? 0) >= 90;
-    const anomaly = zeroMemory && highUtilization && processes?.length === 0;
-    return `<details class="gpu-processes"${panelAttributes}><summary>用户与任务 <span>${processes === null ? "旧快照" : `${processes.length} 个`}</span></summary><div>${anomaly ? '<p class="gpu-anomaly">0 MiB 显存但利用率高，且无已登记计算进程；仅提示异常，不自动重置。</p>' : ""}${processes === null ? '<p class="gpu-process-empty">此快照未包含 GPU 进程信息。</p>' : processes.length ? processes.map((process) => `<div class="gpu-process-row"><div><strong>${escape(process.user)}</strong><span>${escape(process.job || process.process)}</span></div><small>${escape(process.process)} · PID ${escape(process.pid)} · 显存 ${escape(sizeText(process.used_memory_bytes))}</small></div>`).join("") : '<p class="gpu-process-empty">无已登记计算进程。</p>'}</div></details>`;
+    const omitted = gpu.processes_omitted || 0;
+    const omissionNote = omitted ? `<p class="gpu-process-empty">另有 ${number(omitted)} 条进程记录未纳入清单。</p>` : "";
+    const anomaly = zeroMemory && highUtilization && processes?.length === 0 && gpu.processes_omitted === 0;
+    return `<details class="gpu-processes"${panelAttributes}><summary>用户与任务 <span>${processes === null ? "未取得" : `${processes.length} 个`}</span></summary><div>${anomaly ? '<p class="gpu-anomaly">0 MiB 显存但利用率高，且无已登记计算进程；仅提示异常，不自动重置。</p>' : ""}${processes === null ? '<p class="gpu-process-empty">此快照未包含 GPU 进程信息。</p>' : processes.length ? processes.map((process) => `<div class="gpu-process-row"><div><strong>${escape(process.user)}</strong><span>${escape(process.job || process.process)}</span></div><small>${escape(process.process)} · PID ${escape(process.pid)} · 显存 ${escape(sizeText(process.used_memory_bytes))}</small></div>`).join("") : `<p class="gpu-process-empty">${gpu.processes_omitted === 0 ? "本次采样未发现计算进程。" : "当前清单没有可显示的进程记录。"}</p>`}${omissionNote}</div></details>`;
   }
 
   function renderServers(data) {
     state.servers = data;
+    window.GPUAccounts.render($("gpu-account-usage"), data);
     const panelSelector = "#servers-grid details[data-server-panel]";
     const previousPanels = Array.from(document.querySelectorAll(panelSelector));
     const openPanels = new Set(previousPanels.filter((panel) => panel.open).map((panel) => panel.dataset.serverPanel));
@@ -207,6 +214,7 @@
       state.servers = null;
       $("servers-observed").textContent = "服务器快照暂不可读取，请稍后重试。无法由此判断机器是否在线。";
       $("compute-launcher-status").textContent = "观察暂不可用";
+      $("gpu-account-usage").textContent = "暂时无法读取 GPU 账号数据，请刷新快照重试。";
       $("servers-grid").innerHTML = '<p class="platform-empty">暂未取得可信的服务器快照。点击“刷新快照”重试。</p>';
     } finally {
       signal?.removeEventListener("abort", cancel);
@@ -217,6 +225,34 @@
   function computeTable(title, headers, rows) {
     if (!rows.length) return "";
     return `<div class="compute-report-table"><table><caption>${escape(title)}</caption><thead><tr>${headers.map((label) => `<th scope="col">${escape(label)}</th>`).join("")}</tr></thead><tbody>${rows.map(([label, ...values]) => `<tr><th scope="row">${escape(label)}</th>${values.map((value) => `<td>${escape(value)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function computeAccountReport(servers) {
+    const covered = servers.filter(server => server.account_coverage);
+    const heading = '<h4 class="compute-account-title">账号用卡统计</h4>';
+    const note = text => `<p class="compute-account-note">${escape(text)}</p>`;
+    if (!covered.length) return heading + note("这份报告未记录账号数据。设备统计仍可在下方查看。");
+
+    let observed = 0, total = 0, partial = 0;
+    const records = [];
+    for (const server of covered) {
+      observed += server.account_coverage.observed_card_samples;
+      total += server.account_coverage.total_card_samples;
+      partial += server.account_coverage.partial_card_samples || 0;
+      for (const account of server.accounts || []) records.push({server, account});
+    }
+    const coverage = total ? `共观察 ${number(total)} 卡次，其中 ${number(observed)} 卡次取得进程清单。` : "本期没有采到 GPU 设备记录。";
+    const omissions = partial ? `已知有 ${number(partial)} 卡次缺少部分进程记录。` : "";
+    if (!records.length) {
+      const empty = observed ? "已取得的清单中没有可归属账号的进程。" : "暂无可用于账号统计的进程清单。";
+      return heading + note(coverage + omissions + empty);
+    }
+    records.sort((a, b) => b.account.gpu_samples - a.account.gpu_samples
+      || a.account.user.localeCompare(b.account.user) || a.server.name.localeCompare(b.server.name));
+    const table = computeTable("按账号和服务器汇总", ["服务器登录名", "服务器", "出现采样点", "用卡次数", "最多同时用卡", "并发进程峰值", "已知显存峰值"],
+      records.map(({account, server}) => [account.user, server.name, number(account.active_slots),
+        number(account.gpu_samples), number(account.peak_gpus), number(account.peak_processes), sizeText(account.peak_vram_bytes)]));
+    return heading + note(coverage + omissions + " 同一账号在一次采样中使用两张卡，记作一个采样点、两卡次。") + table;
   }
 
   function renderComputeReport(report) {
@@ -248,7 +284,8 @@
     const disks = computeTable("磁盘挂载点", ["服务器", "挂载点", "最新使用率", "峰值使用率"], report.servers.flatMap((server) => server.disks.map((disk) => [
       server.name, disk.mount, percentText(disk.latest), percentText(disk.peak),
     ])));
-    $("compute-report-data").innerHTML = `${summary}${daily}${cards}${disks}`;
+    $("compute-report-data").innerHTML = `${computeAccountReport(report.servers)}
+      <details class="compute-device-tables"><summary>服务器、逐卡与磁盘明细</summary>${summary}${daily}${cards}${disks}</details>`;
     status.textContent = `${description} 每 ${report.interval_minutes} 分钟取样，GPU 活跃指有效采样中利用率达到 ${report.gpu_active_threshold_percent}% 的比例。采样覆盖包含不可达记录，均值和峰值只使用有效指标。共享挂载分别显示。`;
   }
 
@@ -308,92 +345,6 @@
     }
   }
 
-  function academicReport(report) {
-    const value = report || {};
-    const effects = Array.isArray(value.core_effects) ? value.core_effects : [];
-    const roles = Array.isArray(value.partner_roles) ? value.partner_roles : [];
-    const outcomes = Array.isArray(value.outcomes) ? value.outcomes : [];
-    return `<div class="academic-question"><span>RESEARCH QUESTION / 研究问题</span><p>${escape(value.question)}</p></div>
-      <div class="academic-method-grid"><section><h5><span>01</span>方法路线</h5><ol class="academic-numbered-list">${textList(value.methods).map((item) => `<li>${escape(item)}</li>`).join("")}</ol></section><section><h5><span>02</span>核心效果</h5><div class="academic-effects">${effects.length ? effects.map((item) => `<div><strong>${escape(item.label)}</strong><p>${escape(item.detail)}</p><small>${escape(item.evidence)}</small></div>`).join("") : '<p class="academic-empty">尚无已核实核心效果；当前只展示研究设计。</p>'}</div></section></div>
-      <section class="academic-contributions"><h5><span>03</span>学术贡献</h5><ul>${textList(value.contributions).map((item) => `<li>${escape(item)}</li>`).join("")}</ul></section>
-      <div class="academic-translation-grid"><section><h5><span>04</span>合作角色</h5>${roles.map((item) => `<div class="academic-role"><strong>${escape(item.organization)}</strong><span>${escape(item.role)}</span><p>${escape(item.detail)}</p></div>`).join("")}</section><section><h5><span>05</span>落地效果</h5>${outcomes.map((item) => `<div class="academic-outcome"><span>${escape(item.status)}</span><strong>${escape(item.label)}</strong><p>${escape(item.detail)}</p></div>`).join("")}</section></div>
-      <div class="academic-boundaries"><p><strong>研究边界</strong>${escape(value.limitations)}</p><p><strong>下一步</strong>${escape(value.next_step)}</p></div>`;
-  }
-
-  function researchModelCard(model, index) {
-    const metrics = Array.isArray(model.metrics) ? model.metrics : [];
-    const paths = Array.isArray(model.artifact_paths) ? model.artifact_paths : [];
-    const components = textList(model.components);
-    const io = model.interface || {};
-    const code = model.code || {};
-    const download = code.url ? safeURL(code.url) : null;
-    return `<article class="research-model-card${model.recommended ? " is-primary" : ""}">
-      <div class="research-model-heading"><div><span class="platform-number">PROJECT ${String(index + 1).padStart(2, "0")} · ${escape(model.task)}</span><h4>${escape(model.name)}</h4></div><span class="research-status" data-status="${escape(model.status)}">${escape(model.status_label)}</span></div>
-      <p class="research-model-summary">${escape(model.summary)}</p>
-      <div class="research-metrics">${metrics.map((metric) => `<div><span>${escape(metric.label)}</span><strong>${escape(metric.display)}</strong><small>${escape(metric.scope)}</small></div>`).join("")}</div>
-      ${academicReport(model.report)}
-      <p class="research-validation">${icon("shield")}<span>${escape(model.validation)}</span></p>
-      <details class="research-details"><summary>模型位置与组成 <span aria-hidden="true">＋</span></summary><div class="research-detail-content"><div class="research-paths">${paths.map((item) => `<div><span>${escape(item.label)}</span><code>${escape(item.path)}</code><button class="icon-button" type="button" data-copy-research-path="${escape(item.path)}" aria-label="复制${escape(item.label)}路径">${icon("copy")}</button></div>`).join("")}</div><div class="resource-task-labels">${components.map((item) => `<span>${escape(item)}</span>`).join("")}</div></div></details>
-      <details class="research-details research-interface"><summary>基础模型接口 <span>${escape(io.availability || "接口说明")}</span></summary><div class="research-detail-content"><dl><div><dt>输入</dt><dd>${escape(io.input)}</dd></div><div><dt>输出</dt><dd>${escape(io.output)}</dd></div><div><dt>入口</dt><dd><code>${escape(io.entrypoint)}</code></dd></div></dl><p>${escape(io.notes)}</p>${download ? `<a class="button button-secondary" href="${escape(download)}" download>${icon("download")}${escape(code.label || "下载代码")}</a><small class="research-code-hash">ZIP ${escape(sizeText(code.bytes))} · SHA-256 ${escape(String(code.sha256 || "").slice(0, 12))}…</small>` : ""}</div></details>
-    </article>`;
-  }
-
-  function researchTrackCard(track) {
-    const stateLabels = { done: "已有进展", blocked: "当前阻塞", planned: "方案规划" };
-    return `<article class="research-track" data-status="${escape(track.status)}"><div class="research-track-heading"><div><span class="research-status" data-status="${escape(track.status)}">${escape(track.status_label)}</span><h4>${escape(track.name)}</h4></div><button class="icon-button" type="button" data-copy-research-path="${escape(track.path)}" aria-label="复制${escape(track.name)}开发路径">${icon("copy")}</button></div><p class="research-track-intro">${escape(track.summary)}</p><code class="research-track-path">${escape(track.path)}</code>${academicReport(track.report)}<ol class="research-milestones">${(track.milestones || []).map((item) => `<li data-state="${escape(item.state)}"><span>${escape(stateLabels[item.state] || item.state)}</span><div><strong>${escape(item.label)}</strong><p>${escape(item.detail)}</p></div></li>`).join("")}</ol></article>`;
-  }
-
-  function renderDiseasePortfolio(models, tracks) {
-    const groups = [
-      { id: "mood", label: "抑郁与情绪健康", tasks: { "depression-severity": "访谈与语音严重度", "text-severity": "中文文本严重度", "daily-text-risk": "日常文本风险" } },
-      { id: "emotion", label: "情绪与副语言表达", tasks: { "voice-emotion": "声音情绪识别" } },
-      { id: "cross-disease", label: "跨疾病与通用表征", tasks: { "universal-encoder": "通用疾病声音 Encoder" } },
-    ];
-    const items = [...models, ...tracks].sort((a, b) => (a.sort_order || 999) - (b.sort_order || 999));
-    return groups.map((group, groupIndex) => {
-      const tasks = Object.entries(group.tasks).map(([taskId, label]) => {
-        const matches = items.filter((item) => item.disease_category === group.id && item.task_category === taskId);
-        if (!matches.length) return "";
-        return `<section class="disease-task"><h4><span>${String(groupIndex + 1).padStart(2, "0")}.${Object.keys(group.tasks).indexOf(taskId) + 1}</span>${label}<small>${matches.length} 项</small></h4><div class="disease-task-content">${matches.map((item) => item.status === "candidate" || item.status === "research_plan" ? researchTrackCard(item) : researchModelCard(item, item.sort_order || 0)).join("")}</div></section>`;
-      }).join("");
-      return `<details class="disease-group" open><summary><span>${String(groupIndex + 1).padStart(2, "0")}</span><strong>${group.label}</strong><small>展开课题</small></summary><div class="disease-task-list">${tasks}</div></details>`;
-    }).join("");
-  }
-
-  function renderResearch(data) {
-    state.research = data;
-    const models = Array.isArray(data?.models) ? data.models : [];
-    const tracks = Array.isArray(data?.research_tracks) ? data.research_tracks : [];
-    const comparison = data?.comparison || {};
-    const rows = Array.isArray(comparison.rows) ? comparison.rows : [];
-    const maximum = Math.max(...rows.map((row) => metricValue(row.value) ?? 0), 1);
-    const brand = data?.brand || {};
-    $("research-title").textContent = data?.title || "语音智能与认知健康研究档案";
-    $("research-summary").textContent = data?.summary || "关键研究与模型成果。";
-    $("research-brand-name").textContent = brand.name || "SOUNEX LAB · 守忆科技";
-    $("research-brand-product").textContent = brand.product || "勿忘我 / 心度 Mind°";
-    $("research-brand-statement").textContent = brand.statement || "";
-    $("research-brand-websites").innerHTML = (brand.websites || []).map((site) => { const url = safeURL(site.url); return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(site.label)}${icon("external")}</a>` : ""; }).join("");
-    document.querySelector(".academic-cover-index>strong").textContent = String(models.length + tracks.length).padStart(2, "0");
-    $("research-reviewed").textContent = `人工审核快照：${dateText(data?.reviewed_at)} · ${models.length + tracks.length} 项关键课题 · 不包含实时训练状态或公网推理`;
-    $("research-launcher-status").textContent = `${models.length + tracks.length} 项课题 · 学术汇报版`;
-    $("research-models").innerHTML = models.length + tracks.length ? renderDiseasePortfolio(models, tracks) : '<p class="platform-empty">尚未登记研究课题。</p>';
-    $("research-comparison-title").textContent = comparison.title || "同协议结果对比";
-    $("research-comparison-metric").textContent = `${comparison.metric || "MAE"} · ${comparison.direction || "越低越好"}`;
-    $("research-comparison-scope").textContent = comparison.scope || "仅在相同任务与协议下比较。";
-    $("research-comparison").innerHTML = rows.map((row) => `<div class="research-bar-row${row.primary ? " is-primary" : ""}"><div><span>${escape(row.label)}</span><strong>${escape(row.display)}</strong></div><div class="research-bar-track" role="img" aria-label="${escape(row.label)} MAE ${escape(row.display)}"><span style="width:${Math.max(2, (row.value / maximum) * 100).toFixed(2)}%"></span></div></div>`).join("");
-    $("research-notes").innerHTML = textList(data?.notes).map((note) => `<li>${escape(note)}</li>`).join("");
-    $("research-common-root").textContent = data?.common_root || "未记录";
-    $("research-impact-grid").innerHTML = (data?.impact || []).map((item) => `<article><span>${escape(item.kind)}</span><strong>${escape(item.value)}</strong><h4>${escape(item.label)}</h4><p>${escape(item.scope)}</p></article>`).join("");
-    const groups = [["ethics", "研究伦理已通过", "项目方医学资源材料；不等于模型临床验证"], ["clinical", "紧密联系与医学支持", "合作与联系网络，不推定共同开发"], ["hongkong", "香港合作与联系节点", "保留机构全名和服务边界"], ["academic", "高校科研与人才生态", "联合实验室按原材料口径，不扩写合作层级"]];
-    $("research-partner-groups").innerHTML = groups.map(([category, title, note]) => {
-      const partners = (data?.partners || []).filter((partner) => partner.category === category);
-      return `<section class="research-partner-group" data-category="${category}"><div class="research-partner-group-heading"><h4>${title}</h4><span>${partners.length} 个节点</span><p>${note}</p></div><div class="research-partner-cards">${partners.map((partner) => { const url = safeURL(partner.official_url); const dark = ["zhongda", "ustc"].includes(partner.id); return `<article class="research-partner-card${dark ? " is-dark" : ""}"><div class="research-logo"><img src="${escape(safeURL(partner.logo) || "")}" alt="${escape(partner.name)}标识" loading="eager"></div><div><h5>${escape(partner.name)}</h5><span>${escape(partner.relationship)}</span><p>${escape(partner.note)}</p>${url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">机构官网${icon("external")}</a>` : ""}</div></article>`; }).join("")}</div></section>`;
-    }).join("");
-    $("research-source-list").innerHTML = (data?.sources || []).map((source) => { const url = source.url ? safeURL(source.url) : null; return `<article><span>EVIDENCE</span><h4>${escape(source.label)}</h4><p>${escape(source.detail)}</p>${url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">访问公开来源${icon("external")}</a>` : ""}</article>`; }).join("");
-    $("research-error").hidden = true;
-  }
-
   async function loadResearch(signal) {
     state.researchController?.abort();
     const controller = new AbortController();
@@ -403,15 +354,15 @@
     signal?.addEventListener("abort", cancel, { once: true });
     try {
       const data = await api("/api/platform/research", { signal: controller.signal });
-      if (!controller.signal.aborted && (!state.authEnabled || state.authenticated)) renderResearch(data);
+      if (controller.signal.aborted || (state.authEnabled && !state.authenticated)) return;
+      const models = Array.isArray(data?.models) ? data.models.length : 0;
+      const tracks = Array.isArray(data?.research_tracks) ? data.research_tracks.length : 0;
+      state.researchCount = models + tracks;
+      $("research-launcher-status").textContent = `${state.researchCount} 项课题 · 学术汇报版`;
     } catch (error) {
       if (error.name === "AbortError" || error.code === "unauthenticated" || controller.signal.aborted) return;
-      state.research = null;
-      $("research-reviewed").textContent = "研究快照暂不可读取，请稍后刷新。";
+      state.researchCount = null;
       $("research-launcher-status").textContent = "研究快照暂不可用";
-      $("research-models").innerHTML = '<p class="platform-empty">暂未取得人工审核的研究成果。</p>';
-      $("research-error").textContent = `研究进展读取失败：${error.message}`;
-      $("research-error").hidden = false;
     } finally {
       signal?.removeEventListener("abort", cancel);
       if (state.researchController === controller) state.researchController = null;
@@ -892,9 +843,12 @@
 
   function clearCatalog() {
     stopAnimations();
+    state.researchCount = null;
+    $("research-launcher-status").textContent = "等待访问授权";
     state.servers = null;
     state.literature = null;
     $("servers-grid").replaceChildren();
+    $("gpu-account-usage").replaceChildren();
     $("compute-reports").open = false;
     $("compute-report-period").replaceChildren();
     $("compute-report-tools").hidden = true;
@@ -1602,14 +1556,6 @@
       else state.computeReportController?.abort();
     });
     $("compute-report-period").addEventListener("change", () => loadComputeReports());
-    $("research").addEventListener("click", (event) => {
-      const path = event.target.closest("[data-copy-research-path]");
-      if (path) copyText(path.dataset.copyResearchPath, path);
-      const root = event.target.closest("[data-copy-research-root]");
-      if (root) copyText(state.research?.common_root || "", root);
-      const target = event.target.closest("[data-research-target]");
-      if (target && $(target.dataset.researchTarget)) $(target.dataset.researchTarget).scrollIntoView({ block: "start", behavior: motionPreference.matches ? "instant" : "smooth" });
-    });
     const searchLiterature = () => {
       state.literatureQuery = { q: $("literature-search").value.trim(), category: $("literature-category").value, domain: $("literature-domain").value };
       state.literaturePage = 1;

@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/activity.css">
   <link rel="stylesheet" href="assets/digest.css">
   <link rel="stylesheet" href="assets/rhythm.css">
+  <link rel="stylesheet" href="assets/progress-shell.css">
+  <script src="assets/progress-shell.js" defer></script>
   <script src="assets/d3.v7.min.js" defer></script>
   <script src="assets/rhythm.js" defer></script>
   <script src="assets/digest.js" defer></script>
@@ -17,27 +19,20 @@
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
-  <header class="masthead">
-    <div class="platform-nav">
-      <div class="platform-nav-inner">
-        <a class="platform-nav-brand" id="registry-link" href="/">科研工作台</a>
-        <nav class="platform-nav-links" aria-label="科研平台模块">
-          <a href="/#data-platform">数据管理</a>
-          <a href="#team" aria-current="page">团队进度</a>
-          <a href="/papers/">文献管理</a>
-          <a href="/#servers">服务器资源</a>
-        </nav>
-      </div>
-    </div>
-    <div class="workspace-bar">
-      <nav class="workspace-nav" aria-label="科研进度导航">
-        <a href="#team" data-view="team" aria-current="page">团队进度</a>
-        <a href="#directions" data-view="directions">研究方向</a>
-        <a href="#daily" data-view="daily">提交日报</a>
-        <a href="#upload" data-view="upload">提交周报</a>
-        <a href="#knowledge" data-view="knowledge">使用说明</a>
-      </nav>
-      <span class="team-label" id="team-label"></span>
+  <progress-sidebar id="progress-sidebar" active-view="team">
+    <a href="/">科研工作台</a>
+  </progress-sidebar>
+  <div class="progress-workspace">
+  <header class="progress-topbar">
+    <nav aria-label="当前位置">
+      <a href="/#overview">守忆科技</a><span aria-hidden="true">/</span>
+      <a href="#team">团队进度</a>
+      <span id="progress-crumb-divider" aria-hidden="true" hidden>/</span>
+      <b id="progress-crumb" hidden></b>
+    </nav>
+    <div class="progress-actions">
+      <span id="team-label"></span>
+      <a href="#daily">写日报</a><a href="#upload">交周报</a>
     </div>
   </header>
   <main id="main-content" tabindex="-1">
@@ -123,9 +118,19 @@
     <section id="view-directions" class="view" aria-labelledby="directions-heading" hidden>
       <header class="page-heading">
         <div><div class="section-name">进度中心</div><h1 id="directions-heading">研究方向</h1><p>从研究问题出发，查看每个方向已经确认的进展与待验证的下一步。</p></div>
-        <a href="/#research" id="research-link" class="secondary">成果档案 ↗</a>
+        <a href="#research" class="secondary">查看研究成果</a>
       </header>
       <div id="direction-list" class="direction-list" aria-live="polite"></div>
+    </section>
+
+    <section id="view-research" class="view" aria-labelledby="research-heading" hidden>
+      <header class="page-heading">
+        <div><div class="section-name">进度中心</div><h1 id="research-heading">成果管理</h1></div>
+      </header>
+      <p id="research-status" class="muted" role="status">正在读取研究成果…</p>
+      <button id="research-retry" type="button" class="secondary" hidden>重新加载</button>
+      <a id="research-portal-link" class="text-link" hidden>在科研工作台查看成果</a>
+      <div id="research-portfolio"></div>
     </section>
 
     <section id="registration-panel" class="panel registration-panel" aria-labelledby="registration-heading" hidden>
@@ -219,6 +224,7 @@
     </section>
     <footer class="page-footer"><span>科研管理平台 · 进度中心</span><span id="timezone-label"></span></footer>
   </main>
+  </div>
   <div id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

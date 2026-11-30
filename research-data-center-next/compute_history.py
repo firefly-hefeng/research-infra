@@ -62,10 +62,41 @@ def next_period(kind, start):
     return start + dt.timedelta(days=7) if kind == 'week' else (start + dt.timedelta(days=32)).replace(day=1)
 
 
+def account_sample(gpus):
+    """Use PIDs only to deduplicate this observation; persist account totals."""
+    observed_cards = partial_cards = 0
+    accounts = {}
+    host_pids = defaultdict(set)
+    for gpu in gpus or []:
+        if gpu['processes'] is None:
+            continue
+        observed_cards += 1
+        if gpu.get('processes_omitted'):
+            partial_cards += 1
+        card_pids = defaultdict(dict)
+        for process in gpu['processes']:
+            user, pid = process['user'], process['pid']
+            if not user.strip():
+                continue
+            memory = process['used_memory_bytes']
+            if card_pids[user].get(pid) is None:
+                card_pids[user][pid] = memory
+        for user, processes in card_pids.items():
+            host_pids[user].update(processes)
+            readings = [value for value in processes.values() if value is not None]
+            accounts.setdefault(user, {'cards': []})['cards'].append({
+                'index': gpu['index'], 'processes': len(processes), 'vram_bytes': sum(readings) if readings else None,
+            })
+    for user, account in accounts.items():
+        account['processes'] = len(host_pids[user])
+    return {'observed_cards': observed_cards, 'partial_cards': partial_cards, 'accounts': accounts}
+
+
 def sample_rows(snapshot, at):
     generated = timestamp(snapshot.get('generated_at'))
+    sampled_at = at.timestamp()
     if (snapshot.get('schema_version') != '1.0' or generated is None
-            or not -5 <= at.timestamp() - generated <= MAX_AGE):
+            or not -5 <= sampled_at - generated <= MAX_AGE):
         return
     permitted = {server['id'] for server in SERVERS}
     for row in snapshot.get('servers', []):
@@ -77,7 +108,8 @@ def sample_rows(snapshot, at):
         data = {}
         if status != 'unreachable':
             observed = timestamp(row.get('observed_at'))
-            if observed is None or not attempted <= observed <= generated:
+            if (observed is None or not attempted <= observed <= generated
+                    or sampled_at - observed > MAX_AGE or row.get('stale') is True):
                 continue
             values = metrics(row)
             data = {
@@ -85,6 +117,7 @@ def sample_rows(snapshot, at):
                 'memory': values['memory']['used_percent'],
                 'gpus': [[gpu['uuid'] or str(gpu['index']), gpu['index'], gpu['utilization_percent'],
                           gpu['memory_used_bytes']] for gpu in values['gpus'] or []],
+                'account_sample': account_sample(values['gpus']),
                 'disks': [[disk['mount'], disk['used_percent']] for disk in values['disks']
                           if disk['used_percent'] is not None],
             }
@@ -113,6 +146,29 @@ class Host:
         self.status = Counter()
         self.cpu, self.memory, self.gpu, self.active = (Series() for _ in range(4))
         self.cards, self.disks = {}, defaultdict(Series)
+        self.observed_card_samples = self.partial_card_samples = self.total_card_samples = 0
+        self.accounts = {}
+
+    def add_accounts(self, data):
+        self.total_card_samples += len(data.get('gpus', []))
+        sample = data.get('account_sample')
+        if sample is None:  # Historical samples contain device metrics alone.
+            return
+        self.observed_card_samples += sample['observed_cards']
+        self.partial_card_samples += sample.get('partial_cards', 0)
+        for user, record in sample['accounts'].items():
+            usage = self.accounts.setdefault(user, {
+                'user': user, 'active_slots': 0, 'gpu_samples': 0, 'peak_gpus': 0,
+                'peak_processes': 0, 'peak_vram_bytes': None,
+            })
+            account_cards = record['cards']
+            usage['active_slots'] += 1
+            usage['gpu_samples'] += len(account_cards)
+            usage['peak_gpus'] = max(usage['peak_gpus'], len(account_cards))
+            usage['peak_processes'] = max(usage['peak_processes'], record['processes'])
+            memory = [card['vram_bytes'] for card in account_cards if card['vram_bytes'] is not None]
+            if memory:
+                usage['peak_vram_bytes'] = max(usage['peak_vram_bytes'] or 0, sum(memory))
 
     def add(self, status, data, detail=False):
         self.status[status] += 1
@@ -131,6 +187,7 @@ class Host:
                 card[2].add(active)
                 card[3].add(memory)
         if detail:
+            self.add_accounts(data)
             for mount, usage in data.get('disks', []):
                 self.disks[mount].add(usage)
 
@@ -144,7 +201,11 @@ class Host:
             {'index': index, 'gpu': gpu.result(), 'gpu_active_percent': active.result()['mean'],
              'vram_bytes': memory.result()} for index, gpu, active, memory in sorted(
                  self.cards.values(), key=lambda card: card[0])],
-            'disks': [{'mount': mount, **series.result()} for mount, series in sorted(self.disks.items())]}
+            'disks': [{'mount': mount, **series.result()} for mount, series in sorted(self.disks.items())],
+            'account_coverage': {'observed_card_samples': self.observed_card_samples,
+                                 'partial_card_samples': self.partial_card_samples,
+                                 'total_card_samples': self.total_card_samples},
+            'accounts': sorted(self.accounts.values(), key=lambda row: (-row['gpu_samples'], row['user']))}
 
 
 def summarize(db, kind, start, end, first, current_slot, at):

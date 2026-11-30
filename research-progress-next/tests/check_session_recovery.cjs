@@ -53,7 +53,7 @@ const server = http.createServer((request, response) => {
     return;
   }
   const filename = url.pathname === '/progress/' ? 'index.html'
-    : /^\/progress\/assets\/(app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+    : /^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if (!filename) {
     response.writeHead(404);
     response.end();

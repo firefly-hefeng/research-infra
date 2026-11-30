@@ -64,6 +64,47 @@ class MonitorAccessTests(unittest.TestCase):
         with mock.patch('builtins.open', mock.mock_open(read_data=b'/private/train_v2.py\x00')):
             self.assertEqual(probe.gpu_job_label(123, '/private/python'), 'train_v2.py')
 
+    def test_process_omissions_are_counted_per_card_with_one_lookup_budget_per_host(self):
+        cards = "0,GPU-A,Test,8000,100,5,40\n1,GPU-B,Test,8000,200,25,50"
+        rows = [f"GPU-A,{pid},/bin/python,2" for pid in range(1, 61)]
+        rows.extend(["GPU-B,61,/bin/python,3", "GPU-B,62,/bin/python,4",  # denied and exited
+                     "GPU-A,invalid,/bin/python,4", "GPU-B,64,/bin/python,[N/A]",
+                     "GPU-B,65,/bin/python,6", "GPU-A,66,/bin/python,8", "GPU-A,broken"])
+
+        def owner(path, **kwargs):
+            if path == '/proc/61':
+                raise PermissionError()
+            if path == '/proc/62':
+                raise FileNotFoundError()
+            return types.SimpleNamespace(st_uid=1010)
+
+        with mock.patch.object(probe.subprocess, 'check_output', side_effect=[cards, '\n'.join(rows)]), \
+                mock.patch.object(probe.os, 'stat', side_effect=owner) as lookup, \
+                mock.patch.dict(probe_namespace, {'pwd': None, 'gpu_job_label': lambda pid, process: process}):
+            first, second = probe.gpu_readings()
+        self.assertEqual(len(first['processes']), 60)
+        self.assertEqual(first['processes_omitted'], 3)
+        self.assertEqual(second['processes_omitted'], 3)
+        self.assertEqual(second['processes'], [{'pid': 64, 'user': '1010', 'process': 'python',
+                                               'job': 'python', 'used_memory_bytes': None}])
+        lookup.assert_any_call('/proc/64', follow_symlinks=False)
+        self.assertEqual(lookup.call_count, 63)
+
+    def test_failed_process_query_retains_gpu_reading_with_unknown_coverage(self):
+        card = "0,GPU-A,Test,8000,100,5,40"
+        with mock.patch.object(probe.subprocess, 'check_output',
+                               side_effect=[card, probe.subprocess.TimeoutExpired('test-command', 5)]), \
+                mock.patch.dict(probe_namespace, {'errors': []}):
+            gpu, = probe.gpu_readings()
+            self.assertIn({'component': 'gpu', 'code': 'processes_unavailable'}, probe_namespace['errors'])
+        self.assertEqual(gpu['utilization_percent'], 5)
+        self.assertEqual(gpu['memory_used_bytes'], 100 * 1048576)
+        self.assertIsNone(gpu['processes'])
+        self.assertIsNone(gpu['processes_omitted'])
+        with mock.patch.object(probe.subprocess, 'check_output', side_effect=[card, '']):
+            gpu, = probe.gpu_readings()
+        self.assertEqual((gpu['processes'], gpu['processes_omitted']), ([], 0))
+
     def test_timer_and_service_only_touch_monitor_snapshot_and_private_key(self):
         units = setup.units()
         self.assertEqual(set(units), {'research-server-monitor.service', 'research-server-monitor.timer'})

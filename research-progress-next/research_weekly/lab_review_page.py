@@ -103,8 +103,20 @@ def render(doc, embedded_css=None, companion=None):
     else:
         disk_scope = '本版仅使用共享报告，未读取成员项目盘。'
     basis = '个人进展以具名报告为据。' if counts['project_note'] else ''
-    css = ('<link rel="stylesheet" href="../assets/lab-review.css">' if embedded_css is None
-           else '<style>'+embedded_css+'</style>')
+    page_start, page_end = '<main>', '</main>'
+    team_link = 'https://rmp.wuwangwo.top/progress/#team'
+    if embedded_css is None:
+        css = ('<link rel="stylesheet" href="/platform-theme.css">'
+               '<link rel="stylesheet" href="../assets/lab-review.css">'
+               '<link rel="stylesheet" href="../assets/progress-shell.css">'
+               '<script defer src="../assets/progress-shell.js"></script>')
+        team_link = '../#team'
+        page_start = ('<progress-sidebar active-view="team" home="../">'
+                      '<a href="../#team">团队进度</a></progress-sidebar>'
+                      '<div class="progress-workspace"><main>')
+        page_end = '</main></div>'
+    else:
+        css = '<style>'+embedded_css+'</style>'
     edition = '人工已校审' if doc.get('editorial_review') else '模型自动整理'
     amendments = doc.get('evidence_corrections', {}).get('claim_count')
     if not doc.get('editorial_review') and type(amendments) is int and amendments > 0:
@@ -115,8 +127,8 @@ def render(doc, embedded_css=None, companion=None):
     lab_topic_links = sum(len(links) for rows in lab_links.values() for links in rows)
     topic_member_links = sum(len(topic['report_member_ids']) for topic in topics)
     return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>实验室阶段复盘 · 科研平台</title>{css}</head><body><main>
-<header><a href="https://rmp.wuwangwo.top/progress/#team">团队进度</a><h1>实验室阶段复盘</h1>
+<title>实验室阶段复盘 · 科研平台</title>{css}</head><body>{page_start}
+<header><a href="{team_link}">团队进度</a><h1>实验室阶段复盘</h1>
 <p>{e(period.get("from","未注明"))} 至 {e(period.get("to","未注明"))} · {e(doc.get("engine",""))} · {edition}{companion_link}</p>
 <p>名册 {len(doc["members"])} 人，其中 {owners} 人有本期署名报告。{counts["daily"]} 份日报，{counts["weekly"]} 份周报，{counts["project_note"]} 篇项目记录。报告数仅表示来源覆盖。</p></header>
 <section class="reading-guide" aria-labelledby="reading-guide-title"><div class="guide-heading"><h2 id="reading-guide-title">三级金字塔导读</h2><p>逐级追溯；计数只描述本版阅读联系，不作质量或贡献排名。</p></div>
@@ -127,7 +139,7 @@ def render(doc, embedded_css=None, companion=None):
 <section id="lab"><h2>实验室核心结论</h2>{fields(doc['lab'], lab=True)}</section>
 <section id="topics"><h2>按研究主题阅读</h2>{panels(doc['topics'])}</section>
 <section id="people"><h2>按成员证据阅读</h2>{panels(doc['members'], True)}</section>{project_section}
-<footer id="scope"><h2>核对范围</h2><p>生成时间 {e(doc['generated_at'])}。{disk_scope}排除输入报告 {excluded} 份。{basis}科研结论需结合实验原件复核。不同量纲、数据切分和人群分别解读。</p></footer></main></body></html>'''
+<footer id="scope"><h2>核对范围</h2><p>生成时间 {e(doc['generated_at'])}。{disk_scope}排除输入报告 {excluded} 份。{basis}科研结论需结合实验原件复核。不同量纲、数据切分和人群分别解读。</p></footer>{page_end}</body></html>'''
 
 
 if __name__ == '__main__':

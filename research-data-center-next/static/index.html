@@ -15,6 +15,7 @@
   <script src="/progress/assets/rhythm.js" defer></script>
   <script src="/workspace.js" defer></script>
   <script src="/agent-context.js" defer></script>
+  <script src="/gpu-accounts.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -50,7 +51,6 @@
       <a class="nav-link" href="/progress/#team"><svg class="icon"><use href="#i-feature"/></svg>团队进度</a>
       <a class="nav-link" href="/papers/"><svg class="icon"><use href="#i-book"/></svg>文献管理</a>
       <a class="nav-link" href="#servers" data-platform-link="servers"><svg class="icon"><use href="#i-server"/></svg>服务器资源</a>
-      <a class="nav-link" href="#research" data-platform-link="research"><svg class="icon"><use href="#i-layers"/></svg>研究成果</a>
       <a class="nav-link" href="#documents" data-platform-link="documents"><svg class="icon"><use href="#i-file"/></svg>原点文档</a>
     </nav>
     <nav id="data-navigation" class="navigation navigation-secondary" hidden aria-label="数据管理快捷入口">
@@ -107,16 +107,20 @@
         <div class="workbench-reading-heading"><h2 id="home-guide-title">团队研究与文书</h2><a class="workspace-link" href="#documents" data-platform-link="documents">打开文书目录 <span aria-hidden="true">↗</span></a></div>
         <div class="workbench-reading-grid">
           <a href="/progress/research-agent"><span>科研 Agent</span><strong>从一个方向开始实验</strong><small>读取已有基础，运行对照，查看实验记录</small><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-          <a href="#research" data-platform-link="research"><span>研究成果</span><strong>语音智能与认知健康研究档案</strong><small id="research-launcher-status">已有成果、验证进展与证据</small><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a href="/progress/#research"><span>团队进度 · 成果管理</span><strong>语音智能与认知健康研究档案</strong><small id="research-launcher-status">已有成果、验证进展与证据</small><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           <a href="#documents/layered-metrics"><span>重点文书</span><strong>数据科研中台 · 分层指标库</strong><small>基础观测、组合指标与综合判断</small><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
       </section>
       <a id="platform-back" class="platform-back text-link" href="#overview" hidden><svg class="icon"><use href="#i-arrow"/></svg>返回工作台</a>
       <section id="servers" class="platform-view section-anchor" aria-labelledby="servers-title" hidden>
-        <div class="section-heading platform-heading"><div><div class="eyebrow">COMPUTE / 01</div><h2 id="servers-title">服务器资源</h2><p>先了解机器的当前观察，再选择适合的计算资源。</p></div><a class="button button-secondary" href="/docs/compute-guide.html">服务器使用说明<svg class="icon"><use href="#i-arrow"/></svg></a></div>
+        <div class="section-heading platform-heading"><div><div class="eyebrow">COMPUTE / 01</div><h2 id="servers-title">服务器资源</h2><p>查看各账号的 GPU 占用、运行任务和服务器负载。</p></div><a class="button button-secondary" href="/docs/compute-guide.html">服务器使用说明<svg class="icon"><use href="#i-arrow"/></svg></a></div>
         <div class="platform-observation"><p id="servers-observed" role="status">正在读取服务器观察快照…</p><button id="servers-refresh" class="text-link" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新快照</button></div>
+        <section class="gpu-accounts-panel" aria-labelledby="gpu-accounts-title">
+          <header class="gpu-section-heading"><h3 id="gpu-accounts-title">按账号查看 GPU</h3><p>按服务器登录名汇总。展开一行可查看服务器、显卡和正在运行的任务。</p></header>
+          <div id="gpu-account-usage"><p class="gpu-account-empty">正在读取 GPU 进程清单…</p></div>
+        </section>
         <details id="compute-reports" class="compute-reports">
-          <summary>资源利用周报与月报</summary>
+          <summary>资源利用周报与月报 <span class="compute-report-hint">账号用卡记录、设备负载</span></summary>
           <div class="compute-report-tools" id="compute-report-tools" hidden>
             <label>报告周期 <select id="compute-report-period"></select></label>
             <a id="compute-report-download" class="text-link" download hidden>下载报告 JSON</a>
@@ -125,28 +129,10 @@
           <button id="compute-report-retry" class="text-link" type="button" hidden>重试读取报告</button>
           <div id="compute-report-data"></div>
         </details>
+        <h3 class="servers-grid-title">服务器明细</h3>
         <div id="servers-grid" class="servers-grid" aria-live="polite"><p class="platform-empty">服务器观察尚未载入。</p></div>
         <p class="platform-footnote">数值来自带时间的观察快照。不可达或过期时仍可能保留旧值；资源空闲不代表已为你预留。</p>
         <div class="platform-related"><a href="/docs/compute-guide.html">如何登录与选择机器<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/progress/#daily">记录本次研究进度<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/docs/progress-guide.html">科研进度使用说明<svg class="icon"><use href="#i-book"/></svg></a></div>
-      </section>
-      <section id="research" class="platform-view section-anchor research-academic" aria-labelledby="research-title" hidden>
-        <div class="academic-cover">
-          <div class="academic-cover-copy"><div class="eyebrow">SOUNEX LAB · RESEARCH DOSSIER 2026</div><h2 id="research-title">语音智能与认知健康研究档案</h2><p id="research-summary">研究问题、核心证据、合作网络与转化边界。</p><div class="academic-brand"><strong id="research-brand-name">SOUNEX LAB · 守忆科技</strong><span id="research-brand-product">勿忘我 / 心度 Mind°</span><p id="research-brand-statement"></p></div><div id="research-brand-websites" class="academic-websites"></div></div>
-          <div class="academic-cover-index" aria-label="研究档案结构"><span>ACADEMIC</span><strong>05</strong><p>项关键课题</p><ol><li>研究问题</li><li>方法与证据</li><li>合作与转化</li><li>局限与下一步</li></ol><a class="button button-primary" href="/progress/#daily">记录日报<svg class="icon"><use href="#i-arrow"/></svg></a></div>
-        </div>
-        <div class="platform-observation research-observation"><p id="research-reviewed" role="status">正在读取人工审核研究快照…</p><a class="text-link" href="/progress/research-agent">打开方向实验台</a><a class="text-link" href="/api/platform/research" target="_blank" rel="noopener">研究数据 API<svg class="icon"><use href="#i-external"/></svg></a></div>
-        <nav class="academic-jumplist" aria-label="研究档案章节"><button type="button" data-research-target="research-models">01 课题档案</button><button type="button" data-research-target="research-tracks-title">02 后续路线</button><button type="button" data-research-target="research-impact">03 合作与转化</button><button type="button" data-research-target="research-partners">04 合作机构</button><button type="button" data-research-target="research-sources">05 证据来源</button></nav>
-        <div id="research-error" class="error-banner" hidden></div>
-        <section class="research-section" aria-labelledby="research-models-title"><div class="research-section-heading"><div><span class="eyebrow">01 · RESEARCH PROJECTS</span><h3 id="research-models-title">优先课题与已有成果</h3></div><span>研究问题 → 方法 → 核心效果 → 合作落地</span></div><div id="research-models" class="research-models" aria-live="polite"><p class="platform-empty">研究成果尚未载入。</p></div></section>
-        <div class="research-analysis-grid">
-          <section class="research-panel" aria-labelledby="research-comparison-title"><div class="card-heading"><h3 id="research-comparison-title">同协议结果对比</h3><span id="research-comparison-metric">—</span></div><p id="research-comparison-scope" class="research-panel-note"></p><div id="research-comparison" class="research-bars"></div></section>
-          <section class="research-panel" aria-labelledby="research-notes-title"><div class="card-heading"><h3 id="research-notes-title">研究口径</h3><span>人工审核</span></div><ul id="research-notes" class="research-notes"></ul></section>
-        </div>
-        <section class="research-section research-tracks-section" aria-labelledby="research-tracks-title" hidden><div class="research-section-heading"><div><span class="eyebrow">02 · NEXT RESEARCH</span><h3 id="research-tracks-title">后续课题与研发路线</h3></div><span>候选与方案不计入已验证成果</span></div><div id="research-tracks" class="research-tracks"></div></section>
-        <section id="research-impact" class="research-section research-impact-section" aria-labelledby="research-impact-title"><div class="research-section-heading"><div><span class="eyebrow">03 · TRANSLATION</span><h3 id="research-impact-title">产品内测与合作转化</h3></div><span>产品、合作与传播证据，不替代模型验证</span></div><div id="research-impact-grid" class="research-impact-grid"></div></section>
-        <section id="research-partners" class="research-section" aria-labelledby="research-partners-title"><div class="research-section-heading"><div><span class="eyebrow">04 · COLLABORATION NETWORK</span><h3 id="research-partners-title">合作机构与学术生态</h3></div><span>保留机构角色、材料来源与合作边界</span></div><div class="research-partner-legend"><span data-category="ethics">研究伦理已通过</span><span data-category="clinical">紧密联系</span><span data-category="hongkong">香港网络</span><span data-category="academic">高校科研</span></div><div id="research-partner-groups" class="research-partner-groups"></div></section>
-        <section id="research-sources" class="research-section research-sources" aria-labelledby="research-sources-title"><div class="research-section-heading"><div><span class="eyebrow">05 · EVIDENCE & PROVENANCE</span><h3 id="research-sources-title">证据来源与复现入口</h3></div><span>研究快照不是实时训练监控</span></div><div id="research-source-list" class="research-source-list"></div><div class="research-root"><span>模型共同根目录</span><code id="research-common-root">—</code><button class="icon-button" type="button" data-copy-research-root aria-label="复制模型共同根目录"><svg class="icon"><use href="#i-copy"/></svg></button></div></section>
-        <div class="platform-related"><a href="/progress/#daily">记录日报<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/progress/#upload">提交周报<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/docs/progress-guide.html">科研进度使用说明<svg class="icon"><use href="#i-book"/></svg></a><a href="/papers/">查阅相关文献<svg class="icon"><use href="#i-arrow"/></svg></a></div>
       </section>
       <section id="literature" class="platform-view section-anchor" aria-labelledby="literature-title" hidden>
         <div class="section-heading platform-heading"><div><div class="eyebrow">LITERATURE / 03</div><h2 id="literature-title" tabindex="-1">资源参考索引</h2><p>把已有资料里的参考文献、官方说明和来源页面连在一起。</p></div><a class="button button-secondary" href="/docs/literature-guide.html">文献管理使用说明<svg class="icon"><use href="#i-arrow"/></svg></a></div>

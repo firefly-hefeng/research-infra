@@ -84,7 +84,7 @@ function startUploadStatus(s, result) {
   }
 }
 async function api(path, options = {}) {
-  const r = await fetch(path.replace(/^\//, ''), {cache:'no-store', ...options});
+  const r = await fetch(path instanceof URL ? path : path.replace(/^\//, ''), {cache:'no-store', ...options});
   const data = await r.json().catch(() => null);
   if (!r.ok) {
     if (r.status === 401 && data?.error === 'feishu_login_required') {
@@ -475,20 +475,47 @@ async function loadKnowledge() {
   }
   if (!data.items.length) grid.append(node('p', '暂无共读说明。', 'empty'));
 }
+let researchLoading = false;
+let researchLoaded = false;
+async function loadResearchPortfolio() {
+  if (researchLoaded || researchLoading) return;
+  researchLoading = true;
+  const host = $('research-portfolio');
+  const status = $('research-status');
+  status.textContent = '正在读取研究成果…';
+  status.hidden = false;
+  $('research-retry').hidden = true;
+  try {
+    const [module, data] = await Promise.all([
+      import('/research-portfolio.js'),
+      api(new URL('/api/platform/research', location.origin)),
+    ]);
+    await module.mountResearch(host, data);
+    researchLoaded = true;
+    status.hidden = true;
+  } catch (error) {
+    status.textContent = error.status === 401
+      ? '请先登录科研工作台，再重新加载成果。'
+      : '暂时无法读取研究成果，请检查门户连接后重试。';
+    $('research-retry').hidden = false;
+  } finally {
+    researchLoading = false;
+  }
+}
+$('research-retry').addEventListener('click', loadResearchPortfolio);
 async function renderRoute() {
   const focusHash = directionFocusHash === location.hash ? directionFocusHash : undefined;
   directionFocusHash = undefined;
   const [slug, query] = location.hash.slice(1).split('?');
   if (slug === 'main-content') return;
-  const view = ['daily', 'upload', 'directions', 'knowledge'].includes(slug) ? slug : 'team';
+  const view = ['daily', 'upload', 'directions', 'research', 'knowledge'].includes(slug) ? slug : 'team';
   if (view !== 'team') teamActivity.stop();
   document.querySelectorAll('.view').forEach(section => section.hidden = section.id !== 'view-' + view);
-  document.querySelectorAll('[data-view]').forEach(link => {
-    if (link.dataset.view === view) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  });
+  $('progress-sidebar').setAttribute('active-view', view);
   $('registration-panel').hidden = !['daily', 'upload'].includes(view);
   const heading = document.querySelector('#view-' + view + ' h1');
+  $('progress-crumb').textContent = heading.textContent;
+  $('progress-crumb').hidden = $('progress-crumb-divider').hidden = view === 'team';
   document.title = `${heading.textContent} · 科研管理平台`;
   try {
     if (view === 'team') {
@@ -499,6 +526,7 @@ async function renderRoute() {
       await loadTeam(activity?.week ?? params.get('week'));
     }
     if (view === 'directions') await loadDirections(new URLSearchParams(query).get('item'), focusHash);
+    if (view === 'research') await loadResearchPortfolio();
     if (view === 'knowledge') await loadKnowledge();
   } catch (error) {
     toast(error.message);
@@ -663,8 +691,10 @@ async function initializePublic() {
       const portal = new URL(config.portal_url, location.href);
       if (['http:', 'https:'].includes(portal.protocol)) {
         $('registry-link').href = portal.href;
-        portal.hash = 'research';
-        $('research-link').href = portal.href;
+        if (portal.origin !== location.origin) {
+          $('research-portal-link').href = new URL('/progress/#research', portal).href;
+          $('research-portal-link').hidden = false;
+        }
       }
     }
     $('team-label').textContent = config.team_name;

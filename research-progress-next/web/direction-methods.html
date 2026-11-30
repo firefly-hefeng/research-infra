@@ -1,7 +1,10 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101e2b"><title>{% if selected %}{{ selected.title }} · {% endif %}方向与方法 · 科研工作台</title>
-<link rel="stylesheet" href="assets/direction-methods.css"></head><body>
+<link rel="stylesheet" href="/platform-theme.css">
+<link rel="stylesheet" href="assets/direction-methods.css">
+<link rel="stylesheet" href="assets/progress-shell.css">
+<script defer src="assets/progress-shell.js"></script></head><body>
 {% macro evidence(refs, label='核对来源') -%}
 {% if refs %}<details class="evidence"><summary>{{ label }} <span>{{ refs|length }}</span></summary>
 <ul>{% for key in refs %}{% set s=source_by_id[key] %}<li><span class="source-kind">{{ kinds[s.kind] }}</span>
@@ -18,9 +21,10 @@
 <ul class="algorithm-names">{% for m in d.methods %}<li>{{ m.name }}</li>{% endfor %}</ul></li>{% endfor %}</ul>{% else %}<p class="group-empty">当前已发布索引中暂无方向。</p>{% endif %}</div></details>
 {%- endmacro %}
 <a class="skip" href="#content">跳至主要内容</a>
-<header class="mast"><div><a href="/">科研工作台</a><nav aria-label="科研工作区"><a href="./#team">团队进度</a><a href="./research-agent">方向实验台</a></nav></div></header>
+<progress-sidebar active-view="directions" home="./"><a href="./#team">团队进度</a></progress-sidebar>
+<div class="progress-workspace">
 <main id="content">
-<nav class="crumb" aria-label="当前位置"><a href="./#team">团队进度</a><span aria-hidden="true">/</span>{% if selected %}<a href="direction-methods">方向与方法</a><span aria-hidden="true">/</span><span>方向详情</span>{% else %}<span>方向与方法</span>{% endif %}</nav>
+<div class="direction-toolbar"><nav class="crumb" aria-label="当前位置"><a href="./#team">团队进度</a><span aria-hidden="true">/</span>{% if selected %}<a href="direction-methods">方向与方法</a><span aria-hidden="true">/</span><span>方向详情</span>{% else %}<span>方向与方法</span>{% endif %}</nav><a href="./research-agent">方向实验台</a></div>
 {% if not selected %}
 <header class="intro"><div><h1>方向与方法</h1>{% if doc.status=='published' %}<div class="source-count">{{ counts.methods }} 项方法记录 · {{ counts.cited_originals }} 份原始来源 · {{ counts.cited_passages }} 条引文</div>{% endif %}</div>
 {% if doc.as_of %}<div class="stamp"><span>证据整理日期</span><time datetime="{{ doc.as_of }}">{{ doc.as_of }}</time></div>{% endif %}</header>
@@ -57,4 +61,4 @@
 </section></div>
 {% endif %}
 <footer><a href="./api/lab-review">阅读阶段复盘</a><a href="api/direction-methods{% if selected %}?direction={{ selected.id }}{% endif %}">读取本页数据 · JSON</a></footer>
-</main></body></html>
+</main></div></body></html>

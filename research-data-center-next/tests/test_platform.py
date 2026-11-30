@@ -125,6 +125,22 @@ class PlatformTests(unittest.TestCase):
                 {'index': 2, 'processes': []}, {'index': 3, 'processes': 'invalid'}]
         observed = metrics({'gpus': gpus})
         self.assertEqual([gpu['processes'] for gpu in observed['gpus']], [None, None, [], None])
+        self.assertTrue(all(gpu['processes_omitted'] is None for gpu in observed['gpus']))
+        self.assertEqual(metrics(observed), observed)
+
+    def test_process_omissions_survive_repeated_public_projection(self):
+        valid = {'pid': 12, 'user': 'alice', 'job': '/private/path', 'process': 'python'}
+        rows = [None, {**valid, 'pid': 0}, {**valid, 'process': '/unsafe'}]
+        rows.extend({**valid, 'pid': pid} for pid in range(1, 67))
+        observed = metrics({'gpus': [{'index': 0, 'processes': rows, 'processes_omitted': 7},
+                                     {'index': 1, 'processes': [], 'processes_omitted': 0},
+                                     {'index': 2, 'processes': None, 'processes_omitted': 0},
+                                     {'index': 3, 'processes': [None], 'processes_omitted': -1},
+                                     {'index': 4, 'processes': rows}]})
+        self.assertEqual([gpu['processes_omitted'] for gpu in observed['gpus']], [12, 0, None, None, None])
+        first = observed['gpus'][0]
+        self.assertEqual(len(first['processes']), 64)
+        self.assertIsNone(first['processes'][0]['job'])
         self.assertEqual(metrics(observed), observed)
 
     def test_missing_and_stale_snapshots_do_not_imply_zero_usage_or_online(self):

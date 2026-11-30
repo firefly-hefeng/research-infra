@@ -63,20 +63,27 @@ def metrics(raw):
             processes_observed = isinstance(process_rows, list)
             processes = []
             for process in process_rows if processes_observed else ():
+                if len(processes) >= 64:
+                    break
                 if not isinstance(process, dict):
                     continue
                 pid = number(process.get('pid'), 2**31, True)
                 user, job, name = plain(process.get('user'), 64), plain(process.get('job'), 120), plain(process.get('process'), 120)
-                if pid is None or user is None or name is None or '/' in name or '\\' in name:
+                if not pid or user is None or not name or '/' in name or '\\' in name:
                     continue
+                if job and ('/' in job or '\\' in job):
+                    job = None
                 processes.append({'pid': pid, 'user': user, 'job': job, 'process': name,
                                   'used_memory_bytes': number(process.get('used_memory_bytes'), integer=True)})
+            omitted = number(gpu.get('processes_omitted'), integer=True) if processes_observed else None
+            if omitted is not None:
+                omitted += len(process_rows) - len(processes)
             result['gpus'].append({'index': int(gpu['index']), 'uuid': plain(gpu.get('uuid')), 'name': plain(gpu.get('name')),
                 'memory_total_bytes': number(gpu.get('memory_total_bytes'), integer=True),
                 'memory_used_bytes': number(gpu.get('memory_used_bytes'), integer=True),
                 'utilization_percent': number(gpu.get('utilization_percent'), 100),
                 'temperature_c': number(gpu.get('temperature_c'), 150),
-                'processes': processes[:64] if processes_observed else None})
+                'processes': processes if processes_observed else None, 'processes_omitted': omitted})
     for row in raw.get('disks', []) if isinstance(raw.get('disks'), list) else []:
         if not isinstance(row, dict) or row.get('mount') not in MOUNTS:
             continue

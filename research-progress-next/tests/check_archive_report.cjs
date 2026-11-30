@@ -33,7 +33,7 @@ const server=http.createServer((request,response)=>{
     const records=week==='2026-W45'?roster.filter(item=>item.id!=='gamma'&&(!uid||item.id===uid)).map(item=>({member_id:item.id,member_name:item.name,week,fields,original_url:'/progress/api/report-source/weekly/'+item.id+'/'+week,original_label:'下载周报原件',attachments:[]})):[];
     return json({week,current_week:'2026-W46',dates,members:roster.map(item=>({...item,days:[],weekly_status:week==='2026-W45'&&item.id!=='gamma'?'published':'missing',weekly_readable:week==='2026-W45'&&item.id!=='gamma'})),weekly_revision:1,daily_records:[],weekly_reports:records,selected_daily:null,selected_weekly:uid&&url.searchParams.get('report')==='weekly'?{fields}:null,weekly_timetable:{weeks:[week],records:[]}});
   }
-  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if(url.pathname==='/platform-theme.css')filename='../../research-data-center-next/static/platform-theme.css';
   if(url.pathname==='/astronomy/hubble-1024.webp')filename='../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if(!filename){response.writeHead(404);return response.end();}

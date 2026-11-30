@@ -65,7 +65,7 @@ def create_app(config_path=None):
 
     @app.get('/assets/<name>')
     def assets(name):
-        if name not in {'app.js', 'style.css', 'activity.js', 'activity.css', 'digest.js', 'digest.css', 'lab-review.css', 'direction-methods.css', 'd3.v7.min.js', 'D3-LICENSE', 'rhythm.js', 'rhythm.css'}:
+        if name not in {'app.js', 'style.css', 'progress-shell.js', 'progress-shell.css', 'activity.js', 'activity.css', 'digest.js', 'digest.css', 'lab-review.css', 'direction-methods.css', 'd3.v7.min.js', 'D3-LICENSE', 'rhythm.js', 'rhythm.css'}:
             abort(404)
         return send_from_directory(PROJECT / 'web', name)
 

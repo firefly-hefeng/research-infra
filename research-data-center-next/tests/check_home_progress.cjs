@@ -48,7 +48,7 @@ const server = http.createServer((request,response) => {
     return response.end(fs.readFileSync(path.resolve(__dirname,'../../research-progress-next/web',shared[1])));
   }
   const filename = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-  const permitted = /^(?:index\.html|workspace\.js|app\.js|styles\.css|platform-theme\.css|workspace\.css|astronomy\/hubble-(?:640|1024)\.webp)$/;
+  const permitted = /^(?:index\.html|workspace\.js|gpu-accounts\.js|app\.js|styles\.css|platform-theme\.css|workspace\.css|astronomy\/hubble-(?:640|1024)\.webp)$/;
   if (!permitted.test(filename)) {response.writeHead(404);return response.end();}
   const file = path.join(staticRoot,filename);
   if (!fs.existsSync(file)) {response.writeHead(404);return response.end();}

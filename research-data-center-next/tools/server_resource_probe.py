@@ -32,18 +32,54 @@ def gpu_job_label(pid,process):
     scripts=[name for name in scripts if name]
     return scripts[0] if scripts else basename(process)
 def gpu_processes():
-    result=[]
-    output=subprocess.check_output(['nvidia-smi','--query-compute-apps=gpu_uuid,pid,process_name,used_memory','--format=csv,noheader,nounits'],universal_newlines=True,stderr=subprocess.DEVNULL,timeout=5)
-    for row in list(csv.reader(StringIO(output)))[:64]:
-        if len(row)!=4:continue
+    by_gpu, omitted = {}, {}
+    output = subprocess.check_output(['nvidia-smi', '--query-compute-apps=gpu_uuid,pid,process_name,used_memory',
+        '--format=csv,noheader,nounits'], universal_newlines=True, stderr=subprocess.DEVNULL, timeout=5)
+    for sequence, row in enumerate(csv.reader(StringIO(output))):
+        if not row or not row[0].strip():
+            continue
+        uuid = row[0].strip()
+        # The lookup budget is shared by all GPUs on the host.
+        if sequence >= 64 or len(row) != 4:
+            omitted[uuid] = omitted.get(uuid, 0) + 1
+            continue
         try:
-            uuid=row[0].strip();pid=int(row[1]);process=basename(row[2]);memory=numeric(row[3],1048576)
-            uid=os.stat(f'/proc/{pid}',follow_symlinks=False).st_uid
-            try:user=pwd.getpwuid(uid).pw_name if pwd else str(uid)
-            except KeyError:user=str(uid)
-        except (OSError,ValueError,PermissionError):continue
-        result.append({'uuid':uuid,'pid':pid,'user':user,'job':gpu_job_label(pid,process),'process':process,'used_memory_bytes':memory})
-    return result
+            pid = int(row[1])
+            process = basename(row[2])
+            if not 0 < pid < 2**31 or not process:
+                raise ValueError('invalid_process')
+            uid = os.stat(f'/proc/{pid}', follow_symlinks=False).st_uid
+            try:
+                user = pwd.getpwuid(uid).pw_name if pwd else str(uid)
+            except KeyError:
+                user = str(uid)
+        except (OSError, ValueError):
+            omitted[uuid] = omitted.get(uuid, 0) + 1
+            continue
+        by_gpu.setdefault(uuid, []).append({'pid': pid, 'user': user, 'process': process,
+            'job': gpu_job_label(pid, process), 'used_memory_bytes': numeric(row[3], 1048576)})
+    return by_gpu, omitted
+
+def gpu_readings():
+    output = subprocess.check_output(['nvidia-smi', '--query-gpu=index,uuid,name,memory.total,memory.used,utilization.gpu,temperature.gpu',
+        '--format=csv,noheader,nounits'], universal_newlines=True, stderr=subprocess.DEVNULL, timeout=5)
+    try:
+        by_gpu, omitted = gpu_processes()
+    except (OSError, subprocess.SubprocessError, UnicodeError, csv.Error):
+        fail('gpu', 'processes_unavailable')
+        by_gpu = omitted = None
+    devices = []
+    for row in csv.reader(StringIO(output)):
+        if len(row) != 7:
+            raise ValueError('invalid_gpu')
+        uuid = row[1].strip()
+        devices.append({'index': int(row[0]), 'uuid': uuid, 'name': row[2].strip(),
+            'memory_total_bytes': numeric(row[3], 1048576), 'memory_used_bytes': numeric(row[4], 1048576),
+            'utilization_percent': numeric(row[5]), 'temperature_c': numeric(row[6]),
+            'processes': by_gpu.get(uuid, []) if by_gpu is not None else None,
+            'processes_omitted': omitted.get(uuid, 0) if omitted is not None else None})
+    return devices
+
 cpu={'logical_cores':os.cpu_count(),'model':None,'load_1m':os.getloadavg()[0],'usage_percent':None}
 try:
     with open('/proc/cpuinfo') as f:
@@ -61,15 +97,7 @@ try:
 except Exception: fail('memory','unavailable')
 gpus=None
 try:
-    output=subprocess.check_output(['nvidia-smi','--query-gpu=index,uuid,name,memory.total,memory.used,utilization.gpu,temperature.gpu','--format=csv,noheader,nounits'],universal_newlines=True,stderr=subprocess.DEVNULL,timeout=5)
-    process_rows=gpu_processes()
-    process_map={}
-    for process in process_rows:process_map.setdefault(process.pop('uuid'),[]).append(process)
-    gpus=[]
-    for row in csv.reader(StringIO(output)):
-        if len(row)!=7:raise ValueError()
-        uuid=row[1].strip()
-        gpus.append({'index':int(row[0]),'uuid':uuid,'name':row[2].strip(),'memory_total_bytes':numeric(row[3],1048576),'memory_used_bytes':numeric(row[4],1048576),'utilization_percent':numeric(row[5]),'temperature_c':numeric(row[6]),'processes':process_map.get(uuid,[])})
+    gpus=gpu_readings()
 except Exception: fail('gpu','unavailable')
 disks=[]
 try:

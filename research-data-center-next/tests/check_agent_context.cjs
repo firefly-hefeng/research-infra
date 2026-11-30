@@ -67,7 +67,7 @@ const server = http.createServer((req,res) => {
   const shared = /^\/progress\/assets\/(d3\.v7\.min\.js|rhythm\.js|rhythm\.css)$/.exec(url.pathname);
   const filename = shared ? path.resolve(__dirname,'../../research-progress-next/web',shared[1])
     : path.join(staticRoot,url.pathname === '/'?'index.html':url.pathname.slice(1));
-  if (!shared && !/^(?:\/|\/(?:index\.html|agent-context\.js|workspace\.js|app\.js|styles\.css|platform-theme\.css|workspace\.css|astronomy\/hubble-(?:640|1024)\.webp))$/.test(url.pathname)) return json({error:'not_found'},404);
+  if (!shared && !/^(?:\/|\/(?:index\.html|agent-context\.js|workspace\.js|gpu-accounts\.js|app\.js|styles\.css|platform-theme\.css|workspace\.css|astronomy\/hubble-(?:640|1024)\.webp))$/.test(url.pathname)) return json({error:'not_found'},404);
   if (!fs.existsSync(filename)) return json({error:'not_found'},404);
   const type = filename.endsWith('.js')?'text/javascript':filename.endsWith('.css')?'text/css':filename.endsWith('.webp')?'image/webp':'text/html; charset=utf-8';
   res.writeHead(200,{'Content-Type':type});

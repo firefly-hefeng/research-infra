@@ -1,0 +1,188 @@
+/* Platform chrome for the progress views and their standalone reading pages. */
+:root {
+  --progress-sidebar-width: 218px;
+}
+
+progress-sidebar {
+  display: block;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 20;
+  width: var(--progress-sidebar-width);
+  overflow-y: auto;
+  background: var(--rp-nav, #090f18);
+  color: var(--rp-nav-text, #d6e0ed);
+  font: 500 14px/1.4 var(--rp-font, "Segoe UI", system-ui, sans-serif);
+}
+
+.progress-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 31px 18px 23px;
+  border-right: 1px solid var(--rp-nav-line, #354255);
+}
+
+.progress-rail a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 10px 13px;
+  border-radius: 4px;
+  color: #c8d9de;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.progress-rail svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: #9ab9c4;
+}
+
+.progress-rail .progress-brand {
+  flex: none;
+  gap: 12px;
+  padding: 0 9px;
+  margin-bottom: 36px;
+  color: white;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.progress-brand svg { width: 34px; height: 34px; color: var(--rp-accent-light, #b4d4fa); }
+.progress-brand small {
+  display: block;
+  margin: 4px 0 0;
+  color: #96b6bf;
+  font: 600 10px/1.4 "Segoe UI", sans-serif;
+  letter-spacing: .13em;
+}
+
+.progress-rail nav, .progress-help {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+
+.progress-rail .progress-views {
+  gap: 1px;
+  padding: 15px 0 0 32px;
+  margin-top: 23px;
+  border-top: 1px solid var(--rp-nav-line, #354255);
+}
+
+.progress-views a {
+  min-height: 34px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.progress-rail .progress-help {
+  gap: 1px;
+  margin-top: auto;
+  padding-top: 20px;
+}
+
+.progress-rail a:hover, .progress-rail a[aria-current] {
+  color: white;
+  background: var(--rp-nav-hover, #192a40);
+  text-decoration: none;
+}
+.progress-modules a[aria-current] { box-shadow: inset 3px 0 var(--rp-editorial, #db4638); }
+.progress-modules a[aria-current] svg { color: var(--rp-accent-light, #b4d4fa); }
+.progress-views a[aria-current] { font-weight: 650; }
+.progress-rail a:focus-visible { outline: 2px solid var(--rp-accent-light, #b4d4fa); outline-offset: -2px; }
+
+.progress-workspace { min-width: 0; margin-left: var(--progress-sidebar-width); }
+.progress-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 62px;
+  padding: 0 var(--rp-gutter, 36px);
+  background: white;
+  border-bottom: 1px solid var(--rp-line, #d9dfe7);
+  color: var(--rp-muted, #566577);
+  font-size: 13px;
+}
+.progress-topbar nav, .progress-actions { display: flex; align-items: center; gap: 14px; }
+.progress-topbar a { color: inherit; text-decoration: none; }
+.progress-topbar a:hover { text-decoration: underline; }
+.progress-topbar b { color: var(--rp-ink, #142132); }
+.progress-actions a { color: var(--rp-accent, #174b83); font-weight: 650; white-space: nowrap; }
+
+@media (max-width: 1270px) {
+  :root { --progress-sidebar-width: 195px; }
+  .progress-rail { padding-inline: 12px; }
+}
+@media (max-width: 1000px) {
+  :root { --progress-sidebar-width: 180px; }
+  .progress-rail { padding-inline: 10px; }
+  .progress-actions #team-label { display: none; }
+}
+/* Keep the rail visible in split desktop windows; phones use the horizontal navigation. */
+@media (min-width: 521px) and (max-width: 760px) {
+  :root { --progress-sidebar-width: 112px; }
+  .progress-rail { padding: 16px 5px; }
+  .progress-rail .progress-brand { gap: 5px; padding: 0 3px; margin-bottom: 18px; font-size: 14px; }
+  .progress-brand svg { width: 22px; height: 22px; }
+  .progress-brand small { font-size: 8px; }
+  .progress-rail nav, .progress-rail .progress-help { gap: 2px; }
+  .progress-rail a { gap: 6px; min-height: 40px; padding: 7px; font-size: 12px; }
+  .progress-rail nav svg, .progress-help svg { width: 14px; height: 14px; }
+  .progress-rail .progress-views { margin-top: 12px; padding: 10px 0 0; }
+  .progress-views a { padding-left: 20px; min-height: 34px; }
+  .progress-topbar { padding-inline: 18px; gap: 8px; }
+  .progress-topbar nav, .progress-actions { gap: 8px; }
+}
+@media (max-width: 520px) {
+  progress-sidebar { position: sticky; inset: 0 0 auto; width: 100%; overflow: visible; }
+  .progress-rail { padding: 0; min-height: 0; border-right: 0; }
+  .progress-rail .progress-brand { min-height: 40px; gap: 7px; margin: 0; padding: 5px 16px; font-size: 14px; }
+  .progress-brand svg { width: 24px; height: 24px; }
+  .progress-brand small { display: inline; margin-left: 10px; font-size: 9px; }
+  .progress-rail nav {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 0 8px;
+  }
+  .progress-rail nav a { flex: none; min-height: 40px; gap: 6px; padding: 8px 10px; font-size: 12px; }
+  .progress-rail nav svg { width: 15px; height: 15px; }
+  .progress-rail .progress-views { margin: 0; padding: 0 8px; }
+  .progress-rail .progress-views a { min-height: 38px; }
+  .progress-modules a[aria-current] { box-shadow: inset 0 -2px var(--rp-editorial, #db4638); }
+  .progress-help { display: none; }
+  .progress-workspace { margin-left: 0; }
+  .progress-topbar { min-height: 44px; padding-inline: 16px; gap: 6px; }
+  .progress-topbar nav, .progress-actions { gap: 8px; }
+  html { scroll-padding-top: 126px; }
+}
+@media (max-width: 450px) {
+  .progress-topbar .progress-actions { display: none; }
+}
+@media print {
+  progress-sidebar, .progress-topbar { display: none !important; }
+  .progress-workspace { margin: 0; }
+}

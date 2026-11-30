@@ -57,7 +57,7 @@ const server = http.createServer((request,response) => {
     selected_weekly:{fields:{...fields,done:'已完成原始周报'}}});
   }
   if (url.pathname === '/progress/api/directions') return json({items:[],unavailable:[]});
-  let filename = url.pathname === '/progress/' ? 'index.html' : /^\/progress\/assets\/(app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  let filename = url.pathname === '/progress/' ? 'index.html' : /^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if (url.pathname === '/platform-theme.css') filename = '../../research-data-center-next/static/platform-theme.css';
   if (url.pathname === '/astronomy/hubble-1024.webp') filename = '../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if (!filename) {response.writeHead(404);return response.end();}
@@ -188,7 +188,7 @@ async function main() {
       const stoppedRequests = digestRequests;
       await page.clock.runFor(30001);
       assert.equal(digestRequests,stoppedRequests,'leaving the team view must stop polling');
-      await page.getByRole('navigation',{name:'科研进度导航'}).getByRole('link',{name:'团队进度'}).click();
+      await page.getByRole('navigation',{name:'科研进度导航'}).getByRole('link',{name:'进度总览'}).click();
       await page.locator('#digest-status').getByText(/依据报告与方向文书整理/).waitFor();
       assert.equal(await page.locator('#daily-field-done').inputValue(),'不会被动态整理覆盖的草稿');
       payload.document = structuredClone(doc);
