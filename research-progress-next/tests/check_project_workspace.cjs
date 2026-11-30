@@ -12,12 +12,26 @@ const evidence = '已在保留验证集记录五折结果。';
 const sourceLink = '#team?week=2026-W48&member=m1&report=weekly';
 const source = {id:'weekly-one',kind:'weekly',title:'成员甲 · 2026-W48',member_id:'m1',member_name:'成员甲',date:'2026-11-27',week:'2026-W48',url:'/progress/'+sourceLink};
 const secondSource = {id:'daily-two',kind:'daily',title:'成员乙 · 11 月 13 日',member_id:'m2',member_name:'成员乙',date:'2026-11-13',url:'#team?week=2026-W46&member=m2&date=2026-11-13'};
+const baseline = {id:'direction-one',kind:'direction',title:'既有方向文书',url:'#directions?item=baseline'};
+const prior = {id:'daily-one',kind:'daily',title:'成员甲 · 11 月 12 日',member_id:'m1',date:'2026-11-12',url:'#team?week=2026-W46&member=m1&date=2026-11-12'};
+const priorQuote = '先在开发集完成对照方案。';
+const baselineQuote = '既有方向文书列出了最初的假设。';
+const synthesis = '开发集上的对照方案已经形成，保留验证集的五折结果随后完成记录。';
+const followQuote = '下一步复查设备分布。';
+const followText = '周报计划复查不同设备的覆盖情况。';
+const multiSource = {text:synthesis,source_ids:[baseline.id,prior.id,source.id],evidence:[
+  {source_id:baseline.id,quote:baselineQuote},{source_id:source.id,quote:'1.'},{source_id:source.id,quote:'试验记录：'},
+  {source_id:source.id,quote:'开始迁移；'},{source_id:source.id,quote:evidence},{source_id:prior.id,quote:priorQuote}]};
 const unsigned = {id:'x',kind:'daily',title:'外部材料',date:'2026-11-30',url:'https://outside.invalid/#team?report=weekly'};
+const wrongMember = {...secondSource,id:'wrong-member',date:'2026-11-30',url:'#team?week=2026-W49&member=m1&date=2026-11-30'};
+const wrongPeriod = {...secondSource,id:'wrong-period',date:'2026-11-30',url:'#team?week=2026-W46&member=m2&date=2026-11-13'};
 const cited = (source,text)=>({text,source_ids:[source.id],evidence:[{source_id:source.id,quote:text}]});
 const digest = {revision:4,framework_revision:framework.revision,generated_at:'2026-11-30T10:00:00Z',period:{from:'2026-11-03',to:'2026-11-30',days:28},
-  directions:[{id:project.id,title:project.name,level:'一级落地',report_count:1,results:[cited(source,evidence)]},
-    {id:other.id,title:other.name,level:'二级落地',report_count:1,done:[cited(unsigned,'外部链接无权归入项目。'),cited(secondSource,'完成记忆评测。')]}],
-  sources:[source,secondSource,unsigned],members:[]};
+  directions:[{id:project.id,title:project.name,level:'一级落地',report_count:2,results:[multiSource],
+    next:[{text:followText,source_ids:[source.id],evidence:[{source_id:source.id,quote:followQuote}]}]},
+    {id:other.id,title:other.name,level:'二级落地',report_count:1,done:[cited(unsigned,'外部链接无权归入项目。'),
+      cited(wrongMember,'链接指向另一位成员。'),cited(wrongPeriod,'链接指向不同日期。'),cited(secondSource,'完成记忆评测')]}],
+  sources:[source,secondSource,baseline,prior,unsigned,wrongMember,wrongPeriod],members:[]};
 const makeRun = n => ({id:String(n).repeat(32),name:'训练 '+n,status:'FINISHED',params:{seed:40+n},metrics:{loss:n/10},
   git_commit:'a'.repeat(40),git_dirty:false,start_time:1700000000000,end_time:1700000005000,data_version:'v1'});
 const observed={id:'auto-1',title:'交叉验证',state:'finished',node:'101',directory:'run/fold1',metrics:{macro_f1:.78},
@@ -64,15 +78,22 @@ async function check(browser,width) {
   await page.goto(prefix+'#team');
   const board=page.locator('#team-hierarchy');
   const brief=board.locator('.reading-brief'), story=brief.locator('.reading-story').filter({hasText:project.name});
-  await story.locator('.reading-statement').filter({hasText:evidence}).waitFor();
+  const lead=story.locator('blockquote.reading-statement');
+  await lead.waitFor();
+  assert.equal(await lead.textContent(),evidence);
   const period=await brief.locator('.reading-period').innerText();
   assert.ok(period.includes(digest.period.from) && period.includes(digest.period.to));
-  assert.equal(new URL(await story.locator('.reading-sources a').first().evaluate(a=>a.href)).hash,sourceLink);
+  const leadSources=story.locator(':scope > .reading-sources a');
+  assert.equal(await leadSources.count(),1);
+  assert.equal(await leadSources.innerText(),source.title);
+  assert.equal(new URL(await leadSources.evaluate(a=>a.href)).hash,sourceLink);
+  assert.equal(await story.getByText(synthesis,{exact:true}).isVisible(),false);
   assert.ok(await brief.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.manual-results')) & Node.DOCUMENT_POSITION_FOLLOWING)));
   const nextStory=brief.getByRole('button',{name:'下一条项目进展'});
   await nextStory.focus();
   await page.keyboard.press('Enter');
-  await brief.locator('.reading-statement').filter({hasText:'完成记忆评测。'}).waitFor();
+  await brief.locator('blockquote.reading-statement').filter({hasText:'完成记忆评测'}).waitFor();
+  assert.equal(await brief.locator('.reading-story > .reading-sources a').innerText(),secondSource.title);
   assert.equal(await nextStory.evaluate(b=>document.activeElement===b),true);
   await page.keyboard.press('Enter');
   await story.locator('.reading-statement').filter({hasText:evidence}).waitFor();
@@ -82,8 +103,16 @@ async function check(browser,width) {
   const excerpt=story.locator('.reading-context');
   await excerpt.locator('summary').focus();
   await page.keyboard.press('Enter');
-  await excerpt.locator('blockquote p').filter({hasText:evidence}).waitFor();
-  assert.equal(await excerpt.locator('cite').innerText(),source.title);
+  const summary=excerpt.locator('.reading-summary');
+  assert.equal(await summary.locator('.reading-summary-text').innerText(),synthesis);
+  const citedSources=await summary.locator('.reading-sources a').evaluateAll(links=>links.map(a=>[a.textContent,a.hash]));
+  assert.deepEqual(citedSources.sort(),[[baseline.title,baseline.url],[prior.title,prior.url],[source.title,sourceLink]].sort());
+  assert.equal(await excerpt.getByText(evidence,{exact:true}).count(),0);
+  assert.equal(await excerpt.getByText('1.',{exact:true}).count(),0);
+  await excerpt.getByText(priorQuote,{exact:true}).waitFor();
+  await excerpt.getByText(baselineQuote,{exact:true}).waitFor();
+  await excerpt.locator('.reading-follow').getByText(followText,{exact:true}).waitFor();
+  await excerpt.getByText(followQuote,{exact:true}).waitFor();
   digestRevision='superseded-framework';
   await page.locator('#digest-refresh').click();
   await story.locator('.reading-statement').filter({hasText:evidence}).waitFor({state:'detached'});

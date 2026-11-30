@@ -25,9 +25,36 @@ const teamHierarchy = (() => {
     return Math.min(monday + ((Number(week[2]) - 1) * 7 + 6) * 86400000, Date.parse(periodEnd) || Infinity);
   }
 
+  const listMarker = /^[（(]?(?:\d+|[一二三四五六七八九十]+|[A-Za-z])[）)、.．。]$/;
+  function leadExcerpt(item, refs, reports) {
+    let fallback;
+    for (const evidence of item.evidence) {
+      if (!reports.has(evidence.source_id) || !refs.some(s=>s.id===evidence.source_id)) continue;
+      const text = typeof evidence.quote==='string' ? evidence.quote.trim() : '';
+      if (!/\p{L}/u.test(text) || /^#|[：:]$/.test(text) || listMarker.test(text)) continue;
+      if (/[。！？.!?][”’」』）》)\]"']*$/.test(text)) return {...evidence,complete:true};
+      if (!fallback) fallback=evidence;
+    }
+    return fallback;
+  }
+
   function reportStories(projects) {
     if (!current?.revision || digest?.framework_revision !== current.revision) return [];
     const sources = new Map((digest.sources || []).map(s=>[s.id, s]));
+    const reports = new Map();
+    for (const source of sources.values()) {
+      const href = progressDigest.sourceUrl(source.url);
+      if (!source.member_id || !href?.startsWith('#team?')) continue;
+      const params = new URLSearchParams(href.slice(6));
+      if (source.kind === 'daily') {
+        const member = params.get('daily_member') ?? params.get('member');
+        if (member !== source.member_id || !source.date || params.get('date') !== source.date) continue;
+      } else if (source.kind === 'weekly') {
+        if (params.get('report') !== 'weekly' || params.get('member') !== source.member_id ||
+            !source.week || params.get('week') !== source.week) continue;
+      } else continue;
+      reports.set(source.id, source);
+    }
     const entries = new Map((digest.directions || []).map(e=>[e.id, e]));
     function newest(entry, fields) {
       let best;
@@ -36,8 +63,12 @@ const teamHierarchy = (() => {
           const refs = [...new Set(item.source_ids || [])].map(id=>sources.get(id));
           if (!item.text || !refs.length || !refs.every(s=>s && progressDigest.sourceUrl(s.url)
               && item.evidence?.some(e=>e.source_id === s.id && e.quote))) continue;
-          const latest = Math.max(...refs.map(s=>reportTime(s,digest.period?.to)));
-          if (latest && (!best || latest > best.latest)) best = {label,text:item.text,refs,latest,evidence:item.evidence};
+          const lead = leadExcerpt(item,refs,reports);
+          if (!lead) continue;
+          const latest = Math.max(...refs.filter(s=>reports.has(s.id)).map(s=>reportTime(s,digest.period?.to)));
+          if (latest && (!best || latest > best.latest)) {
+            best = {label,text:item.text,refs,latest,evidence:item.evidence,lead,authorReport:reports.get(lead.source_id)};
+          }
         }
       }
       return best;
@@ -49,6 +80,37 @@ const teamHierarchy = (() => {
       if (result) stories.push({...result,project,follow:newest(entry,[['next','报告中的下一步'],['blockers','报告中待核对的问题']])});
     }
     return stories.sort((a,b)=>b.latest-a.latest);
+  }
+
+  function sourcesFor(refs, scope) {
+    const links = node('div',undefined,'reading-sources');
+    for (const source of refs) {
+      const link = node('a',source.title || [source.member_name || source.member_id,source.date || source.week].filter(Boolean).join(' · ') || '查看原始资料');
+      link.href = progressDigest.sourceUrl(source.url);
+      link.dataset.readingControl = scope + ':' + source.id;
+      links.append(link);
+    }
+    return links;
+  }
+
+  function claimDetails(item, className, displayed) {
+    const group = node('section',undefined,className);
+    group.append(node('h4',item.label),node('p',item.text,'reading-summary-text'),sourcesFor(item.refs,className));
+    for (const source of item.refs) {
+      const quotes = node('blockquote');
+      for (const evidence of item.evidence) {
+        if (evidence.source_id !== source.id || !evidence.quote || listMarker.test(evidence.quote.trim())) continue;
+        const key = JSON.stringify([source.id,evidence.quote]);
+        if (displayed.has(key)) continue;
+        displayed.add(key);
+        quotes.append(node('p',evidence.quote));
+      }
+      if (quotes.childElementCount) {
+        quotes.append(node('cite',source.title || '来源原文'));
+        group.append(quotes);
+      }
+    }
+    return group;
   }
 
   function renderBrief() {
@@ -71,7 +133,7 @@ const teamHierarchy = (() => {
     const story = stories[at];
     const project = story?.project || visibleProjects.find(p=>p.next);
     if (project) {
-      const kind = story?.label || '飞书登记的下一步';
+      const kind = story ? (story.lead.complete ? '成员报告原文' : '成员报告摘录') : '飞书登记的下一步';
       const projectHeading = node('h3');
       const showCard = node('button',project.name,'reading-project-link');
       showCard.type='button';
@@ -83,34 +145,22 @@ const teamHierarchy = (() => {
         if (card) { card.open=true; card.querySelector('summary').focus(); }
       };
       projectHeading.append(showCard);
-      body.append(node('span',kind,'reading-type'),projectHeading,node('p',story?.text || project.next,'reading-statement'));
+      body.append(node('span',kind,'reading-type'),projectHeading);
       if (story) {
-        const sourcesFor = item => {
-          const refs = node('div',undefined,'reading-sources');
-          for (const source of item.refs) {
-            const link = node('a',source.title || '查看报告原文');
-            link.href = progressDigest.sourceUrl(source.url); refs.append(link);
-          }
-          return refs;
-        };
-        body.append(sourcesFor(story));
+        body.append(node('blockquote',story.lead.quote,'reading-statement'),sourcesFor([story.authorReport],'lead'));
         const detail=node('details',undefined,'reading-context');
         detail.dataset.project=project.id;
         detail.open=openContext===project.id;
-        const toggle=node('summary',story.follow ? story.follow.label+'与原文依据' : '核对报告引文');
+        const toggle=node('summary',story.follow ? '项目归纳、后续工作与依据' : '项目归纳与依据');
         toggle.dataset.readingControl='evidence'; detail.append(toggle);
+        const displayed = new Set([JSON.stringify([story.lead.source_id,story.lead.quote])]);
+        detail.append(claimDetails(story,'reading-summary',displayed));
         if (story.follow) {
-          detail.append(node('h4',story.follow.label),node('p',story.follow.text),sourcesFor(story.follow));
-        }
-        detail.append(node('h4','支持上方进展的原文'));
-        for (const source of story.refs) {
-          const quote = node('blockquote');
-          for (const evidence of story.evidence.filter(e=>e.source_id===source.id && e.quote)) quote.append(node('p',evidence.quote));
-          if (quote.children.length) quote.append(node('cite',source.title || '成员报告'));
-          detail.append(quote);
+          detail.append(claimDetails(story.follow,'reading-follow',displayed));
         }
         body.append(detail);
       } else {
+        body.append(node('p',project.next,'reading-statement'));
         const source = document.getElementById('framework-source');
         const line = node('div',undefined,'reading-sources');
         if (source) {
@@ -149,7 +199,7 @@ const teamHierarchy = (() => {
     }
     if (focused) {
       const next = [...box.querySelectorAll('a,button,select,summary')].find(el=>
-        (control && el.dataset.readingControl === control) || (href && el.getAttribute('href') === href));
+        control ? el.dataset.readingControl === control : href && el.getAttribute('href') === href);
       next?.focus({preventScroll:true});
     }
   }

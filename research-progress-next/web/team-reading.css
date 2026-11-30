@@ -58,6 +58,10 @@
 .reading-project-link::after { content: " ↘"; color: #806b45; font-size: .8em; font-weight: 500; }
 .reading-project-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .reading-statement { color: #323842; font-size: 1rem; line-height: 1.72; }
+.reading-story > blockquote.reading-statement {
+  margin: .48rem 0 0; padding-inline-start: .8rem; border-inline-start: 2px solid #c3913d;
+  white-space: pre-wrap;
+}
 .reading-sources {
   display: flex; flex-wrap: wrap; align-items: baseline;
   gap: .14rem .85rem; margin-top: .56rem;
@@ -77,6 +81,8 @@
 .reading-context blockquote { padding-left: .65rem; margin: .4rem 0; border-left: 2px solid #cfbd95; color: #545663; }
 .reading-context cite { font-style: normal; color: var(--muted); }
 .reading-context .reading-sources { margin-top: .1rem; }
+.reading-context .reading-follow { margin-top: .7rem; padding-top: .3rem; border-top: 1px solid #e7ddca; }
+.reading-context blockquote p { white-space: pre-wrap; }
 .reading-controls { display: flex; align-items: center; gap: .42rem; margin-top: auto; padding-top: .58rem; }
 .reading-picker {
   width: min(9.2rem, 49%); min-width: 0; height: 32px; padding: 0 .4rem;
