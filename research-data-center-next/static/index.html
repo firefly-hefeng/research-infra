@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/platform-theme.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/dataset-hub.css">
   <link rel="stylesheet" href="/progress/assets/rhythm.css">
   <script src="/progress/assets/d3.v7.min.js" defer></script>
   <script src="/progress/assets/rhythm.js" defer></script>
@@ -21,6 +22,7 @@
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/></symbol>
     <symbol id="i-model" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm0 10v10M3 7l9 5 9-5M7.5 4.5l9 5V15"/></symbol>
@@ -143,32 +145,39 @@
         <div class="pagination"><span id="literature-page-summary">—</span><div><button id="literature-prev" class="page-button" type="button" disabled>上一页</button><span id="literature-page-label">1 / 1</span><button id="literature-next" class="page-button" type="button" disabled>下一页</button></div></div>
       </section>
       <div id="data-platform" class="platform-view section-anchor" role="region" aria-labelledby="data-platform-title" hidden>
-        <div class="reading-header">
-          <div><h1 id="data-platform-title">数据管理</h1><p>按研究方向查找数据和模型，核对用途、来源与使用条件。</p></div>
+        <div class="reading-header dataset-page-heading">
+          <div><div class="dataset-eyebrow">RESEARCH RESOURCES</div><h1 id="data-platform-title">Datasets <span>数据集</span></h1><p>从数据出发，探索下一个研究问题。</p></div>
           <div class="data-heading-actions">
             <a href="#ingestion" class="button button-secondary">补充资料</a>
             <a href="#catalog" class="workspace-link">服务器目录 <span aria-hidden="true">↗</span></a>
             <a id="data-reference-link" href="#literature" class="workspace-link">资料参考 <span aria-hidden="true">↗</span></a>
           </div>
         </div>
+        <section id="dataset-detail" class="dataset-detail" hidden aria-label="资源详情"></section>
         <section id="resource-library" class="resource-library" aria-label="数据与模型浏览">
           <nav class="library-tabs" aria-label="资源类型与来源">
             <a href="#data-platform" data-library-tab="dataset"><svg class="icon"><use href="#i-database"/></svg>数据集 <span data-library-count="dataset"></span></a>
             <a href="#library-models" data-library-tab="model"><svg class="icon"><use href="#i-model"/></svg>模型 <span data-library-count="model"></span></a>
             <a href="#feishu-ledger" data-library-tab="feishu"><svg class="icon"><use href="#i-grid"/></svg>飞书台账 <span data-library-count="feishu"></span></a>
           </nav>
-          <div class="library-search-row">
-            <label class="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="sr-only">搜索资料名称或研究用途</span><input id="library-query" type="search" placeholder="搜索名称、用途或来源，例如 TalkBank" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
-            <button type="button" class="workspace-link" id="library-reset" hidden>清空筛选</button>
-          </div>
           <div class="library-layout">
-            <aside class="library-tree" aria-label="一级标签"><h2>一级标签</h2><div id="library-themes" class="library-categories"></div></aside>
+            <aside class="library-tree" aria-label="筛选资料">
+              <div class="library-filter-heading"><svg class="icon"><use href="#i-filter"/></svg><strong>筛选资料</strong><small>Filters</small></div>
+              <h2>研究方向</h2><div id="library-themes" class="library-categories"></div>
+              <div class="library-filter-section"><h2>浏览范围</h2><label class="library-check"><input id="library-preview-only" type="checkbox"><span>有数据预览</span><span class="filter-mini-icon">▦</span></label><label class="library-check"><input id="library-files-only" type="checkbox"><span>有文件清单</span><span class="filter-mini-icon">▱</span></label></div>
+              <div class="library-filter-section"><h2>资料来源</h2><label class="sr-only" for="library-source">选择资料来源</label><select id="library-source"><option value="">全部来源</option><option value="catalog">服务器目录</option><option value="feishu">飞书台账</option><option value="inventory">补充清单</option></select></div>
+              <div class="library-filter-help"><svg class="icon"><use href="#i-book"/></svg><strong>第一次使用？</strong><p>了解数据内容、访问条件和读取方式。</p><a href="/docs/data-guide.html">阅读数据使用指南 ↗</a></div>
+            </aside>
             <div class="library-main">
-              <h2 id="library-selection">全部数据资料</h2>
+              <div class="library-result-heading"><div><h2 id="library-selection">全部数据资料</h2><p id="library-status" class="workspace-status" role="status">正在读取资料…</p></div><div class="library-display-switch" aria-label="展示方式"><button type="button" data-library-view="grid" aria-pressed="true" aria-label="卡片视图"><svg class="icon"><use href="#i-grid"/></svg></button><button type="button" data-library-view="list" aria-pressed="false" aria-label="列表视图"><svg class="icon"><use href="#i-list"/></svg></button></div></div>
+          <div class="library-search-row">
+            <label class="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="sr-only">搜索资料名称或研究用途</span><input id="library-query" type="search" placeholder="搜索名称、用途或来源，例如 Coswara" autocomplete="off"></label>
+            <label class="library-sort"><span class="sr-only">排序方式</span><select id="library-sort"><option value="recommended">推荐排序</option><option value="name">名称 A–Z</option><option value="updated">最近记录</option></select></label><button type="button" class="workspace-link" id="library-reset" hidden>清空</button>
+          </div>
+
               <div id="library-categories" class="library-subcategories" role="group" aria-label="研究大类" hidden></div>
               <div id="library-subcategories" class="library-subcategories" role="group" aria-label="细分类" hidden></div>
               <div id="library-ledger-intro" class="library-ledger-intro" hidden><div><strong>公司数据与申请台账</strong><p id="library-ledger-freshness"></p></div><a id="library-ledger-link" class="button button-secondary" href="https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tbl9Ggk0cGF0Zlxz&amp;view=vew5x8yw5H" target="_blank" rel="noopener noreferrer">打开飞书原表 <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a></div>
-              <p id="library-status" class="workspace-status" role="status">正在读取资料…</p>
               <div id="library-results" class="library-results" aria-busy="true"></div>
               <div id="library-pager" class="workspace-pager" hidden><button type="button" id="library-prev">上一页</button><span id="library-page"></span><button type="button" id="library-next">下一页</button></div>
               <div id="library-retry" class="workspace-empty" hidden><p>资料目录暂时无法读取。</p><button type="button" class="button button-secondary" id="library-reload">重试</button><a class="workspace-link" href="#catalog">查看服务器目录</a></div>

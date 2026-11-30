@@ -107,10 +107,13 @@
       return;
     }
     const dataViews = ["data", "data-platform", "library-models", "feishu-ledger"];
-    const view = value.startsWith("documents/") ? "documents" : value;
+    const view = value.startsWith("documents/") ? "documents" : value.startsWith("datasets/") ? "data-platform" : value;
     const legacyData = legacyDataAnchors.has(value);
     const current = ["servers", "literature", "documents"].includes(view) ? view : (dataViews.includes(view) || legacyData) ? "data-platform" : "home";
     state.platform = current;
+    const datasetMode = current === "data-platform" && !legacyData;
+    document.body.classList.toggle("dataset-mode", datasetMode);
+    document.body.classList.toggle("dataset-detail-mode", value.startsWith("datasets/"));
     for (const id of ["servers", "literature", "data-platform", "documents"]) $(id).hidden = id !== current;
     for (const id of ["overview", "home-progress", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
     $("resource-library").hidden = legacyData;

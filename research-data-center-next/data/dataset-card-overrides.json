@@ -1,0 +1,3988 @@
+{
+  "schema_version": "1.0",
+  "cards": {
+    "reczz28Tkc0TVLBd": {
+      "summary": "继续训练的空间音频模型及问答评测存档，包含检查点和评估资料。开发集参与选模。",
+      "description": "继续训练的空间音频模型及问答评测存档，包含检查点和评估资料。开发集参与选模。",
+      "license": "待确认（空间音频问答）；dev 参与选模，不是独立盲测或疾病结论。",
+      "size": "12 个文件，215.08 MiB。含模型权重和评估资料。",
+      "status": "访问受限",
+      "annotations": null,
+      "limitations": "2026-10-30",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/models/unconfirmed/midasheng-autonomous-20261030",
+      "files_note": "目录访问受限，本次未读取模型文件。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28S4ElbQPpS": {
+      "summary": "团队整理的情绪互动语料附件，现有证据指向标签和文本整理。录音覆盖待验包。",
+      "description": "团队整理的情绪互动语料附件，现有证据指向标签和文本整理。录音覆盖待验包。",
+      "license": "群附件存在不替代官方内部非商业许可和允许团队成员的范围；整理TXT不自动等于官方标注。",
+      "size": "群内显示 1 个 ZIP，约 573.7 MB。归档成员及录音数待验收。",
+      "status": "群附件已确认",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQROC": {
+      "summary": "由演员按指定情绪录制的英语语音，适合比较情绪识别和表达强度。",
+      "description": "由演员按指定情绪录制的英语语音，适合比较情绪识别和表达强度。",
+      "license": "CC BY-NC-SA4.0。公司研究不能自动视为非商业。商业用途需另核许可。",
+      "size": "1 个 ZIP，198.81 MiB。归档含 1,464 个成员，含目录。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "尚未逐音频解码；研究使用按官方CC BY-NC-SA4.0许可和24位演员划分。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "en"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/RAVDESS-Speech/noncommercial-originals",
+      "files": [
+        {
+          "name": "Audio_Speech_Actors_01-24.zip",
+          "bytes": 208468073,
+          "type": "zip"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 20850,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 546,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 447,
+          "type": "txt"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SKaDTifSt": {
+      "summary": "南加州大学采集的双人情绪互动语料，涵盖表演和即兴对话，含语音及多模态标注。",
+      "description": "南加州大学采集的双人情绪互动语料，涵盖表演和即兴对话，含语音及多模态标注。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 内部非商业研究；不得向未获准人员转交数据或衍生物，允许使用的实验室成员须遵循许可；评测及公开比较需按许可与提供方沟通，按指定论文指导使用。",
+      "size": "2 个 TAR.GZ。含视频版 16.48 GiB，无视频版 11.48 GiB。两个版本的样本重叠。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "两个官方包下载及归档完整性验收完成，尚未逐音频/视频解码。其他团队成员许可与官方标注对应仍待核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaKWyC22": {
+      "summary": "从公开播客选取的自然情绪语音，用于研究真实语境中的情绪分类和维度评分。",
+      "description": "从公开播客选取的自然情绪语音，用于研究真实语境中的情绪分类和维度评分。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 依对应正式许可；Podcast/Conversation需学校授权签署人，IMPROV需真实组负责人签署；云存储及跨机构成员需在许可范围内。",
+      "size": "待补申请材料。本地文件数、时长和大小待验收。",
+      "status": "待补材料",
+      "annotations": null,
+      "limitations": "正式协议、签署主体及许可范围；未代签。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaMFrq5d": {
+      "summary": "连续对话情绪语料，适用于利用上下文跟踪情绪变化。",
+      "description": "连续对话情绪语料，适用于利用上下文跟踪情绪变化。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 依对应正式许可；Podcast/Conversation需学校授权签署人，IMPROV需真实组负责人签署；云存储及跨机构成员需在许可范围内。",
+      "size": "待补申请材料。本地文件数、时长和大小待验收。",
+      "status": "待补材料",
+      "annotations": null,
+      "limitations": "正式协议、签署主体及许可范围；未代签。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaNrO036": {
+      "summary": "双人即兴表演的情绪互动语料，可用于比较不同情绪下的语音和多模态表达。",
+      "description": "双人即兴表演的情绪互动语料，可用于比较不同情绪下的语音和多模态表达。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 依对应正式许可；Podcast/Conversation需学校授权签署人，IMPROV需真实组负责人签署；云存储及跨机构成员需在许可范围内。",
+      "size": "待补申请材料。本地文件数、时长和大小待验收。",
+      "status": "待补材料",
+      "annotations": null,
+      "limitations": "正式协议、签署主体及许可范围；未代签。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaRprUX9": {
+      "summary": "中文情绪互动语料，用于语音情绪、多模态表达和对话上下文研究。",
+      "description": "中文情绪互动语料，用于语音情绪、多模态表达和对话上下文研究。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 提供方要求PI审阅并签EULA，学生无需另加签。",
+      "size": "申请材料待签。本地文件数和大小待验收。",
+      "status": "待补材料",
+      "annotations": null,
+      "limitations": "真实PI签名；不得代签。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "inventory-9ff040a462ed0b6b": {
+      "summary": "英语朗读及即兴对话语音，覆盖多种表达风格，可用于语音合成和风格表征研究。",
+      "description": "英语朗读及即兴对话语音，覆盖多种表达风格，可用于语音合成和风格表征研究。",
+      "license": "Meta AI Research 发布。CC BY-NC 4.0，按非商业许可使用并署名。保留原成员读取权限。",
+      "size": "OSS 存 1 个 TAR，35.80 GiB。归档含 11,962 个普通文件。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "en"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/Expresso/expresso.tar",
+      "files": [
+        {
+          "name": "expresso.tar",
+          "bytes": 38441031680,
+          "type": "tar"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-9bb84d95fad8f744": {
+      "summary": "孟加拉语表演情绪语料，由 20 位说话者录制句子，覆盖 7 种情绪，可用于情绪识别及跨语言对照。",
+      "description": "孟加拉语表演情绪语料，由 20 位说话者录制句子，覆盖 7 种情绪，可用于情绪识别及跨语言对照。",
+      "license": "CC BY 4.0。保留作者署名和原始发布版本。",
+      "size": "1 个 ZIP，1.55 GiB，含 7,000 段可解码音频，约 7.83 小时；底层为 50 个 OSS 分块。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [
+        "bn"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/subesco/releases/zenodo-4526477",
+      "files": [
+        {
+          "name": "RMP-DATASET-CARD.md",
+          "bytes": 374,
+          "type": "md"
+        },
+        {
+          "name": "RMP-DATASET-MANIFEST.json",
+          "bytes": 1004,
+          "type": "json"
+        },
+        {
+          "name": "oss-index",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-98389fdfa1ff4e00": {
+      "summary": "由演员录制的英语情绪语音，按演员与表达风格保存。适用于情绪表征和表达风格研究。",
+      "description": "由演员录制的英语情绪语音，按演员与表达风格保存。适用于情绪表征和表达风格研究。",
+      "license": "按提供方条件供研究、教学、科研出版和个人实验；不用于商业、产品或诊断。",
+      "size": "18 个 TAR.GZ，共 1.32 GiB。已验收 6,893 段可解码音频，按原演员和情绪分包。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "登记范围限已核对的英语发布包。使用前按说话者和任务设计隔离划分。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "en"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/emov-db/releases/openslr115-en-20261120",
+      "files": [
+        {
+          "name": "RMP-DATASET-CARD.md",
+          "bytes": 476,
+          "type": "md"
+        },
+        {
+          "name": "RMP-DATASET-MANIFEST.json",
+          "bytes": 7247,
+          "type": "json"
+        },
+        {
+          "name": "oss-index",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28S4ElbQPb1": {
+      "summary": "伦敦国王学院相关的帕金森与对照语音资料，用于研究言语和发声特征。",
+      "description": "MDVR-KCL 是帕金森病与对照人群的语音研究资料。当前共享包包含录音，可用于比较发声和言语的声学特征。\n\n本地清单记载 73 条录音。此次抽查的三个 WAV 均为单声道、44.1 kHz、24-bit；这些参数只代表抽查文件，不代替整库格式统计。",
+      "license": "官方公开CC BY4.0包。无需申请。遵守署名及其他适用权利条件。文件取得不证明AD效果或临床使用有效。",
+      "size": "1 个 ZIP，578.06 MiB；解压后约 1.27 GiB。含 73 条录音，尚无正式训练、验证和测试划分。",
+      "status": "已取得并验收",
+      "annotations": null,
+      "limitations": "正式录音说明表、任务字段与人员隔离后的训练/开发/测试划分。实际跟进人待选择。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [
+        "帕金森相关语音分析"
+      ],
+      "collection": null,
+      "splits": "没有已确认的正式训练、验证和测试划分。评估前需按参与者组织数据。",
+      "location": "/data/share/datasets/MDVR-KCL/26_29_09_2017_KCL.zip",
+      "files": [
+        {
+          "name": "26_29_09_2017_KCL.zip",
+          "bytes": 606144431,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": true,
+        "kind": "format",
+        "rows": [
+          {
+            "sample": "example-01",
+            "format": "WAV",
+            "sample_rate_hz": 44100,
+            "channels": 1,
+            "frames": 6664159,
+            "duration_seconds": 151.115,
+            "bits_per_sample": 24
+          },
+          {
+            "sample": "example-02",
+            "format": "WAV",
+            "sample_rate_hz": 44100,
+            "channels": 1,
+            "frames": 7237033,
+            "duration_seconds": 164.105,
+            "bits_per_sample": 24
+          },
+          {
+            "sample": "example-03",
+            "format": "WAV",
+            "sample_rate_hz": 44100,
+            "channels": 1,
+            "frames": 6154390,
+            "duration_seconds": 139.555,
+            "bits_per_sample": 24
+          }
+        ],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      },
+      "formats": [
+        "WAV"
+      ]
+    },
+    "reczz28S4ElbQPly": {
+      "summary": "扩展版虚拟访谈语料，含用于抑郁评估研究的访谈记录和相关元数据。按每位使用者的原申请授权使用。",
+      "description": "扩展版虚拟访谈语料，含用于抑郁评估研究的访谈记录和相关元数据。按每位使用者的原申请授权使用。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 官方批准要求每位其他使用成员分别提交并签署EULA；遵循非商业用途、引用和数据保护要求。普通与扩展版本分开保管。",
+      "size": "已验收 278 个文件，105.69 GiB。其中 276 个 gzip/TAR 归档，另含说明或元数据。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "下载及归档完整性已验收；尚未逐音频解码。后续研究核参与者划分、标签和原始授权范围。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQBZ": {
+      "summary": "汇总认知言语媒体和不同版本索引。其中包括 ADReSS-M 整理版，用于英、希跨语言测评。",
+      "description": "汇总认知言语媒体和不同版本索引。其中包括 ADReSS-M 整理版，用于英、希跨语言测评。",
+      "license": "既有抓取不自动证明DementiaBank会员、具名使用成员或ADReSS-M当前项目权限；与Pitt/WLS等子库记录重叠，不能重复计总量。",
+      "size": "旧媒体库 6,906 个非空文件。ADReSS-M 整理版 291 条 WAV，压缩 525.75 MiB、展开约 728.75 MiB；另有 46 条匹配的测试标签。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQLY": {
+      "summary": "Wisconsin Longitudinal Study 相关认知言语材料，资料包括标准化整理与源媒体的对应。",
+      "description": "Wisconsin Longitudinal Study 相关认知言语材料，资料包括标准化整理与源媒体的对应。",
+      "license": "文件可读性与正式许可分别登记。标准化根权限不足不等于文件丢失；未换账号或sudo。原始和整理版本之间不能直接相加。",
+      "size": "清单列 1,368 条标准化录音；源媒体实见 1,368 个非空文件。整理目录待逐条验收，总大小待核。",
+      "status": "原始文件已清点",
+      "annotations": null,
+      "limitations": "由目录管理人恢复对/projects/ad-labeled-dataset/experiments/cookie-theft-corpus-20260910-v1/release_v1_1/audio/WLS的正常读取，或提供已授权的受控入口；原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQQY": {
+      "summary": "DementiaBank 的 Pitt 认知言语子库，含看图叙事等任务，用于认知筛查研究。",
+      "description": "DementiaBank 的 Pitt 认知言语子库，含看图叙事等任务，用于认知筛查研究。",
+      "license": "文件可读性与正式许可分别登记。标准化根权限不足不等于文件丢失；未换账号或sudo。原始和整理版本之间不能直接相加。",
+      "size": "标准化清单为 553 条录音。源媒体 Pitt 2,381 个、Pitt-orig 1,289 个，含格式或版本重叠；另有 8 份转写。",
+      "status": "原始文件已清点",
+      "annotations": null,
+      "limitations": "由目录管理人恢复对/projects/ad-labeled-dataset/experiments/cookie-theft-corpus-20260910-v1/release_v1_1/audio/Pitt的正常读取，或提供已授权的受控入口；原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQV8": {
+      "summary": "现有中文认知语音整理批次，按标准清单保留可用于特征提取的原始录音引用。",
+      "description": "现有中文认知语音整理批次，按标准清单保留可用于特征提取的原始录音引用。",
+      "license": "本轮只核文件与录音说明表中的来源、路径，不读取诊断值；没有重新确认人数或完整解码。限定检查范围未找到正式许可凭证，不能据文件存在认定当前公司或产品用途已获准。",
+      "size": "514 条标准清单中的录音，均非空且文件头可解析。总大小待核。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQZD": {
+      "summary": "北京来源的中文认知语音整理子集，与原始目录和人工校正版通过索引对应。",
+      "description": "北京来源的中文认知语音整理子集，与原始目录和人工校正版通过索引对应。",
+      "license": "本轮只核文件与录音说明表中的来源、路径，不读取诊断值；没有重新确认人数或完整解码。限定检查范围未找到正式许可凭证，不能据文件存在认定当前公司或产品用途已获准。",
+      "size": "482 条标准化录音，文件均非空。旧表 468 人，本轮未按人复核。总大小待核。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQc2": {
+      "summary": "燕达来源的中文认知录音标准化子集，用于研究指定任务中的语音特征。",
+      "description": "燕达来源的中文认知录音标准化子集，用于研究指定任务中的语音特征。",
+      "license": "本轮只核文件与录音说明表中的来源、路径，不读取诊断值；没有重新确认人数或完整解码。限定检查范围未找到正式许可凭证，不能据文件存在认定当前公司或产品用途已获准。",
+      "size": "65 条标准化录音，均非空。源目录还有派生切段，总大小待核。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQg0": {
+      "summary": "Dem@Care 的认知相关试点录音条目，这里提供实验室标准化整理的子集。",
+      "description": "Dem@Care 的认知相关试点录音条目，这里提供实验室标准化整理的子集。",
+      "license": "文件可读性与正式许可分别登记。标准化根权限不足不等于文件丢失；未换账号或sudo。原始和整理版本之间不能直接相加。",
+      "size": "标准化清单记载 62 条；目标目录无读取权限，实际文件和大小待核。",
+      "status": "目录无读取权限",
+      "annotations": null,
+      "limitations": "由目录管理人恢复对/projects/ad-labeled-dataset/experiments/cookie-theft-corpus-20260910-v1/release_v1_1/audio/Dem_Care的正常读取，或提供已授权的受控入口；原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQjo": {
+      "summary": "江苏省机关医院录音的标准化子集和索引，与该院原始 ZIP 批次分开记录。",
+      "description": "江苏省机关医院录音的标准化子集和索引，与该院原始 ZIP 批次分开记录。",
+      "license": "本轮只核文件与录音说明表中的来源、路径，不读取诊断值；没有重新确认人数或完整解码。限定检查范围未找到正式许可凭证，不能据文件存在认定当前公司或产品用途已获准。",
+      "size": "33 条标准化录音，均非空且文件头可解析。与原始 ZIP 的对应范围待核。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。 另缺原始包与33条整理录音的对应说明。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQq1": {
+      "summary": "科大学生语音批次，用于观察采集流程或语音任务；年龄构成与老年队列不同。",
+      "description": "科大学生语音批次，用于观察采集流程或语音任务；年龄构成与老年队列不同。",
+      "license": "本轮只核文件与录音说明表中的来源、路径，不读取诊断值；没有重新确认人数或完整解码。限定检查范围未找到正式许可凭证，不能据文件存在认定当前公司或产品用途已获准。",
+      "size": "19 条标准化录音，均非空；早期原路径有 18 条可访问引用。总大小待核。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQtF": {
+      "summary": "南京卫生中心的旧整理录音子集，后续南京固定评估批次单独管理。",
+      "description": "南京卫生中心的旧整理录音子集，后续南京固定评估批次单独管理。",
+      "license": "本轮只核文件与录音说明表中的来源、路径，不读取诊断值；没有重新确认人数或完整解码。限定检查范围未找到正式许可凭证，不能据文件存在认定当前公司或产品用途已获准。",
+      "size": "5 条标准化录音，均非空。总大小待核。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQwH": {
+      "summary": "DementiaBank Kempler 相关媒体与实验室整理的少量录音，适合明确版本后做认知言语研究。",
+      "description": "DementiaBank Kempler 相关媒体与实验室整理的少量录音，适合明确版本后做认知言语研究。",
+      "license": "文件可读性与正式许可分别登记。标准化根权限不足不等于文件丢失；未换账号或sudo。原始和整理版本之间不能直接相加。",
+      "size": "标准化清单 2 条，尚未逐条验收。源库实见 21 个非空媒体，含不同版本或格式。",
+      "status": "原始文件已清点",
+      "annotations": null,
+      "limitations": "由目录管理人恢复对/projects/ad-labeled-dataset/experiments/cookie-theft-corpus-20260910-v1/release_v1_1/audio/Kempler的正常读取，或提供已授权的受控入口；原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQQz2": {
+      "summary": "北京认知录音的人工校正版，录音和校正表成对供后续分段或转录复核。",
+      "description": "北京认知录音的人工校正版，录音和校正表成对供后续分段或转录复核。",
+      "license": "目录/录音数不等于人数；与北京原始及482条标准化子集有关联，不能相加。方向联系人不自动等于正式申请人。",
+      "size": "2,897 个非空 WAV、2,897 份 TSV 校正表。抽查 256 个 WAV 文件头，总大小待核。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。 另需北京各整理版本的对应说明。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQR3L": {
+      "summary": "北京来源认知录音的原始目录，保留原始录音和采集 JSON 供版本追踪。",
+      "description": "北京来源认知录音的原始目录，保留原始录音和采集 JSON 供版本追踪。",
+      "license": "文件数不是人数；105个空WAV仍保留原位，不删除、不计作有效录音。与校正目录、482条标准化子集不能相加。",
+      "size": "24,485 个 WAV、532 个 JSON。其中 105 个 WAV 为空，另有 24,380 个非空 WAV。总大小待核。",
+      "status": "发现空文件",
+      "annotations": null,
+      "limitations": "105个空WAV的原始交付情况；与旧24023/522快照的增量对应；原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQR8M": {
+      "summary": "ADNI 远程故事复述任务的纵向派生特征和方法文档，适合研究复测、叙事与记忆相关特征。",
+      "description": "ADNI 远程故事复述任务的纵向派生特征和方法文档，适合研究复测、叙事与记忆相关特征。",
+      "license": "仅科研使用是旧材料记录；限定目录未找到正式使用许可，不能据文件存在推定当前公司或产品用途获准。",
+      "size": "原 ZIP 约 13.08 MiB，含特征表和方法文档。全表 15,878 行 × 72 列，8,798 个参与者编号，4,640 个编号有复测。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRCw": {
+      "summary": "医院采集的原始录音归档，供按授权复核采集和标准化处理。",
+      "description": "医院采集的原始录音归档，供按授权复核采集和标准化处理。",
+      "license": "压缩包和录音数不等于人数；不与学校33条标准化录音相加。未由本轮文件核验证明机构合作、同意书或当前用途许可。",
+      "size": "46 个有效 ZIP；包内有 2,116 条实际 PCM WAV 和 46 份 JSON 文件。已排除 macOS 附带信息。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "旧47ZIP/2346WAV记录与当前原件差异；2116条原始录音与学校33条整理录音的对应；原提供人、正式许可及允许用途、具名使用成员；申请、获批和首次取得日期暂无凭证，留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRIY": {
+      "summary": "团队自采老人语音的来源追踪条目，关注是否存在可验收的原始录音。",
+      "description": "团队自采老人语音的来源追踪条目，关注是否存在可验收的原始录音。",
+      "license": "未建立自采范围、来源、人员数及同意/使用范围的对应；没有打开业务数据库或读取录音内容。",
+      "size": "已查两个候选目录，共 18 个文件，未识别音频。正式原件和大小待定位。",
+      "status": "未定位服务器文件",
+      "annotations": null,
+      "limitations": "实际语料受控根、原始交付清单、采集负责人与同意/使用范围凭证；未知日期留空。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRTx": {
+      "summary": "TalkBank 的失语交流语料入口，包含失语者的叙事和对话等语言任务。",
+      "description": "TalkBank 的失语交流语料入口，包含失语者的叙事和对话等语言任务。",
+      "license": "TalkBank受保护临床库会员需另批。真实faculty导师本人申请并负责学生路径。公司资格需书面确认。",
+      "size": "待申请。所需正式子库、录音数和大小待确定。",
+      "status": "待申请",
+      "annotations": null,
+      "limitations": "实际申请/提供人、跟进人、真实申请及获批日期、取得日期、授权范围和验收记录。尚无实际提交回执。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRWo": {
+      "summary": "面向构音障碍研究的语音库，有多种音频预处理版本及配对视频，使用者须获授权。",
+      "description": "面向构音障碍研究的语音库，有多种音频预处理版本及配对视频，使用者须获授权。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 提供方允许存放和使用于本人控制的机器/账号，限学术或政府实验室科研，禁止再分发。",
+      "size": "8 个 TGZ，共 32.49 GiB。6 个音频包、2 个视频包；音频处理版本存在样本重叠。",
+      "status": "已取得并验收",
+      "annotations": null,
+      "limitations": "下载与压缩包验收已完成；Google只读OAuth已完成。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRZX": {
+      "summary": "Kassel 口吃频率标注语料的完整版申请，用于流畅性和口吃事件分析。",
+      "description": "Kassel 口吃频率标注语料的完整版申请，用于流畅性和口吃事件分析。",
+      "license": "非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。\n历史团队记录：提供方认可的正式长期任职人员本人签使用协议。数据及衍生模型仅科学非商业用途。",
+      "size": "拟申请完整版 5,597 段；挑战子集 4,601 段另计。本地未验收，包大小未知。",
+      "status": "暂缓申请",
+      "annotations": null,
+      "limitations": "提供方10月27日明确为机构许可，要求正式长期任职人员签署EULA，再通过Zenodo申请。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRd4": {
+      "summary": "葡萄牙语病理嗓音资料及分析脚本。提供方通过机构共享入口交付。",
+      "description": "葡萄牙语病理嗓音资料及分析脚本。提供方通过机构共享入口交付。",
+      "license": "非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。\n历史团队记录：官方初始请求需姓名和真实邮寄地址。公司研究及衍生模型/商业用途许可尚需确认。",
+      "size": "提供方说明有 5 个共享目录；文件数、大小及目录内容尚未验收。",
+      "status": "已申请待回复",
+      "annotations": null,
+      "limitations": "等待提供方修复外部共享或采用其已提出的替代交付方式；当前使用条款和本人境内私有阿里云存储条件仍未答复。无需再要求用户转发已找回的邀请。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "pt"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRfm": {
+      "summary": "多伦多大学等建设的构音障碍与匹配对照语音库，包含声学和部分发音运动资料。",
+      "description": "多伦多大学等建设的构音障碍与匹配对照语音库，包含声学和部分发音运动资料。",
+      "license": "Free academic non-profit use, mandatory citation per official page；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。\n历史团队记录：公开许可为学术非营利。公司用途先取得书面确认。直链不是无限制许可。",
+      "size": "4 个 TAR.BZ2，共 8.92 GiB。按男女与对照分包，归档包含 83,055 个成员。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "四计划数据包已验收，未逐语音解码或复核临床标签。包含构音障碍患者及匹配对照、双麦克风语音和部分EMA发音运动数据；成员数含非音频和目录，不能当作语音样本数。官方公开版不含视频，另链工具/辅助文件不纳入本次四包范围。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/TORGO/academic-originals",
+      "files": [
+        {
+          "name": "academic-originals",
+          "bytes": null,
+          "type": "file"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28S4ElbQRiQ": {
+      "summary": "虚拟访谈语料的普通版，用于情绪、抑郁量表及访谈行为研究，须按具名许可使用。",
+      "description": "虚拟访谈语料的普通版，用于情绪、抑郁量表及访谈行为研究，须按具名许可使用。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 官方批准要求每位其他使用成员分别提交并签署EULA；遵循非商业用途、引用和数据保护要求。普通与扩展版本分开保管。",
+      "size": "195/196 个文件验收，85.06 GiB。另保留一个约 591.19 MiB 的未完整断点。",
+      "status": "部分已验收",
+      "annotations": null,
+      "limitations": "2026-11-02重新验收：440_P.zip仍缺ZIP末尾目录；SHA256与旧坏包一致，官方尾部精确206响应与本地一致。源站坏包尚未修复。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaFX4Ccd": {
+      "summary": "中文多模态抑郁研究语料，按提供方领取范围使用。",
+      "description": "中文多模态抑郁研究语料，按提供方领取范围使用。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 作者要求引用Zou等，IEEE TAC 2023。官方仓库仍写需签署EULA；作者回复已提供口令，但未逐项确认PI/云存储问题，原协议和云端存储范围仍需核对。",
+      "size": "官网列 8 个 ZIP。尚未下载验收，实得大小未知。",
+      "status": "已获领取口令",
+      "annotations": null,
+      "limitations": "2026-11-20官方页面列出8个包，正常IEEE登录页已到达；用户表示暂无IEEE账号，并明确“先跳过CMDC”。未注册、未下载、未签署新协议。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [
+        "zh"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaHHOi7A": {
+      "summary": "认知语音评估项目，关注用看图叙事和相关语言行为做认知研究。",
+      "description": "认知语音评估项目，关注用看图叙事和相关语言行为做认知研究。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 按PROCESS-2论文的数据共享协议申请；保持参与者隔离和官方测试集边界。",
+      "size": "尚未获批或下载验收，文件数和大小待核。",
+      "status": "待补材料",
+      "annotations": null,
+      "limitations": "正式数据共享协议、所需签署人/资格材料及账号门禁；本轮回复不是批准。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaIxJf9k": {
+      "summary": "认知语音评估语料的第二期申请，记录时与上一期的样本和协议分开。",
+      "description": "认知语音评估语料的第二期申请，记录时与上一期的样本和协议分开。",
+      "license": "刘思哲个人／USTC学术申请；不自动扩展为公司商业许可或其他成员许可。 按PROCESS-2论文的数据共享协议申请；保持参与者隔离和官方测试集边界。",
+      "size": "尚未获批或下载验收，文件数和大小待核。",
+      "status": "待补材料",
+      "annotations": null,
+      "limitations": "正式数据共享协议、所需签署人/资格材料及账号门禁；本轮回复不是批准。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SKaQC1Ugo": {
+      "summary": "Bridge2AI 的成人受控原始语音，用于跨疾病的声学指标研究。衍生特征另有入口。",
+      "description": "Bridge2AI 的成人受控原始语音，用于跨疾病的声学指标研究。衍生特征另有入口。",
+      "license": "最新：提供方按机构所在地限制拒绝此次科大申请；不沿用前封通用流程说明作为可受理或获批证明。\n历史记录：非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。\n历史团队记录：临床语音受控项目。服务器及本机直连API均返回GEO_RESTRICTION，并指向NIH NOT-OD-25-083；用户账号资格及数据使用协议尚未核验。",
+      "size": "本次申请未获准，受控音频未取得。",
+      "status": "访问受限",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SNU7YOrEN": {
+      "summary": "面向印度卒中后言语研究的语音及配套标签，适合研究语言与发声变化。",
+      "description": "面向印度卒中后言语研究的语音及配套标签，适合研究语言与发声变化。",
+      "license": "CC BY 4.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个 ZIP 和 1 个说明，共 164.67 MiB。含 2,519 个 WAV、1 个 XLSX 和 2 个 LAB。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "官方归档完整性已验收；尚未逐音频解码，标签和患者划分在研究使用时另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/Indian-Stroke-Speech",
+      "files": [
+        {
+          "name": "CorrectedPhae1_June_2025.zip",
+          "bytes": 172664187,
+          "type": "zip"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 18657,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 756,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 339,
+          "type": "txt"
+        },
+        {
+          "name": "ReadMe.txt",
+          "bytes": 2209,
+          "type": "txt"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SNUAklTb2": {
+      "summary": "萨尔布吕肯嗓音数据库的语音和同步电声门图，面向嗓音健康研究。",
+      "description": "萨尔布吕肯嗓音数据库的语音和同步电声门图，面向嗓音健康研究。",
+      "license": "CC BY 4.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "73 个 ZIP，共 35.45 GiB。含各 60,791 个 NSP 和 EGG；按内容去重后各 27,913 种。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "官方归档完整性已验收，尚未逐语音解码或复核临床标签。原始语音为NSP，EGG为电声门图；归档之间有内容重复，按记录与受试者关系去重，成员SHA256唯一数不等于人数。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/Saarbruecken-Voice",
+      "files": [
+        {
+          "name": "Amyotrophe Lateralsklerose.zip",
+          "bytes": 14184694,
+          "type": "zip"
+        },
+        {
+          "name": "Aryluxation.zip",
+          "bytes": 54166512,
+          "type": "zip"
+        },
+        {
+          "name": "Balbuties.zip",
+          "bytes": 161092812,
+          "type": "zip"
+        },
+        {
+          "name": "Bulbärparalyse.zip",
+          "bytes": 25480779,
+          "type": "zip"
+        },
+        {
+          "name": "Carcinoma in situ.zip",
+          "bytes": 7811041,
+          "type": "zip"
+        },
+        {
+          "name": "Chondrom.zip",
+          "bytes": 6501414,
+          "type": "zip"
+        },
+        {
+          "name": "Chordektomie.zip",
+          "bytes": 486826197,
+          "type": "zip"
+        },
+        {
+          "name": "Cyste.zip",
+          "bytes": 37076331,
+          "type": "zip"
+        },
+        {
+          "name": "Diplophonie.zip",
+          "bytes": 42185995,
+          "type": "zip"
+        },
+        {
+          "name": "Dish-Syndrom.zip",
+          "bytes": 9228560,
+          "type": "zip"
+        },
+        {
+          "name": "Dysarthrophonie.zip",
+          "bytes": 143813534,
+          "type": "zip"
+        },
+        {
+          "name": "Dysodie.zip",
+          "bytes": 517591827,
+          "type": "zip"
+        },
+        {
+          "name": "Dysphonie.zip",
+          "bytes": 861922001,
+          "type": "zip"
+        },
+        {
+          "name": "Dysplastische Dysphonie.zip",
+          "bytes": 10605905,
+          "type": "zip"
+        },
+        {
+          "name": "Dysplastischer Kehlkopf.zip",
+          "bytes": 10826394,
+          "type": "zip"
+        },
+        {
+          "name": "Epiglottiskarzinom.zip",
+          "bytes": 9641112,
+          "type": "zip"
+        },
+        {
+          "name": "Fibrom.zip",
+          "bytes": 18377332,
+          "type": "zip"
+        },
+        {
+          "name": "Frontolaterale Teilresektion.zip",
+          "bytes": 334466436,
+          "type": "zip"
+        },
+        {
+          "name": "Funktionelle Dysphonie.zip",
+          "bytes": 938925325,
+          "type": "zip"
+        },
+        {
+          "name": "GERD.zip",
+          "bytes": 32647358,
+          "type": "zip"
+        },
+        {
+          "name": "Gesangsstimme.zip",
+          "bytes": 174608284,
+          "type": "zip"
+        },
+        {
+          "name": "Granulom.zip",
+          "bytes": 16901765,
+          "type": "zip"
+        },
+        {
+          "name": "Hyperasthenie.zip",
+          "bytes": 10938677,
+          "type": "zip"
+        },
+        {
+          "name": "Hyperfunktionelle Dysphonie.zip",
+          "bytes": 1928321725,
+          "type": "zip"
+        },
+        {
+          "name": "Hypofunktionelle Dysphonie.zip",
+          "bytes": 136332652,
+          "type": "zip"
+        },
+        {
+          "name": "Hypopharynxtumor.zip",
+          "bytes": 56907705,
+          "type": "zip"
+        },
+        {
+          "name": "Hypotone Dysphonie.zip",
+          "bytes": 45938573,
+          "type": "zip"
+        },
+        {
+          "name": "Internusschwäche.zip",
+          "bytes": 10522276,
+          "type": "zip"
+        },
+        {
+          "name": "Intubationsgranulom.zip",
+          "bytes": 33237346,
+          "type": "zip"
+        },
+        {
+          "name": "Intubationsschaden.zip",
+          "bytes": 22740511,
+          "type": "zip"
+        },
+        {
+          "name": "Juvenile Dysphonie.zip",
+          "bytes": 8628460,
+          "type": "zip"
+        },
+        {
+          "name": "Kehlkopftumor.zip",
+          "bytes": 36227423,
+          "type": "zip"
+        },
+        {
+          "name": "Kontaktpachydermie.zip",
+          "bytes": 618664484,
+          "type": "zip"
+        },
+        {
+          "name": "Laryngitis.zip",
+          "bytes": 1193637707,
+          "type": "zip"
+        },
+        {
+          "name": "Laryngozele.zip",
+          "bytes": 27604154,
+          "type": "zip"
+        },
+        {
+          "name": "Leukoplakie.zip",
+          "bytes": 359098957,
+          "type": "zip"
+        },
+        {
+          "name": "Mediale Halscyste.zip",
+          "bytes": 7593358,
+          "type": "zip"
+        },
+        {
+          "name": "Mesopharynxtumor.zip",
+          "bytes": 13401968,
+          "type": "zip"
+        },
+        {
+          "name": "Monochorditis.zip",
+          "bytes": 26393349,
+          "type": "zip"
+        },
+        {
+          "name": "Morbus Down.zip",
+          "bytes": 8967085,
+          "type": "zip"
+        },
+        {
+          "name": "Morbus Parkinson.zip",
+          "bytes": 5523857,
+          "type": "zip"
+        },
+        {
+          "name": "Mutatio.zip",
+          "bytes": 19888157,
+          "type": "zip"
+        },
+        {
+          "name": "Mutationsfistelstimme.zip",
+          "bytes": 91894053,
+          "type": "zip"
+        },
+        {
+          "name": "N. laryngeus superior Läsion.zip",
+          "bytes": 24188776,
+          "type": "zip"
+        },
+        {
+          "name": "N. laryngeus superior Neuralgie.zip",
+          "bytes": 23424218,
+          "type": "zip"
+        },
+        {
+          "name": "Non-fluency-Syndrom.zip",
+          "bytes": 22775118,
+          "type": "zip"
+        },
+        {
+          "name": "Orofaciale Dyspraxie.zip",
+          "bytes": 9695206,
+          "type": "zip"
+        },
+        {
+          "name": "Papillom.zip",
+          "bytes": 8459669,
+          "type": "zip"
+        },
+        {
+          "name": "Phonasthenie.zip",
+          "bytes": 90324372,
+          "type": "zip"
+        },
+        {
+          "name": "Phonationsknötchen.zip",
+          "bytes": 165637772,
+          "type": "zip"
+        },
+        {
+          "name": "Poltersyndrom.zip",
+          "bytes": 22665539,
+          "type": "zip"
+        },
+        {
+          "name": "Psychogene Aphonie.zip",
+          "bytes": 10014343,
+          "type": "zip"
+        },
+        {
+          "name": "Psychogene Dysphonie.zip",
+          "bytes": 780742039,
+          "type": "zip"
+        },
+        {
+          "name": "Psychogene Mikrophonie.zip",
+          "bytes": 8638974,
+          "type": "zip"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 18657,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 19820,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 363,
+          "type": "txt"
+        },
+        {
+          "name": "Reinke Ödem.zip",
+          "bytes": 576076357,
+          "type": "zip"
+        },
+        {
+          "name": "Rekurrensparese.zip",
+          "bytes": 1900446365,
+          "type": "zip"
+        },
+        {
+          "name": "Rhinophonie aperta.zip",
+          "bytes": 142225684,
+          "type": "zip"
+        },
+        {
+          "name": "Rhinophonie clausa.zip",
+          "bytes": 12703736,
+          "type": "zip"
+        },
+        {
+          "name": "Rhinophonie mixta.zip",
+          "bytes": 11785456,
+          "type": "zip"
+        },
+        {
+          "name": "Sängerstimme.zip",
+          "bytes": 23563674,
+          "type": "zip"
+        },
+        {
+          "name": "Sigmatismus.zip",
+          "bytes": 36745262,
+          "type": "zip"
+        },
+        {
+          "name": "Spasmodische Dysphonie.zip",
+          "bytes": 492672059,
+          "type": "zip"
+        },
+        {
+          "name": "Stimmlippenkarzinom.zip",
+          "bytes": 199011156,
+          "type": "zip"
+        },
+        {
+          "name": "Stimmlippenpolyp.zip",
+          "bytes": 385385712,
+          "type": "zip"
+        },
+        {
+          "name": "Synechie.zip",
+          "bytes": 23322126,
+          "type": "zip"
+        },
+        {
+          "name": "Taschenfaltenhyperplasie.zip",
+          "bytes": 23177000,
+          "type": "zip"
+        },
+        {
+          "name": "Taschenfaltenstimme.zip",
+          "bytes": 94922042,
+          "type": "zip"
+        },
+        {
+          "name": "Valleculacyste.zip",
+          "bytes": 7407564,
+          "type": "zip"
+        },
+        {
+          "name": "Velopharyngoplastik.zip",
+          "bytes": 19990356,
+          "type": "zip"
+        },
+        {
+          "name": "Vox senilis.zip",
+          "bytes": 331841464,
+          "type": "zip"
+        },
+        {
+          "name": "Zentral-laryngale Bewegungsstörung.zip",
+          "bytes": 133163619,
+          "type": "zip"
+        },
+        {
+          "name": "data.zip",
+          "bytes": 17881176281,
+          "type": "zip"
+        },
+        {
+          "name": "healthy.zip",
+          "bytes": 6020018616,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SNUC4q70e": {
+      "summary": "面向儿童言语构音和音系研究的西语语音，包含原始和增强样本。",
+      "description": "面向儿童言语构音和音系研究的西语语音，包含原始和增强样本。",
+      "license": "CC BY 4.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个归档，39.99 MiB。含 701 个 WAV，部分为增强录音。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "归档完整性已验收；尚未逐音频解码，参与者划分和研究使用另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "es"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/Spanish-Phonological",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 18657,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 524,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 365,
+          "type": "txt"
+        },
+        {
+          "name": "Spanish-Phonological-v1.zip",
+          "bytes": 41937271,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SNUGsmDnW": {
+      "summary": "Mendeley v4 构音受损语音及配套记录。资料还包括结构化表和图像。",
+      "description": "Mendeley v4 构音受损语音及配套记录。资料还包括结构化表和图像。",
+      "license": "CC BY 4.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个 ZIP，687.58 MiB。含 14,312 个 MP3、4 个 CSV、1,027 个 JPG。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "官方归档及嵌套文件完整性已验收；尚未逐音频解码，标签、患者划分和图像用途在研究使用时另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/UGAkan-ImpairedSpeech",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 18657,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 742,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 525,
+          "type": "txt"
+        },
+        {
+          "name": "UGAkan-ImpairedSpeech-v4.zip",
+          "bytes": 720976054,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SNUJIedC0": {
+      "summary": "持续元音 /a/ 的嗓音资料，有健康及病理样本，按 WFDB 格式保存。",
+      "description": "持续元音 /a/ 的嗓音资料，有健康及病理样本，按 WFDB 格式保存。",
+      "license": "Open Data Commons Attribution 1.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个 ZIP，110.14 MiB。208 组 WFDB 记录，其中 150 条病理、58 条健康；每组含信号和信息文件。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "整库归档完整性已验收；尚未逐音频解码或复核临床标签。官方说明录音经过滤波，研究时保留采集与预处理限制；WFDB与文本为同一信号的两种格式，不重复计样本。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/VOICED",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19977,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 1147,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 1007,
+          "type": "txt"
+        },
+        {
+          "name": "voiced-1.0.0.zip",
+          "bytes": 115492496,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SNUMUiDWo": {
+      "summary": "Bridge2AI 的儿科受控原始语音，需机构许可。开放渠道提供衍生特征。",
+      "description": "Bridge2AI 的儿科受控原始语音，需机构许可。开放渠道提供衍生特征。",
+      "license": "最新：提供方按机构所在地限制拒绝此次科大申请；不沿用前封通用流程说明作为可受理或获批证明。\n历史记录：非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。",
+      "size": "本次申请未获准，受控原音频未取得。",
+      "status": "访问受限",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SNUONrIQs": {
+      "summary": "包含阿尔茨海默病、轻度认知障碍和帕金森相关言语的研究语料。",
+      "description": "包含阿尔茨海默病、轻度认知障碍和帕金森相关言语的研究语料。",
+      "license": "非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。",
+      "size": "申请暂缓。本地原始录音、文件数和大小待验收。",
+      "status": "暂缓申请",
+      "annotations": null,
+      "limitations": "提供方10月27日明确要求部门合法授权代表签署EULA 1.2，填写职务并盖章；仅接受法人机构。尚无完成签署的材料。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SNUPibxuX": {
+      "summary": "卒中失语研究语料。公开发布包含转录及元数据，原始录音按机构和伦理许可申请。",
+      "description": "卒中失语研究语料。公开发布包含转录及元数据，原始录音按机构和伦理许可申请。",
+      "license": "非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。",
+      "size": "本条指原录音，尚未取得。公开转录另行核对规模。",
+      "status": "暂缓申请",
+      "annotations": null,
+      "limitations": "暂无适用本地伦理审批或豁免。用户已明确缺少材料的先不申请；当前不催办补件。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SNUSNxTkS": {
+      "summary": "医院来源的健康及病理嗓音队列，用于嗓音障碍声学研究。",
+      "description": "医院来源的健康及病理嗓音队列，用于嗓音障碍声学研究。",
+      "license": "非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。",
+      "size": "提供方口径 440 人，其中健康 239 人、嗓音障碍 201 人。本地文件尚未验收。",
+      "status": "已申请待回复",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SNUU3CLKQ": {
+      "summary": "覆盖帕金森、ALS、共济失调等条件的运动障碍言语资料。",
+      "description": "覆盖帕金森、ALS、共济失调等条件的运动障碍言语资料。",
+      "license": "非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。",
+      "size": "已提交申请，本地录音、文件数和大小待验收。",
+      "status": "已申请待回复",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SNUXO65nN": {
+      "summary": "慢性肾病语音语料申请，拟按授权使用录音和肾功能严重度标签。",
+      "description": "慢性肾病语音语料申请，拟按授权使用录音和肾功能严重度标签。",
+      "license": "非商业学术研究。正式伦理/PI/机构签字须由真实有权人员完成；私有境内阿里云存储条件已向提供方询问，尚待答复。",
+      "size": "已咨询外部共享资格，本地文件尚未验收。",
+      "status": "已申请待回复",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SO6pQbQQg": {
+      "summary": "面向 COPD 等呼吸疾病的自发语音研究，病史标签口径以论文和提供方为准。",
+      "description": "面向 COPD 等呼吸疾病的自发语音研究，病史标签口径以论文和提供方为准。",
+      "license": "待提供方确认学术访问资格、当前协议及境内Aliyun私有账号存储；原音频不公开再分发、不发送外部模型服务。",
+      "size": "论文报告 201 人，其中自述患者 102 人、对照 99 人。本地原始录音未验收。",
+      "status": "已申请待回复",
+      "annotations": null,
+      "limitations": "提供方回复与正式申请/许可要求。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SO6qrOFzJ": {
+      "summary": "用于抑郁和焦虑研究的语音资料，来源和可共享范围需提供方确认。",
+      "description": "用于抑郁和焦虑研究的语音资料，来源和可共享范围需提供方确认。",
+      "license": "待提供方确认学术访问资格、当前协议及境内Aliyun私有账号存储；原音频不公开再分发、不发送外部模型服务。",
+      "size": "已发共享咨询，本地录音和文件大小暂未验收。",
+      "status": "已申请待回复",
+      "annotations": null,
+      "limitations": "提供方回复与正式申请/许可要求。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SO6s1xdhI": {
+      "summary": "美国语音无障碍项目，涵盖多种影响言语的疾病与人群，目标是改善辅助识别。",
+      "description": "美国语音无障碍项目，涵盖多种影响言语的疾病与人群，目标是改善辅助识别。",
+      "license": "最新：提供方因适用美国政府数据访问/共享要求与限制，当前无法提供此次所请求数据；回复未给出具体法规编号或可补件恢复的条件，不自行推定。\n历史记录：待提供方确认学术访问资格、当前协议及境内Aliyun私有账号存储；原音频不公开再分发、不发送外部模型服务。",
+      "size": "官方说明约 1,500 小时、999 人。本次申请未获批，无已取得的录音。",
+      "status": "访问受限",
+      "annotations": null,
+      "limitations": "2026-10-30 02:19:49北京时间，SAP明确表示受适用美国政府数据访问与共享要求/限制影响，目前无法提供所请求数据。此次申请已停止，无需继续补签。原机构签署人缺项及未签材料保留为历史；提供方未要求新补件。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SOytY5yog": {
+      "summary": "捷克语喉切除患者的术前嗓音保存材料，用于术后语音辅助和声音建模研究。",
+      "description": "捷克语喉切除患者的术前嗓音保存材料，用于术后语音辅助和声音建模研究。",
+      "license": "CC BY-NC-SA4.0；非商业、署名、相同方式共享，临床语音置于本人私有目录。",
+      "size": "3 个 ZIP、1 个 DOCX，共 739.20 MiB。含 3,980 个 WAV 及对应音高标记，来自 3 位参与者。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "官方归档完整性已验收；尚未逐音频解码，标签和患者划分在研究使用时另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "cs"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/Czech-Laryngectomy/noncommercial-originals",
+      "files": [
+        {
+          "name": "README.docx",
+          "bytes": 20389,
+          "type": "docx"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 20850,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 1376,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 552,
+          "type": "txt"
+        },
+        {
+          "name": "speaker01.zip",
+          "bytes": 272268429,
+          "type": "zip"
+        },
+        {
+          "name": "speaker02.zip",
+          "bytes": 381814784,
+          "type": "zip"
+        },
+        {
+          "name": "speaker03.zip",
+          "bytes": 121001822,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SP7zYt3M7": {
+      "summary": "UltraSuite 言语障碍儿童语料的音频子集，本地保留语音、提示和标签。",
+      "description": "UltraSuite 言语障碍儿童语料的音频子集，本地保留语音、提示和标签。",
+      "license": "CC BY-NC4.0；非商业研究并按子库引用原作者，个人私有目录保存。",
+      "size": "32,123 个文件，共 1.54 GiB，含 3,729 个 WAV。当前归档范围为音频与配套文本。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "所选语音子集完整性已验收；提供方未发布逐文件密码学摘要，未声称官方SHA256比对。尚未逐音频解码，人工/自动标签和患者划分在研究前核对。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/UltraSuite-UXSSD/noncommercial-originals",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19347,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 6758016,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 831,
+          "type": "txt"
+        },
+        {
+          "name": "core-uxssd",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "labels-uxtd-uxssd-upx",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SP81y3wMy": {
+      "summary": "UltraSuite 的临床儿童言语采集子集，用于构音和发音特征研究。",
+      "description": "UltraSuite 的临床儿童言语采集子集，用于构音和发音特征研究。",
+      "license": "CC BY-NC4.0；非商业研究并按子库引用原作者，个人私有目录保存。",
+      "size": "46,602 个文件，共 2.76 GiB，含 5,948 个 WAV、提示和标注。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "所选语音子集完整性已验收；提供方未发布逐文件密码学摘要，未声称官方SHA256比对。尚未逐音频解码，人工/自动标签和患者划分在研究前核对。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/UltraSuite-UPX/noncommercial-originals",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19347,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 9552724,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 825,
+          "type": "txt"
+        },
+        {
+          "name": "core-upx",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "labels-uxtd-uxssd-upx",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SP84Mgiwf": {
+      "summary": "UltraSuite 中与腭裂相关的儿童语音子集，含语音任务及配套标签。",
+      "description": "UltraSuite 中与腭裂相关的儿童语音子集，含语音任务及配套标签。",
+      "license": "CC BY-NC4.0；非商业研究并按子库引用原作者，个人私有目录保存。",
+      "size": "3,179 个文件，共 620.13 MiB，含 1,441 个 WAV。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "所选语音子集完整性已验收；提供方未发布逐文件密码学摘要，未声称官方SHA256比对。尚未逐音频解码，人工/自动标签和患者划分在研究前核对。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/UltraSuite-Cleft/noncommercial-originals",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19347,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 608001,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 938,
+          "type": "txt"
+        },
+        {
+          "name": "core-cleft",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "labels-cleft",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SP86fpS7S": {
+      "summary": "UltraSuite 2020 批次的言语障碍儿童资料，这里提供音频和配套标注。",
+      "description": "UltraSuite 2020 批次的言语障碍儿童资料，这里提供音频和配套标注。",
+      "license": "CC BY-NC4.0；非商业研究并按子库引用原作者，个人私有目录保存。",
+      "size": "5,361 个文件，共 661.88 MiB，含 2,150 个 WAV。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "所选语音子集完整性已验收；提供方未发布逐文件密码学摘要，未声称官方SHA256比对。尚未逐音频解码，人工/自动标签和患者划分在研究前核对。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/UltraSuite-UX2020/noncommercial-originals",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19347,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 978594,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 871,
+          "type": "txt"
+        },
+        {
+          "name": "core-ux2020",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "labels-ux2020",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SRDSwLyCs": {
+      "summary": "面向口腔癌相关言语研究的语音归档。部分原片来源和再使用权仍受限制。",
+      "description": "面向口腔癌相关言语研究的语音归档。部分原片来源和再使用权仍受限制。",
+      "license": "官方CC BY 4.0，按原论文署名引用；公开YouTube来源，后续研究核原音频使用权、疾病标签依据及来源偏差，不据转载推断临床金标准。",
+      "size": "1 个 ZIP，5.39 GiB。含 16,108 个归档成员，包含目录和材料。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "约3小时公开YouTube来源语音；归档完整性已验收，尚未逐音频解码、复核疾病标签依据或来源偏差。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "inventory-89528c31de7691e1": {
+      "summary": "意大利语手机指令语料，含构音障碍者与健康对照的目标指令和易混淆词。用于研究辅助通信和小词表指令识别。",
+      "description": "意大利语手机指令语料，含构音障碍者与健康对照的目标指令和易混淆词。用于研究辅助通信和小词表指令识别。",
+      "license": "CC BY-NC。限原申请授权范围内的非商业研究，保留提供方署名。",
+      "size": "1 个 ZIP，599.77 MiB。归档内实测 21,386 个 WAV 和 55 个说话者目录。说话者人数需按映射复核。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "官网描述 16,683 段、47 人，与本地 ZIP 的文件数和说话者目录数口径不同。实验划分前核对样本映射。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [
+        "it"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/easycall/releases/20261120-verified/payload/datasets/EasyCall/EasyCall.zip",
+      "files": [
+        {
+          "name": "EasyCall.zip",
+          "bytes": 628905770,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-5a3e4150b250c84b": {
+      "summary": "用于语音抑郁研究的意大利语语料。包括固定文本朗读、自发访谈及部分访谈派生切片。研究需遵守原授权和说话者隔离。",
+      "description": "用于语音抑郁研究的意大利语语料。包括固定文本朗读、自发访谈及部分访谈派生切片。研究需遵守原授权和说话者隔离。",
+      "license": "仅限原授权范围内的非商业学术研究。禁止再分发、广播或在其他地方公开。",
+      "size": "1 个 ZIP，3.43 GiB。含 112 条朗读、116 条访谈原录音和 874 条派生切片。原录音与切片不能合计为独立样本。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "it"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/androids/releases/20261120-verified/payload/datasets/Androids/Androids-Corpus.zip",
+      "files": [
+        {
+          "name": "Androids-Corpus.zip",
+          "bytes": 3686564498,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28S4ElbQQH2": {
+      "summary": "剑桥大学收集的咳嗽、呼吸和发声录音，面向 COVID-19 及相关音频研究。",
+      "description": "剑桥大学收集的咳嗽、呼吸和发声录音，面向 COVID-19 及相关音频研究。",
+      "license": "暂按远超转述不再通过当前通路申请。此转述不是已核实的普遍地域政策。替代数据结果不能冒充原榜同任务成绩。",
+      "size": "当前暂停使用，本地尚无已取得的文件。",
+      "status": "暂停不用",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28S4ElbQRQt": {
+      "summary": "咳嗽、呼吸和发声录音，用于研究呼吸健康与声音之间的关系。",
+      "description": "Coswara 是印度科学学院通过众包采集的呼吸健康声音数据集。参与者使用手机等设备录制咳嗽、呼吸、元音和数数语音，并填写健康信息。\n\n录音按日期和参与者组织，健康状态、症状及其他背景信息保存在配套 CSV 中。可以用来比较不同发声任务的声学特征，或开展咳嗽检测和健康相关的声音分类研究。实验室目前主要使用其中的数数语音。",
+      "license": "CC BY4.0版权许可无非商业限制。但不包揽隐私等其他权利。",
+      "size": "153 个上游分片合计 12.09 GiB，对应 43 个日期包；另有 4 个元数据或说明文件。两种存储形态的音频内容重合。",
+      "status": "已验收",
+      "annotations": "combined_data.csv 按参与者汇总健康状态与录音信息。csv_labels_legend.json 解释字段：id 为参与者标识，covid_status 为健康状态，record_date 为录音日期，test_status 为检测状态。症状字段包含 cough、fever 等。",
+      "limitations": "日期包与原始分片是同批数据的不同存储形式，不能重复计算样本。健康信息来自提供方元数据，使用时需核对缺失值、标签口径和录音质量。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [
+        "声音分类",
+        "咳嗽检测",
+        "语音特征分析"
+      ],
+      "collection": "参与者自行录音并提交背景信息。发声任务包括快慢呼吸、不同强度咳嗽、持续元音和快慢数数。",
+      "splits": "本次核对未确认官方训练、验证和测试划分。多个任务来自同一参与者，实验划分时应按参与者分组。",
+      "location": "/data/share/datasets/Coswara",
+      "files": [
+        {
+          "name": "20200413.tar.gz",
+          "bytes": 365629440,
+          "type": "gz"
+        },
+        {
+          "name": "20200415.tar.gz",
+          "bytes": 826972160,
+          "type": "gz"
+        },
+        {
+          "name": "20200416.tar.gz",
+          "bytes": 997263360,
+          "type": "gz"
+        },
+        {
+          "name": "20200417.tar.gz",
+          "bytes": 949350400,
+          "type": "gz"
+        },
+        {
+          "name": "20200418.tar.gz",
+          "bytes": 218695680,
+          "type": "gz"
+        },
+        {
+          "name": "20200419.tar.gz",
+          "bytes": 157286400,
+          "type": "gz"
+        },
+        {
+          "name": "20200424.tar.gz",
+          "bytes": 145059840,
+          "type": "gz"
+        },
+        {
+          "name": "20200430.tar.gz",
+          "bytes": 114483200,
+          "type": "gz"
+        },
+        {
+          "name": "20200502.tar.gz",
+          "bytes": 884193280,
+          "type": "gz"
+        },
+        {
+          "name": "20200504.tar.gz",
+          "bytes": 452915200,
+          "type": "gz"
+        },
+        {
+          "name": "20200505.tar.gz",
+          "bytes": 66672640,
+          "type": "gz"
+        },
+        {
+          "name": "20200525.tar.gz",
+          "bytes": 280801280,
+          "type": "gz"
+        },
+        {
+          "name": "20200604.tar.gz",
+          "bytes": 106455040,
+          "type": "gz"
+        },
+        {
+          "name": "20200707.tar.gz",
+          "bytes": 225392640,
+          "type": "gz"
+        },
+        {
+          "name": "20200720.tar.gz",
+          "bytes": 126320640,
+          "type": "gz"
+        },
+        {
+          "name": "20200803.tar.gz",
+          "bytes": 129730560,
+          "type": "gz"
+        },
+        {
+          "name": "20200814.tar.gz",
+          "bytes": 456171520,
+          "type": "gz"
+        },
+        {
+          "name": "20200820.tar.gz",
+          "bytes": 213852160,
+          "type": "gz"
+        },
+        {
+          "name": "20200824.tar.gz",
+          "bytes": 85168890,
+          "type": "gz"
+        },
+        {
+          "name": "20200901.tar.gz",
+          "bytes": 116387245,
+          "type": "gz"
+        },
+        {
+          "name": "20200911.tar.gz",
+          "bytes": 48266771,
+          "type": "gz"
+        },
+        {
+          "name": "20200919.tar.gz",
+          "bytes": 111407587,
+          "type": "gz"
+        },
+        {
+          "name": "20200930.tar.gz",
+          "bytes": 95904280,
+          "type": "gz"
+        },
+        {
+          "name": "20201012.tar.gz",
+          "bytes": 89538147,
+          "type": "gz"
+        },
+        {
+          "name": "20201031.tar.gz",
+          "bytes": 153162688,
+          "type": "gz"
+        },
+        {
+          "name": "20201130.tar.gz",
+          "bytes": 83070710,
+          "type": "gz"
+        },
+        {
+          "name": "20201221.tar.gz",
+          "bytes": 134950584,
+          "type": "gz"
+        },
+        {
+          "name": "20210206.tar.gz",
+          "bytes": 77041002,
+          "type": "gz"
+        },
+        {
+          "name": "20210406.tar.gz",
+          "bytes": 332410880,
+          "type": "gz"
+        },
+        {
+          "name": "20210419.tar.gz",
+          "bytes": 174120960,
+          "type": "gz"
+        },
+        {
+          "name": "20210426.tar.gz",
+          "bytes": 209797120,
+          "type": "gz"
+        },
+        {
+          "name": "20210507.tar.gz",
+          "bytes": 269731840,
+          "type": "gz"
+        },
+        {
+          "name": "20210523.tar.gz",
+          "bytes": 148596788,
+          "type": "gz"
+        },
+        {
+          "name": "20210603.tar.gz",
+          "bytes": 241679143,
+          "type": "gz"
+        },
+        {
+          "name": "20210618.tar.gz",
+          "bytes": 324338540,
+          "type": "gz"
+        },
+        {
+          "name": "20210630.tar.gz",
+          "bytes": 211900701,
+          "type": "gz"
+        },
+        {
+          "name": "20210714.tar.gz",
+          "bytes": 183361866,
+          "type": "gz"
+        },
+        {
+          "name": "20210816.tar.gz",
+          "bytes": 326209897,
+          "type": "gz"
+        },
+        {
+          "name": "20210830.tar.gz",
+          "bytes": 180986931,
+          "type": "gz"
+        },
+        {
+          "name": "20210914.tar.gz",
+          "bytes": 131229988,
+          "type": "gz"
+        },
+        {
+          "name": "20210930.tar.gz",
+          "bytes": 405131305,
+          "type": "gz"
+        },
+        {
+          "name": "20220116.tar.gz",
+          "bytes": 694727121,
+          "type": "gz"
+        },
+        {
+          "name": "20220224.tar.gz",
+          "bytes": 1435617595,
+          "type": "gz"
+        },
+        {
+          "name": "LICENSE.md",
+          "bytes": 13869,
+          "type": "md"
+        },
+        {
+          "name": "README.md",
+          "bytes": 860,
+          "type": "md"
+        },
+        {
+          "name": "fixed_release",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "manifest.json",
+          "bytes": 32729,
+          "type": "json"
+        },
+        {
+          "name": "original_parts",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": true,
+        "kind": "format",
+        "rows": [
+          {
+            "sample": "example-cough",
+            "task_file": "cough-heavy.wav",
+            "format": "WAV",
+            "sample_rate_hz": 44100,
+            "channels": 1,
+            "frames": 311296,
+            "duration_seconds": 7.059,
+            "bits_per_sample": 16,
+            "audio_file": "coswara-cough.wav"
+          },
+          {
+            "sample": "example-01",
+            "task_file": "counting-normal.wav",
+            "format": "WAV",
+            "sample_rate_hz": 44100,
+            "channels": 1,
+            "duration_seconds": 11.703,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-02",
+            "task_file": "vowel-o.wav",
+            "format": "WAV",
+            "sample_rate_hz": 44100,
+            "channels": 1,
+            "duration_seconds": 24.985,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-03",
+            "task_file": "vowel-a.wav",
+            "format": "WAV",
+            "sample_rate_hz": 44100,
+            "channels": 1,
+            "duration_seconds": 10.495,
+            "bits_per_sample": 16
+          }
+        ],
+        "schemas": [
+          {
+            "file": "combined_data.csv",
+            "columns": [
+              "id",
+              "a",
+              "covid_status",
+              "record_date",
+              "ep",
+              "g",
+              "l_c",
+              "l_l",
+              "l_s",
+              "rU",
+              "smoker",
+              "cold",
+              "ht",
+              "diabetes",
+              "cough",
+              "ctDate",
+              "ctScan",
+              "ctScore",
+              "diarrhoea",
+              "fever",
+              "loss_of_smell",
+              "mp",
+              "testType",
+              "test_date",
+              "test_status",
+              "um",
+              "vacc",
+              "bd",
+              "others_resp",
+              "ftg",
+              "st",
+              "ihd",
+              "asthma",
+              "others_preexist",
+              "cld",
+              "pneumonia"
+            ]
+          }
+        ],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "真实 WAV 抽样。咳嗽录音来自 Coswara 20200413 日期包，按 CC BY 4.0 提供；署名：Indian Institute of Science / Coswara Project。未剪辑原音频，未附带参与者编号或健康信息。其余行只展示文件头参数。",
+        "checked_at": "2026-11-30",
+        "attribution_url": "https://github.com/iiscleap/Coswara-Data",
+        "audio_sha256": "f76e85cdbfbe167a0cc2bd3033b41bfeda9befc3609777ab0d4a5b3241d27ee4"
+      }
+    },
+    "reczz28SNTyddu5s": {
+      "summary": "整夜睡眠音频与同步生理信号资料，可用于呼吸事件及睡眠声音研究。",
+      "description": "整夜睡眠音频与同步生理信号资料，可用于呼吸事件及睡眠声音研究。",
+      "license": "Metadata CC BY 4.0; description additionally limits to academic non-commercial use and prohibits redistribution without written consent. Apply restrictive provider terms for this private research download.；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个 ZIP，3.66 GiB。内含 32 个 WAV、257 个 CSV、1 个 TXT。提供方说明为 32 位参与者。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "归档完整性已验收，未逐音频解码或复核临床标签。Zenodo元数据标CC BY4.0，但正文另限学术非商业用途、未经明确书面同意禁止向第三方再分发；按正文限制保留私有科研下载，不推定商业或团队再分发授权。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SNU0UmqJv": {
+      "summary": "众包咳嗽录音及配套信息，用于咳嗽检测与声学筛选。",
+      "description": "COUGHVID 收集众包咳嗽录音及配套信息。音频采用 WEBM、OGG 等格式，录音元数据以 JSON 和汇总 CSV 保存。\n\n它可用于咳嗽检测、音频质量筛选和咳嗽声学分析。汇总表中部分字段来自提交者，部分字段属于专家标注，使用时需要区分来源和覆盖范围。",
+      "license": "{'id': 'cc-by-4.0'}；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个 ZIP，907.37 MiB。20,072 段音频（WEBM、OGG）、对应 JSON 和 1 个汇总 CSV。",
+      "status": "已验收",
+      "annotations": "metadata_compiled.csv 使用 uuid 关联录音。字段包括 cough_detected，以及带 _1、_2、_3 后缀的质量、咳嗽类型和呼吸表现标注；不能假定每条录音都有所有标注。",
+      "limitations": "元数据包含位置和健康信息，本页面只展示字段结构，不展示个人记录。研究时应按官方说明处理缺失值和标签来源。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [
+        "咳嗽检测",
+        "音频质量评估"
+      ],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/COUGHVID",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 18657,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 521,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 356,
+          "type": "txt"
+        },
+        {
+          "name": "public_dataset.zip",
+          "bytes": 951442487,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": true,
+        "kind": "format",
+        "rows": [],
+        "schemas": [
+          {
+            "file": "metadata_compiled.csv",
+            "columns": [
+              "uuid",
+              "datetime",
+              "cough_detected",
+              "latitude",
+              "longitude",
+              "age",
+              "gender",
+              "respiratory_condition",
+              "fever_muscle_pain",
+              "status",
+              "quality_1",
+              "cough_type_1",
+              "dyspnea_1",
+              "wheezing_1",
+              "stridor_1",
+              "choking_1",
+              "congestion_1",
+              "nothing_1",
+              "diagnosis_1",
+              "severity_1",
+              "quality_2",
+              "cough_type_2",
+              "dyspnea_2",
+              "wheezing_2",
+              "stridor_2",
+              "choking_2",
+              "congestion_2",
+              "nothing_2",
+              "diagnosis_2",
+              "severity_2",
+              "quality_3",
+              "dyspnea_3",
+              "wheezing_3",
+              "stridor_3",
+              "choking_3",
+              "congestion_3",
+              "nothing_3",
+              "cough_type_3",
+              "diagnosis_3",
+              "severity_3"
+            ]
+          }
+        ],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SNU24HgGr": {
+      "summary": "儿童听诊心音录音，配套说明用于心音与杂音分析。",
+      "description": "儿童听诊心音录音，配套说明用于心音与杂音分析。",
+      "license": "CC BY 4.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个 ZIP，23.76 MiB。含 60 个 WAV 和 2 个说明或元数据文件。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "归档完整性已验收；尚未逐音频解码，参与者划分和研究使用另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/Children-Heart-Sound",
+      "files": [
+        {
+          "name": "Children-Heart-Sound-v1.zip",
+          "bytes": 24913934,
+          "type": "zip"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 18657,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 509,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 350,
+          "type": "txt"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": true,
+        "kind": "format",
+        "rows": [
+          {
+            "sample": "example-01",
+            "format": "WAV",
+            "sample_rate_hz": 22050,
+            "channels": 1,
+            "frames": 133732,
+            "duration_seconds": 6.065,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-02",
+            "format": "WAV",
+            "sample_rate_hz": 22050,
+            "channels": 1,
+            "frames": 170226,
+            "duration_seconds": 7.72,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-03",
+            "format": "WAV",
+            "sample_rate_hz": 22050,
+            "channels": 1,
+            "frames": 155938,
+            "duration_seconds": 7.072,
+            "bits_per_sample": 16
+          }
+        ],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      },
+      "formats": [
+        "WAV"
+      ]
+    },
+    "reczz28SNU3oTVRG": {
+      "summary": "CirCor DigiScope 公开训练集，包含心音听诊录音、分段与受试者说明。",
+      "description": "CirCor DigiScope 是面向心音分析的公开数据集。本地保存的是 1.0.3 版本公开训练包，包含听诊录音、录音头信息、时间分段标注以及受试者资料表。\n\n录音以 WAV 保存，每段录音有对应的 HEA 和 TSV 文件。研究者可以用它分析心动周期、识别杂音，或比较不同听诊位置的声音。",
+      "license": "Open Data Commons Attribution 1.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "1 个 ZIP，449.45 MiB。3,163 个心音 WAV，配套 HEA、TSV 各 3,163 份；覆盖 942 名受试者。",
+      "status": "已验收",
+      "annotations": "training_data.csv 包含听诊位置、Murmur、Murmur locations、Outcome 等字段。WAV 配套 HEA 头信息和 TSV 时间分段文件。受试者信息与录音不是一对一关系，应按标识关联。",
+      "limitations": "官方公开训练集整包验收，约占原队列60%，不含提供方保留的验证/测试集；为心音而非讲话语音。尚未逐音频解码或复核临床标签。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [
+        "心音分类",
+        "心脏杂音识别",
+        "心音分段"
+      ],
+      "collection": "通过心脏听诊采集录音；同一受试者可能对应多个听诊位置。",
+      "splits": "这里登记的是公开训练集。自行划分实验数据时，应让同一受试者的多个听诊位置留在同一个集合。",
+      "location": "/data/share/datasets/CirCor-DigiScope",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19977,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 834,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 610,
+          "type": "txt"
+        },
+        {
+          "name": "circor-heart-sound-1.0.3.zip",
+          "bytes": 471283852,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": true,
+        "kind": "format",
+        "rows": [
+          {
+            "sample": "example-01",
+            "format": "WAV",
+            "sample_rate_hz": 4000,
+            "channels": 1,
+            "frames": 41152,
+            "duration_seconds": 10.288,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-02",
+            "format": "WAV",
+            "sample_rate_hz": 4000,
+            "channels": 1,
+            "frames": 115136,
+            "duration_seconds": 28.784,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-03",
+            "format": "WAV",
+            "sample_rate_hz": 4000,
+            "channels": 1,
+            "frames": 37568,
+            "duration_seconds": 9.392,
+            "bits_per_sample": 16
+          }
+        ],
+        "schemas": [
+          {
+            "file": "training_data.csv",
+            "columns": [
+              "Patient ID",
+              "Recording locations:",
+              "Age",
+              "Sex",
+              "Height",
+              "Weight",
+              "Pregnancy status",
+              "Murmur",
+              "Murmur locations",
+              "Most audible location",
+              "Systolic murmur timing",
+              "Systolic murmur shape",
+              "Systolic murmur grading",
+              "Systolic murmur pitch",
+              "Systolic murmur quality",
+              "Diastolic murmur timing",
+              "Diastolic murmur shape",
+              "Diastolic murmur grading",
+              "Diastolic murmur pitch",
+              "Diastolic murmur quality",
+              "Outcome",
+              "Campaign",
+              "Additional ID"
+            ]
+          }
+        ],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      },
+      "formats": [
+        "WAV"
+      ]
+    },
+    "reczz28SNU5YNWpq": {
+      "summary": "用于心力衰竭相关研究的同步心电和心音，按五折主数据与社区测试归档。",
+      "description": "该数据集为心力衰竭相关研究提供配对的心电（ECG）和心音（PCG）信号。主数据按五折组织，另有社区场景测试包。\n\n同一段记录的心电与心音分别保存为 WAV，配套 CSV 保存标签。可以用于比较单一信号与两种信号联合建模的效果。",
+      "license": "CC BY 4.0；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "2 个 ZIP，共 345.98 MiB。2,480 对 ECG 和 PCG WAV，另有 6 个 CSV。",
+      "status": "已验收",
+      "annotations": "fold_*_label.csv：第 1 列：录音标识（无表头）、第 2 列：标签值（含义需按发布说明核对）",
+      "limitations": "抽查的心电与心音采样率不同，不能只按采样点索引直接拼接。标签 CSV 没有表头，标签定义须以发布方说明为准。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [
+        "心电与心音联合分析"
+      ],
+      "collection": null,
+      "splits": "主数据按五折组织，社区场景测试集另行保存。使用前应核对折间受试者是否重叠，并区分开发与外部测试。",
+      "location": "/data/share/datasets/HFrEF-ECG-PCG/publisher-originals",
+      "files": [
+        {
+          "name": "HFrEF_5_folds.zip",
+          "bytes": 291455483,
+          "type": "zip"
+        },
+        {
+          "name": "HFrEF_community_scenario_test_set.zip",
+          "bytes": 71335832,
+          "type": "zip"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 18657,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 934,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 433,
+          "type": "txt"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": true,
+        "kind": "format",
+        "rows": [
+          {
+            "sample": "example-01",
+            "format": "WAV",
+            "sample_rate_hz": 500,
+            "channels": 1,
+            "frames": 15000,
+            "duration_seconds": 30.0,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-02",
+            "format": "WAV",
+            "sample_rate_hz": 4000,
+            "channels": 1,
+            "frames": 120000,
+            "duration_seconds": 30.0,
+            "bits_per_sample": 16
+          },
+          {
+            "sample": "example-03",
+            "format": "WAV",
+            "sample_rate_hz": 500,
+            "channels": 1,
+            "frames": 15000,
+            "duration_seconds": 30.0,
+            "bits_per_sample": 16
+          }
+        ],
+        "schemas": [
+          {
+            "file": "fold_*_label.csv",
+            "columns": [
+              "第 1 列：录音标识（无表头）",
+              "第 2 列：标签值（含义需按发布说明核对）"
+            ]
+          }
+        ],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      },
+      "formats": [
+        "WAV"
+      ]
+    },
+    "reczz28SNU8z6xdf": {
+      "summary": "PhysioNet/CinC 2016 心音挑战公开训练、验证与标注资料。",
+      "description": "PhysioNet/CinC 2016 心音挑战公开训练、验证与标注资料。",
+      "license": "Open Data Commons Attribution 1.0; selected official audio and annotations packages, excluding challenge code submissions；按刘思哲个人/USTC研究范围私有保管，不能据此推定公司商业许可或其他团队成员授权。",
+      "size": "3 个 ZIP，共 208.89 MiB。3,240 个训练 WAV、301 个与训练重复的验证 WAV、12,612 个 MAT 标注。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "所选三包完整性已验收；本次未取得官方逐文件MD5/SHA清单，根目录SHA256SUMS.txt返回404，不声称官方摘要比对。尚未逐音频解码或复核临床标签；官网正文旧计数与当前归档实存不同，采用当前归档清单计数，训练/验证重复关系须保留。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/PhysioNet-CinC-2016",
+      "files": [
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19977,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 1678,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 1036,
+          "type": "txt"
+        },
+        {
+          "name": "annotations.zip",
+          "bytes": 10542695,
+          "type": "zip"
+        },
+        {
+          "name": "training.zip",
+          "bytes": 190112103,
+          "type": "zip"
+        },
+        {
+          "name": "validation.zip",
+          "bytes": 18379542,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SO6mKAyU4": {
+      "summary": "用于 COVID-19 咳嗽声研究的音频归档，含原始录音和其分段。",
+      "description": "用于 COVID-19 咳嗽声研究的音频归档，含原始录音和其分段。",
+      "license": "CC BY-NC-SA 4.0 + Virufy addendum: no redistribution, republishing or dissemination without written approval; required citation；原样私有学术保存，具体研究使用遵守原许可。",
+      "size": "1 个归档，2.90 MiB。含 137 个 MP3，涵盖原始与派生片段。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "归档完整性已验收；尚未逐音频解码，参与者划分和研究使用另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null
+    },
+    "reczz28SO6ntOKd9": {
+      "summary": "带临床标签的心音资料，适合心音分类和杂音研究。",
+      "description": "带临床标签的心音资料，适合心音分类和杂音研究。",
+      "license": "CC BY-NC-ND 4.0; preserve attribution, non-commercial and no-derivatives restrictions；原样私有学术保存，具体研究使用遵守原许可。",
+      "size": "1 个归档，121.04 MiB。含 872 个 WAV；患者数以临床标签表为准。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "归档完整性已验收；尚未逐音频解码，参与者划分和研究使用另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/BMD-HS/noncommercial-originals",
+      "files": [
+        {
+          "name": "BMD-HS-4745751855d15ff5fc9aaed29c32ad3ec7a5d409.tar.gz",
+          "bytes": 126924002,
+          "type": "gz"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 19127,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 1091,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 886,
+          "type": "txt"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SPSFA7Mro": {
+      "summary": "带呼吸相和异常音标注的肺音听诊语料，标注来源和适用任务见提供方说明。",
+      "description": "带呼吸相和异常音标注的肺音听诊语料，标注来源和适用任务见提供方说明。",
+      "license": "CC BY4.0；署名并保留原作者引用和免责声明。呼吸相、连续/不连续异常音标签由单标注员给出，提供方明确不称临床金标准。",
+      "size": "16 个文件，共 1.09 GiB。含两组 7z 分卷及说明和标注。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "归档完整性已验收；尚未逐音频解码，参与者划分和研究使用另核。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/HF-Lung-V1",
+      "files": [
+        {
+          "name": "Disclaimer",
+          "bytes": 391,
+          "type": "file"
+        },
+        {
+          "name": "LICENSE",
+          "bytes": 18650,
+          "type": "file"
+        },
+        {
+          "name": "README.md",
+          "bytes": 5018,
+          "type": "md"
+        },
+        {
+          "name": "SOURCE.txt",
+          "bytes": 374,
+          "type": "txt"
+        },
+        {
+          "name": "test.7z.001",
+          "bytes": 94371840,
+          "type": "001"
+        },
+        {
+          "name": "test.7z.002",
+          "bytes": 94371840,
+          "type": "002"
+        },
+        {
+          "name": "test.7z.003",
+          "bytes": 46498282,
+          "type": "003"
+        },
+        {
+          "name": "train.7z.001",
+          "bytes": 94371840,
+          "type": "001"
+        },
+        {
+          "name": "train.7z.002",
+          "bytes": 94371840,
+          "type": "002"
+        },
+        {
+          "name": "train.7z.003",
+          "bytes": 94371840,
+          "type": "003"
+        },
+        {
+          "name": "train.7z.004",
+          "bytes": 94371840,
+          "type": "004"
+        },
+        {
+          "name": "train.7z.005",
+          "bytes": 94371840,
+          "type": "005"
+        },
+        {
+          "name": "train.7z.006",
+          "bytes": 94371840,
+          "type": "006"
+        },
+        {
+          "name": "train.7z.007",
+          "bytes": 94371840,
+          "type": "007"
+        },
+        {
+          "name": "train.7z.008",
+          "bytes": 94371840,
+          "type": "008"
+        },
+        {
+          "name": "train.7z.009",
+          "bytes": 94371840,
+          "type": "009"
+        },
+        {
+          "name": "train.7z.010",
+          "bytes": 90182182,
+          "type": "010"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28SRDVW6X8w": {
+      "summary": "UK Health Security Agency 发布的 COVID-19 声音开放版，含分卷录音包与元数据。",
+      "description": "UK Health Security Agency 发布的 COVID-19 声音开放版，含分卷录音包与元数据。",
+      "license": "Open Government Licence v3.0；按提供方要求署名 The UK COVID-19 Vocal Audio Dataset Open Access Edition, UK Health Security Agency, 2023，并链接OGL v3.0及引用原论文。受保护版讲话录音不在此次采集范围。",
+      "size": "已取得 6/30 个文件，共 2.04 GiB，含 5 个元数据文件和 1 个分卷。另有未完成分卷，无法整组解压。",
+      "status": "部分已验收",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/UK-COVID/openAccessv1.1",
+      "files": [
+        {
+          "name": "DataDictionary_UKCOVID19VocalAudioDataset_OpenAccess.xlsx",
+          "bytes": 18711,
+          "type": "xlsx"
+        },
+        {
+          "name": "README.md",
+          "bytes": 7101,
+          "type": "md"
+        },
+        {
+          "name": "RMP-LICENSE.txt",
+          "bytes": 6220,
+          "type": "txt"
+        },
+        {
+          "name": "RMP-MANIFEST.json",
+          "bytes": 2697,
+          "type": "json"
+        },
+        {
+          "name": "RMP-SOURCE.txt",
+          "bytes": 689,
+          "type": "txt"
+        },
+        {
+          "name": "audio_metadata.csv",
+          "bytes": 23577280,
+          "type": "csv"
+        },
+        {
+          "name": "covid_data.z01",
+          "bytes": 2147483648,
+          "type": "z01"
+        },
+        {
+          "name": "participant_metadata.csv",
+          "bytes": 11481792,
+          "type": "csv"
+        },
+        {
+          "name": "train_test_splits.csv",
+          "bytes": 7270746,
+          "type": "csv"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "reczz28S4ElbQRLU": {
+      "summary": "TalkBank 多个分库的本地媒体根和索引总览，子库和兼容路径以各条目为准。",
+      "description": "TalkBank 多个分库的本地媒体根和索引总览，子库和兼容路径以各条目为准。",
+      "license": "这是可读文件库存及索引，不是整个TalkBank已全部取得、去重或获得所有子库许可的证明；不能凭名为Beijing的目录认定属于AD北京。",
+      "size": "60,784 个非空音频：33,260 WAV、27,220 MP3、304 AIF。另有 6,941 行旧索引和 2,284 行扩展索引。",
+      "status": "原始文件已清点",
+      "annotations": null,
+      "limitations": "4个WAV及121个MP3的格式/可解码确认；各子库的来源、版本对应和正式使用凭证；受限整理索引的正常读取入口。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/talkbank/audio",
+      "files": [
+        {
+          "name": "asd",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "biling",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "ca",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "childes",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "class",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "fluency",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "homebank",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "open",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "phon",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "psyling",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "samtale",
+          "bytes": null,
+          "type": "directory"
+        },
+        {
+          "name": "slabank",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-be118b6da5a9da9f": {
+      "summary": "面向多模态音频理解的问答评测归档，可用于检验音频识别和推理能力。",
+      "description": "面向多模态音频理解的问答评测归档，可用于检验音频识别和推理能力。",
+      "license": "发布方标注 CC BY-NC 4.0。按署名及非商业条款使用，沿用原成员访问范围。",
+      "size": "OSS 存 1 个 data.zip，44.24 GiB。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": null,
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/MMAU-Pro/mmau-pro-data.zip",
+      "files": [
+        {
+          "name": "mmau-pro-data.zip",
+          "bytes": 47506239410,
+          "type": "zip"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-058e505e90f272e3": {
+      "summary": "在韩国众包采集的非语言人声公开子集，包含咳嗽、叹气、笑声等 16 类发声，以及原始类别与说话者标识。可用于非商业非语言人声识别研究。",
+      "description": "在韩国众包采集的非语言人声公开子集，包含咳嗽、叹气、笑声等 16 类发声，以及原始类别与说话者标识。可用于非商业非语言人声识别研究。",
+      "license": "CC BY-NC-ND 4.0。仅非商业使用，保留署名和原始归档，遵守改编作品分发限制。",
+      "size": "1 个 TGZ，43.75 MiB。含 727 段 WAV 和对应 JSON 标签，约 34.39 分钟，涉及 410 个提供方说话者 ID。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "公开包未提供训练、验证、测试划分。人口属性存在部分同 ID 不一致，分析前需核对。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/deeply-nonverbal-vocalization/releases/openslr99-20261120/NonverbalVocalization.tgz",
+      "files": [
+        {
+          "name": "NonverbalVocalization.tgz",
+          "bytes": 45870474,
+          "type": "tgz"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-e761be8df39a3403": {
+      "summary": "AMI 英语会议语料的个人头戴麦克风版本。每段含音频、转写、时间戳和说话者标识，可用于会议转写、说话者分离和多说话者评测。",
+      "description": "AMI 英语会议语料的个人头戴麦克风版本。每段含音频、转写、时间戳和说话者标识，可用于会议转写、说话者分离和多说话者评测。",
+      "license": "CC BY 4.0。保留 AMI、上游处理版本及署名说明。",
+      "size": "51 个 Parquet，14.20 GiB。训练 42 片、验证 5 片、测试 4 片，共 134,243 行，其中 6 条音频为零帧。",
+      "status": "已验收",
+      "annotations": null,
+      "limitations": "官方训练和验证划分有 2 个相同说话者 ID；严格说话者隔离实验需单独处理。SDM 仍是不完整交接。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "en"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/ami-meeting-corpus/releases/ihm-20261120",
+      "files": [
+        {
+          "name": "RMP-DATASET-CARD.md",
+          "bytes": 309,
+          "type": "md"
+        },
+        {
+          "name": "RMP-DATASET-MANIFEST.json",
+          "bytes": 9279,
+          "type": "json"
+        },
+        {
+          "name": "test-00000-of-00004.parquet",
+          "bytes": 241989739,
+          "type": "parquet"
+        },
+        {
+          "name": "test-00001-of-00004.parquet",
+          "bytes": 292473974,
+          "type": "parquet"
+        },
+        {
+          "name": "test-00002-of-00004.parquet",
+          "bytes": 426034962,
+          "type": "parquet"
+        },
+        {
+          "name": "test-00003-of-00004.parquet",
+          "bytes": 332016187,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00000-of-00042.parquet",
+          "bytes": 296004645,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00001-of-00042.parquet",
+          "bytes": 288716572,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00002-of-00042.parquet",
+          "bytes": 270199157,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00003-of-00042.parquet",
+          "bytes": 245274162,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00004-of-00042.parquet",
+          "bytes": 201902031,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00005-of-00042.parquet",
+          "bytes": 257224797,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00006-of-00042.parquet",
+          "bytes": 254837180,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00007-of-00042.parquet",
+          "bytes": 276423625,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00008-of-00042.parquet",
+          "bytes": 297980876,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00009-of-00042.parquet",
+          "bytes": 290357392,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00010-of-00042.parquet",
+          "bytes": 260955067,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00011-of-00042.parquet",
+          "bytes": 278663562,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00012-of-00042.parquet",
+          "bytes": 279223002,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00013-of-00042.parquet",
+          "bytes": 263924863,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00014-of-00042.parquet",
+          "bytes": 315718590,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00015-of-00042.parquet",
+          "bytes": 280712833,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00016-of-00042.parquet",
+          "bytes": 258371808,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00017-of-00042.parquet",
+          "bytes": 226292762,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00018-of-00042.parquet",
+          "bytes": 289795488,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00019-of-00042.parquet",
+          "bytes": 412302211,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00020-of-00042.parquet",
+          "bytes": 387168759,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00021-of-00042.parquet",
+          "bytes": 406467943,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00022-of-00042.parquet",
+          "bytes": 376833644,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00023-of-00042.parquet",
+          "bytes": 366511837,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00024-of-00042.parquet",
+          "bytes": 371817397,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00025-of-00042.parquet",
+          "bytes": 408293955,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00026-of-00042.parquet",
+          "bytes": 351445405,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00027-of-00042.parquet",
+          "bytes": 395150050,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00028-of-00042.parquet",
+          "bytes": 402651558,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00029-of-00042.parquet",
+          "bytes": 350758790,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00030-of-00042.parquet",
+          "bytes": 379979535,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00031-of-00042.parquet",
+          "bytes": 233232980,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00032-of-00042.parquet",
+          "bytes": 216359904,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00033-of-00042.parquet",
+          "bytes": 217291335,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00034-of-00042.parquet",
+          "bytes": 285052279,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00035-of-00042.parquet",
+          "bytes": 236553799,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00036-of-00042.parquet",
+          "bytes": 262684304,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00037-of-00042.parquet",
+          "bytes": 248105306,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00038-of-00042.parquet",
+          "bytes": 232375772,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00039-of-00042.parquet",
+          "bytes": 247474545,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00040-of-00042.parquet",
+          "bytes": 244326435,
+          "type": "parquet"
+        },
+        {
+          "name": "train-00041-of-00042.parquet",
+          "bytes": 205282655,
+          "type": "parquet"
+        },
+        {
+          "name": "validation-00000-of-00005.parquet",
+          "bytes": 339196635,
+          "type": "parquet"
+        },
+        {
+          "name": "validation-00001-of-00005.parquet",
+          "bytes": 354150072,
+          "type": "parquet"
+        },
+        {
+          "name": "validation-00002-of-00005.parquet",
+          "bytes": 235500520,
+          "type": "parquet"
+        },
+        {
+          "name": "validation-00003-of-00005.parquet",
+          "bytes": 407121544,
+          "type": "parquet"
+        },
+        {
+          "name": "validation-00004-of-00005.parquet",
+          "bytes": 243840031,
+          "type": "parquet"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-e0b938cfd385ee79": {
+      "summary": "面向普通话 ASR 的多领域语料，含音频和官方元数据。当前入口对应实验室 2026-11-20 冻结交付，适用于原授权范围内的转写和数据筛选。",
+      "description": "面向普通话 ASR 的多领域语料，含音频和官方元数据。当前入口对应实验室 2026-11-20 冻结交付，适用于原授权范围内的转写和数据筛选。",
+      "license": "沿用原申请许可和既有科研访问范围，引用官方项目与固定交付版本。",
+      "size": "83,504 个文件，315.38 GiB。音频与官方元数据按原目录组织，保留逐文件 SHA-256 清单。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "规模以本地冻结交付为准。入训练前按任务核验音频、转写和上游划分。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/wenetspeech/releases/frozen-20261120",
+      "files": [
+        {
+          "name": "CHECKSUMS.sha256",
+          "bytes": 12537507,
+          "type": "sha256"
+        },
+        {
+          "name": "README.md",
+          "bytes": 1402,
+          "type": "md"
+        },
+        {
+          "name": "RMP-DATASET-CARD.md",
+          "bytes": 352,
+          "type": "md"
+        },
+        {
+          "name": "RMP-DATASET-MANIFEST.json",
+          "bytes": 761,
+          "type": "json"
+        },
+        {
+          "name": "TRANSFER-VERIFIED.json",
+          "bytes": 730,
+          "type": "json"
+        },
+        {
+          "name": "payload",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-111d16f227581519": {
+      "summary": "针对非语言人声识别的分类资料，保留发布方训练和测试分包。各录音适用原发布和第三方来源条件。",
+      "description": "针对非语言人声识别的分类资料，保留发布方训练和测试分包。各录音适用原发布和第三方来源条件。",
+      "license": "按原发布正文的 CC BY-NC-SA 4.0 非商业学术条件，保留署名及上游来源。",
+      "size": "2 个 ZIP，共 2.36 GiB。训练 6,289 段、测试 725 段，合计 7,014 段通过解码验收。",
+      "status": "文件已核实",
+      "annotations": null,
+      "limitations": "本条记录两份已验收音频包，配套说明和第三方出处按发布页核验。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/nonspeech7k/releases/train-test-20261120",
+      "files": [
+        {
+          "name": "RMP-DATASET-CARD.md",
+          "bytes": 439,
+          "type": "md"
+        },
+        {
+          "name": "RMP-DATASET-MANIFEST.json",
+          "bytes": 1427,
+          "type": "json"
+        },
+        {
+          "name": "oss-index",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "inventory-68d8d1610604a776": {
+      "summary": "由英语有声书整理的语音合成语料，带配套转写和说话者组织。当前入口仅对应两个原始开发集。",
+      "description": "由英语有声书整理的语音合成语料，带配套转写和说话者组织。当前入口仅对应两个原始开发集。",
+      "license": "CC BY 4.0，保留作者署名及原始划分。",
+      "size": "dev-clean、dev-other 两个 TAR.GZ，共 2.06 GiB；合计 10,349 段可解码音频。",
+      "status": "部分已验收",
+      "annotations": null,
+      "limitations": "训练、测试集和其他版本另行核查。",
+      "usage": "按本页「文件与版本」查找共享位置；需要申请的资料请先联系原提供方。研究使用须遵守下方许可。",
+      "evidence": "用户提供的 2026-11-30 资料清单；文件抽查另标日期。",
+      "reviewed_at": "2026-11-30",
+      "modalities": [
+        "audio"
+      ],
+      "languages": [
+        "en"
+      ],
+      "tasks": [],
+      "collection": null,
+      "splits": null,
+      "location": "/data/share/datasets/libritts/releases/dev-original-20261120",
+      "files": [
+        {
+          "name": "RMP-DATASET-CARD.md",
+          "bytes": 444,
+          "type": "md"
+        },
+        {
+          "name": "RMP-DATASET-MANIFEST.json",
+          "bytes": 1449,
+          "type": "json"
+        },
+        {
+          "name": "oss-index",
+          "bytes": null,
+          "type": "directory"
+        }
+      ],
+      "files_checked_at": "2026-11-30",
+      "files_note": "服务器只读目录抽查；文件列表最多显示 100 项，不代表整库完整性验收。",
+      "preview": {
+        "available": false,
+        "kind": "format",
+        "rows": [],
+        "schemas": [],
+        "reason": "该资源尚未抽查到可展示的样例。",
+        "note": "实际文件格式抽样；sample 为展示编号，原始参与者标识与健康信息不在样例表中显示。",
+        "checked_at": "2026-11-30"
+      }
+    },
+    "asset-62cf645ce04beb59": {
+      "summary": "Harold Garfinkel 的英语讲座与研讨录音，适合研究学术话语和课堂互动。",
+      "description": "Garfinkel 语料收录 Harold Garfinkel 在波士顿所作的讲座与研讨，是 TalkBank CABank 的英语语料之一。内容以较长的学术讲话及现场交流为主。\n\n共享目录现有六个 MP3 文件。可以从讲者如何展开论述、组织话轮和回应听众等角度开展话语分析；转写文本可从 TalkBank 官方页面查找。",
+      "collection": "提供方介绍为 Harold Garfinkel 在波士顿的四场讲座研讨。四场活动与六个本地媒体文件不是同一计数单位。",
+      "languages": [
+        "en"
+      ],
+      "modalities": [
+        "audio"
+      ],
+      "tasks": [
+        "学术话语分析",
+        "会话分析"
+      ],
+      "annotations": "TalkBank 官方页面提供转写浏览与下载入口。本次只核对本地媒体文件，没有验证转写与音频的逐段对应。",
+      "limitations": "使用该语料时，需按 TalkBank 要求引用原讲座或资料库论文。",
+      "citation": "Wagner, J., Garfinkel, H., & Liberman, K. (2014). CABank English Garfinkel Corpus. TalkBank. doi:10.21415/T50596",
+      "files": [
+        {
+          "name": "seminar1.mp3",
+          "bytes": 132054700,
+          "type": "mp3"
+        },
+        {
+          "name": "seminar2.mp3",
+          "bytes": 231127964,
+          "type": "mp3"
+        },
+        {
+          "name": "seminar3.mp3",
+          "bytes": 161357134,
+          "type": "mp3"
+        },
+        {
+          "name": "seminar5.mp3",
+          "bytes": 219229582,
+          "type": "mp3"
+        },
+        {
+          "name": "seminar7.mp3",
+          "bytes": 326467832,
+          "type": "mp3"
+        },
+        {
+          "name": "seminar8.mp3",
+          "bytes": 301442526,
+          "type": "mp3"
+        }
+      ],
+      "location": "/data/share/datasets/talkbank/audio/ca/Garfinkel",
+      "files_checked_at": "2026-11-30",
+      "size": "本地 6 个 MP3 文件",
+      "formats": [
+        "mp3"
+      ],
+      "evidence": "TalkBank 官方语料页与 2026-11-30 服务器目录只读核对。",
+      "preview": {
+        "available": true,
+        "kind": "files",
+        "rows": [
+          {
+            "file": "seminar1.mp3",
+            "format": "MP3",
+            "bytes": 132054700
+          },
+          {
+            "file": "seminar2.mp3",
+            "format": "MP3",
+            "bytes": 231127964
+          },
+          {
+            "file": "seminar3.mp3",
+            "format": "MP3",
+            "bytes": 161357134
+          },
+          {
+            "file": "seminar5.mp3",
+            "format": "MP3",
+            "bytes": 219229582
+          },
+          {
+            "file": "seminar7.mp3",
+            "format": "MP3",
+            "bytes": 326467832
+          },
+          {
+            "file": "seminar8.mp3",
+            "format": "MP3",
+            "bytes": 301442526
+          }
+        ],
+        "schemas": [],
+        "note": "真实文件示例；本轮未解码 MP3，不提供时长推断或试听。",
+        "checked_at": "2026-11-30"
+      }
+    }
+  }
+}

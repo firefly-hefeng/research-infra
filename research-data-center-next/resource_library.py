@@ -1,6 +1,7 @@
 """Read-only browsing view of the server catalog and the supplemental Feishu ledger."""
 
 import json
+from dataset_cards import enrich_cards
 import re
 from datetime import datetime
 from pathlib import Path
@@ -354,10 +355,19 @@ def library_payload(data_root, *, ledger_override=None):
         if cache_time >= bundled_time:
             ledger_items = cached
             ledger_observation, ledger_mode = ledger_override["observed_at"], "live"
+    supplement_path = data_root / "library-supplement.json"
+    supplement = read_document(data_root, "library-supplement.json").get("items", []) if supplement_path.exists() else []
+    if not isinstance(supplement, list):
+        raise ValueError("Invalid supplemental inventory")
+    identities = {item["id"] for item in catalog + ledger_items}
+    for item in supplement:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item["id"] in identities or item.get("source") != "inventory" or item.get("kind") not in ("dataset", "model"):
+            raise ValueError("Invalid supplemental resource identity")
+        identities.add(item["id"])
     themes = taxonomy.get("themes", [])
     by_label = {theme["label"]: theme["id"] for theme in themes}
     by_subcategory = {child: theme["id"] for theme in themes for child in theme["subcategories"]}
-    for item in catalog + ledger_items:
+    for item in catalog + ledger_items + supplement:
         if "theme_label" in item:
             item["theme_id"] = by_label.get(item.pop("theme_label"), "unconfirmed")
         else:
@@ -373,6 +383,6 @@ def library_payload(data_root, *, ledger_override=None):
              "observed_at": mapping.get("generated_at"), "mode": "snapshot"},
             {"id": "feishu", "label": "飞书数据与申请台账", "url": snapshot["url"], "count": len(ledger_items),
              "observed_at": ledger_observation, "mode": ledger_mode},
-        ],
-        "items": catalog + ledger_items,
+        ] + ([{"id": "inventory", "label": "用户补充资料清单", "count": len(supplement), "observed_at": "2026-11-30", "mode": "snapshot"}] if supplement else []),
+        "items": enrich_cards(data_root, catalog + ledger_items + supplement, mapping),
     }

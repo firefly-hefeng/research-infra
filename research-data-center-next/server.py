@@ -25,6 +25,7 @@ from progress_proxy import proxy_progress
 from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
+from dataset_cards import card_readme
 from resource_library import library_payload
 from resource_directory import load_directory, query_directory, resource_readme
 
@@ -424,20 +425,45 @@ class CatalogHandler(BaseHTTPRequestHandler):
             self._error(503, "catalog_unavailable", "Catalog unavailable. Import a metadata snapshot and check service configuration.")
 
     def _api(self, path: str, query: str):
-        if path == "/api/platform/library":
+        if path == "/api/platform/library" or path.startswith("/api/platform/library/"):
             if query:
                 return self._error(400, "invalid_query", "The library does not accept query parameters.")
             data_dir = self.server.root / "data"
+            payload = None
             if self.server.state_dir is not None:
                 try:
                     snapshot = (self.server.state_dir / "feishu-library-sync.json").read_text(encoding="utf-8")
-                    return self._json(library_payload(data_dir, ledger_override=json.loads(snapshot)))
+                    payload = library_payload(data_dir, ledger_override=json.loads(snapshot))
                 except (ValueError, OSError, TypeError, KeyError):
                     pass
             try:
-                return self._json(library_payload(data_dir))
+                payload = payload or library_payload(data_dir)
             except (ValueError, OSError, TypeError, KeyError):
                 return self._error(503, "library_unavailable", "The curated resource library is unavailable.")
+            if path == "/api/platform/library":
+                return self._json(payload)
+            identity = path.removeprefix("/api/platform/library/")
+            audio_name = None
+            if "/preview/" in identity:
+                identity, audio_name = identity.split("/preview/", 1)
+            markdown = identity.endswith("/README.md")
+            if markdown:
+                identity = identity.removesuffix("/README.md")
+            item = next((item for item in payload["items"] if item["id"] == identity), None)
+            if item is None:
+                return self._error(404, "not_found", "Resource not found.")
+            if audio_name is not None:
+                allowed = {row.get("audio_file") for row in item["card"]["preview"].get("rows", [])}
+                if audio_name not in allowed:
+                    return self._error(404, "not_found", "Preview not found.")
+                base = (self.server.root / "data/dataset-previews").resolve()
+                target = (base / audio_name).resolve()
+                if not target.is_relative_to(base) or not target.is_file() or target.stat().st_size > 2 * 1024 * 1024:
+                    return self._error(404, "not_found", "Preview not found.")
+                return self._send(200, target.read_bytes(), "audio/wav")
+            if markdown:
+                return self._send(200, card_readme(item).encode("utf-8"), "text/plain; charset=utf-8")
+            return self._json(item)
         if path == "/api/workspace-docs":
             if query:
                 return self._error(400, "invalid_query", "The document index does not accept query parameters.")
