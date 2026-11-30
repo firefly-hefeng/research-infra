@@ -16,6 +16,26 @@ def rows(doc, key):
     return items
 
 
+def manual_framework(raw):
+    """Expose the ordered grouping and project identities, without copying private project fields."""
+    if raw.get("state") != "ready":
+        raise Unavailable("人工分类尚未同步或快照无效，本次不能据此归类。")
+
+    def labels(row, keys):
+        if any(not isinstance(row.get(key), str) for key in keys):
+            raise Unavailable("人工分类的名称或编号无效。")
+        return {key: row[key] for key in keys}
+
+    sections = [labels(s, ("id", "label")) for s in rows(raw, "sections")]
+    levels = []
+    for entry in rows(raw, "levels"):
+        level = labels(entry, ("id", "label"))
+        level["projects"] = [labels(p, ("id", "name", "section_id")) for p in rows(entry, "projects")]
+        levels.append(level)
+    header = labels(raw, ("state", "view_name", "revision", "observed_at"))
+    return {**header, "levels": levels, "sections": sections}
+
+
 def match(items, query):
     needle = query.strip().casefold()
     exact = [r for r in items if needle == str(r.get("id") or "").casefold()]
@@ -147,6 +167,8 @@ class ProgressTools:
         if scope == "methods":
             read("methods", methods)
         else:
+            if scope == "team":
+                read("framework", manual_framework)
             if scope == "direction":
                 read("directions", directory)
             read("digest", digest)

@@ -16,6 +16,7 @@ PAPER = "a" * 64
 OTHER_PAPER = "b" * 64
 EXPERIMENT = "c" * 32
 DIRECT_PATHS = {
+    "framework": "/api/team/framework",
     "digest": "/api/progress-digest",
     "review": "/api/lab-review?format=json",
     "directions": "/api/directions",
@@ -44,6 +45,13 @@ def public_responses():
         "future_public_field": {"retained": True},
     }
     return {
+        "framework": {"state": "ready", "view_name": "人工分类", "revision": "r1",
+                      "observed_at": "2026-11-30T12:00:00+08:00",
+                      "sections": [{"id": "s1", "label": "板块", "hidden": "ignored"}],
+                      "levels": [{"id": "l2", "label": "第二阶段", "projects": [
+                          {"id": "project-b", "name": "乙", "section_id": "", "private": "ignored"},
+                          {"id": "project-a", "name": "甲", "section_id": "s1", "members": ["ignored"]}]},
+                                 {"id": "l1", "label": "第一阶段", "projects": []}]},
         "digest": {"status": {"state": "ready"}, "document": {
             "team": progress, "members": [], "directions": [], "sources": [], "revision": 1,
         }},
@@ -137,7 +145,8 @@ class PlatformToolsTest(unittest.TestCase):
         for result in results.values():
             self.assert_envelope(result)
         expected_reads = {
-            "team_progress": [("digest", DIRECT_PATHS["digest"]), ("review", DIRECT_PATHS["review"])],
+            "team_progress": [("framework", DIRECT_PATHS["framework"]),
+                              ("digest", DIRECT_PATHS["digest"]), ("review", DIRECT_PATHS["review"])],
             "member_progress": [("digest", DIRECT_PATHS["digest"]), ("review", DIRECT_PATHS["review"])],
             "direction_progress": [("directions", DIRECT_PATHS["directions"]),
                                    ("digest", DIRECT_PATHS["digest"]), ("review", DIRECT_PATHS["review"])],
@@ -192,8 +201,25 @@ assert ProgressTools.__module__ == 'tools.platform_mcp_progress'
             "key": "review", "path": PATHS["review"], "status": "failed",
         })
         self.source.failures.add("digest")
+        framework_only = self.api.team_progress(limit=1)
+        self.assert_envelope(framework_only, "partial")
+        framework = framework_only["data"]["framework"]
+        self.assertEqual([l["id"] for l in framework["levels"]], ["l2", "l1"])
+        self.assertEqual(framework["levels"][0]["projects"], [
+            {"id": "project-b", "name": "乙", "section_id": ""},
+            {"id": "project-a", "name": "甲", "section_id": "s1"}])
+        self.assertEqual(framework["sections"], [{"id": "s1", "label": "板块"}])
+        self.assertNotIn("ignored", str(framework))
+        self.source.failures.add("framework")
         with self.assertRaises(ValueError):
             self.api.team_progress()
+
+    def test_unsynced_framework_preserves_other_progress(self):
+        self.source.responses["framework"] = {"state": "unavailable", "levels": []}
+        result = self.api.team_progress()
+        self.assert_envelope(result, "partial")
+        self.assertEqual(set(result["data"]), {"digest", "review"})
+        self.assertIn("尚未同步", result["issues"][0]["message"])
 
     def test_catalog_filters_title_author_tag_abstract_and_limits(self):
         for query in ("alpha", "alice", "speech", "alignment"):

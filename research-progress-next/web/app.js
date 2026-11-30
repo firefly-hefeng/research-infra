@@ -508,7 +508,7 @@ async function renderRoute() {
   directionFocusHash = undefined;
   const [slug, query] = location.hash.slice(1).split('?');
   if (slug === 'main-content') return;
-  const view = ['daily', 'upload', 'directions', 'research', 'knowledge'].includes(slug) ? slug : 'team';
+  const view = ['daily', 'upload', 'directions', 'research', 'knowledge', 'notebooks'].includes(slug) ? slug : 'team';
   if (view !== 'team') teamActivity.stop();
   document.querySelectorAll('.view').forEach(section => section.hidden = section.id !== 'view-' + view);
   $('progress-sidebar').setAttribute('active-view', view);
@@ -520,6 +520,7 @@ async function renderRoute() {
   try {
     if (view === 'team') {
       const params = new URLSearchParams(query);
+      teamHierarchy.open();
       const activity = await teamActivity.open(params);
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
       selectedMember = teamActivity.weeklyMember() || undefined;
@@ -527,6 +528,7 @@ async function renderRoute() {
     }
     if (view === 'directions') await loadDirections(new URLSearchParams(query).get('item'), focusHash);
     if (view === 'research') await loadResearchPortfolio();
+    if (view === 'notebooks') await projectNotebooks.open(new URLSearchParams(query));
     if (view === 'knowledge') await loadKnowledge();
   } catch (error) {
     toast(error.message);

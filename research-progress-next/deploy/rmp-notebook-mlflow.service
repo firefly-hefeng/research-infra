@@ -1,0 +1,29 @@
+[Unit]
+Description=Team project notebooks MLflow Tracking (loopback)
+After=local-fs.target network.target
+RequiresMountsFor=/var/lib/rmp-notebook-mlflow
+
+[Service]
+Type=simple
+User=rmp-notebook
+Group=rmp-notebook
+WorkingDirectory=/var/lib/rmp-notebook-mlflow
+Environment=PATH=/opt/rmp-notebook-mlflow/venv/bin:/usr/bin:/bin
+Environment=HOME=/var/lib/rmp-notebook-mlflow
+Environment=DO_NOT_TRACK=true
+Environment=MLFLOW_DISABLE_TELEMETRY=true
+Environment=MLFLOW_DISABLE_AGENT_HINT=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OMP_NUM_THREADS=1
+ExecStart=/opt/rmp-notebook-mlflow/venv/bin/python -m mlflow server --host 127.0.0.1 --port 5050 --workers 1 --backend-store-uri sqlite:////var/lib/rmp-notebook-mlflow/mlflow.db --serve-artifacts --artifacts-destination /var/lib/rmp-notebook-mlflow/artifacts --allowed-hosts 127.0.0.1:*,localhost:*
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/rmp-notebook-mlflow
+
+[Install]
+WantedBy=multi-user.target

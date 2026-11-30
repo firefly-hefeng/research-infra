@@ -57,7 +57,7 @@ const server = http.createServer((request,response) => {
     selected_weekly:{fields:{...fields,done:'已完成原始周报'}}});
   }
   if (url.pathname === '/progress/api/directions') return json({items:[],unavailable:[]});
-  let filename = url.pathname === '/progress/' ? 'index.html' : /^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  let filename = url.pathname === '/progress/' ? 'index.html' : /^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if (url.pathname === '/platform-theme.css') filename = '../../research-data-center-next/static/platform-theme.css';
   if (url.pathname === '/astronomy/hubble-1024.webp') filename = '../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if (!filename) {response.writeHead(404);return response.end();}
@@ -82,7 +82,7 @@ async function main() {
       await page.goto(base + '/progress/#team');
       await page.locator('#digest-status').getByText(/首次进展等待整理/).waitFor();
       assert.equal(await page.locator('#activity-records').getAttribute('open'),'');
-      assert.deepEqual(await page.locator('#view-team > .progress-section').evaluateAll(nodes=>nodes.map(node=>node.id)),['weekly-progress','activity-records','progress-digest','research-context']);
+      assert.deepEqual(await page.locator('#view-team > .progress-section').evaluateAll(nodes=>nodes.map(node=>node.id)),['team-hierarchy','weekly-progress','activity-records','progress-digest','research-context']);
       assert.equal(await page.locator('#activity-grid a[href*="report=weekly"]').count(),0);
       payload = {document:structuredClone(doc),status:{state:'ready',last_success_at:doc.generated_at}};
       await page.locator('#digest-refresh').click();

@@ -23,7 +23,7 @@ class ProgressSidebar extends HTMLElement {
       ['服务器资源', '/#servers', 'server'], ['原点文档', '/#documents', 'file'],
     ];
     const views = [
-      ['team', '进度总览'], ['directions', '研究方向'], ['research', '成果管理'],
+      ['team', '进度总览'], ['notebooks', '实验记录本'], ['directions', '研究方向'], ['research', '成果管理'],
       ['daily', '提交日报'], ['upload', '提交周报'], ['knowledge', '使用说明'],
     ];
     this.innerHTML = `

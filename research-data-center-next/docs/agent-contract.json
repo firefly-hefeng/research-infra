@@ -1,6 +1,27 @@
 {
   "schema_version": "1.0",
-  "checked_at": "2026-11-27",
+  "checked_at": "2026-11-30",
+  "team_workspace": {
+    "home": "/progress/#team",
+    "framework": "GET /progress/api/team/framework",
+    "framework_mcp": "team_progress -> data.framework",
+    "classification": "Read the published Feishu view in levels[].projects[] order. Preserve project id, record_id, level and section. Cite source_url, observed_at and revision. Keep unsupported assignments unassigned.",
+    "digest": "GET /progress/api/progress-digest",
+    "evidence": "Join document.directions[].id to project id only when document.framework_revision equals framework.revision. Resolve evidence[].source_id against document.sources[].id and retain the cited excerpt, date or week, source URL and fingerprint.",
+    "notebooks": {
+      "home": "/progress/#notebooks?project={project_id}",
+      "index": "GET /progress/api/notebooks",
+      "identity": "Use projects[].id and projects[].members[].id from the index. Feishu project participants and inventoried folder owners may share a notebook project.",
+      "book": "GET /progress/api/notebooks/{project_id}/{member_id}",
+      "append": "POST /progress/api/notebooks/{project_id}/{member_id}/entries",
+      "entry": "JSON with request_id (UUID), title, at least one of question/method/result/next_step, and optional run_id in this book. Use X-Requested-With: ResearchWeekly. Keep the same UUID and content on retry.",
+      "history": "GET /progress/api/notebooks/{project_id}/{member_id}/runs/{run_id}/history?metric={metric}",
+      "artifacts": "GET /progress/api/notebooks/{project_id}/{member_id}/runs/{run_id}/artifacts?path={relative_path}",
+      "training_helper": "GET /progress/api/notebooks/tracking.py",
+      "training": "Copy the selected book's notebook_run example from 接入训练. Configure MLFLOW_TRACKING_URI in the training environment. Record the dataset version, Git state, measured metrics with steps and artifacts."
+    },
+    "access": "Online team workspace uses the existing signed-in Feishu session and team sharing. The MCP exposes a read-only framework summary. The offline export does not include the framework endpoint, member notebook records or MLflow runs."
+  },
   "research_experiments": {
     "workspace": "/progress/research-agent",
     "create_or_retry": "POST /progress/api/research-experiments",

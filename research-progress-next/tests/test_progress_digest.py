@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from research_weekly import core, daily_reports, directions, model_api, progress_digest
+from research_weekly import core, daily_reports, directions, model_api, progress_digest, team_framework
 from test_system import env
 
 
@@ -24,6 +24,18 @@ def context(env, monkeypatch):
         core.atomic_write(root / (direction + '.md'), f'# {direction} 研究\n\n核对日期：2026-10-01\n\n'
                           f'## 研究问题\n\n{direction} 问题\n\n## 当前进展\n\n旧的 {direction} 基线\n\n'
                           '## 下一步\n\n开展外部验证\n')
+    monkeypatch.setattr(team_framework, 'BASE_DIGEST', core.digest('test'))
+    ordered = []
+    for project in ('alpha', 'beta'):
+        data = {label: [] if key in ('members', 'products') else '' for key, label in team_framework.PROJECT_FIELDS.items()}
+        data.update({'归并项目ID':project, '模型 / 能力名称':project + ' 研究', '落地层级':'内部测试层',
+                     '所属板块':'测试板块', '已有实测与成熟度':'旧的 ' + project + ' 基线'})
+        ordered.append({'id':'rec' + project, 'fields':data})
+    team_framework.install(cfg['roots']['state'], {
+        'schema_version':1, 'source_url':f'https://wcn5kauqqbj1.feishu.cn/base/test?table={team_framework.TABLE_ID}&view={team_framework.VIEW_ID}',
+        'view_name':'测试视图', 'group_field':'落地层级', 'observed_at':'2026-10-01T00:00:00+08:00',
+        'levels':[{'id':'g1','label':'内部测试层'}], 'sections':[{'id':'s1','label':'测试板块'}], 'records':ordered,
+    })
     return cfg, clock
 
 
@@ -53,6 +65,10 @@ def fields():
 
 
 def evidence(source):
+    if 'segments' in source:
+        number, quote = next((n, text) for n, text in source['segments'] if not text.startswith('#'))
+        return {'text': quote, 'source_ids': [source['id']],
+                'evidence': [{'source_id': source['id'], 'segment_id': number}]}
     quote = next(line for line in source['content'].splitlines() if line.strip() and not line.startswith('#'))
     return {'text': quote, 'source_ids': [source['id']], 'evidence': [{'source_id': source['id'], 'quote': quote}]}
 
@@ -126,12 +142,110 @@ def test_publish_exact_schema_and_source_provenance(context, monkeypatch):
     assert [row['report_count'] for row in doc['members']] == [2, 2, 0]
     assert doc['members'][0]['last_report_at'] == '2026-11-15'
     assert doc['members'][2]['done'] == []
-    assert doc['directions'][0]['baseline']['updated_at'] == '2026-10-01'
+    assert doc['directions'][0]['baseline']['updated_at'] == '2026-10-01T00:00:00+08:00'
     assert [row['report_count'] for row in doc['directions']] == [1, 1]
     assert all('content' not in source for source in doc['sources'])
     assert len(calls) == 1
     assert set(progress_digest.refresh(cfg)) == {'changed', 'state', 'revision'}
     assert len(calls) == 1
+
+
+def test_server_restores_numbered_exact_passages_without_publishing_raw_inputs(context, monkeypatch):
+    cfg, _ = context
+    report(cfg, 'alice', '2026-11-14', done='复核结果。  测试集得分 0.731，95% CI 跨 0；  暂不能归因。')
+    manifest = progress_digest.collect(cfg)
+    prompt = progress_digest._prompt(manifest)
+    model_input = json.loads(prompt.split('以下是唯一输入\n')[1])
+    raw = {s['id']: s['content'] for s in manifest['sources']}
+    numbers = set()
+    for source in model_input['sources']:
+        assert not {'content', 'sha256', 'url'} & source.keys()
+        for number, text in source['segments']:
+            assert number not in numbers and text in raw[source['id']] and 0 < len(text) <= 240
+            numbers.add(number)
+    assert prompt.count('测试集得分 0.731') == 1
+    with pytest.raises(ValueError, match='预算'):
+        progress_digest._prompt(manifest, len(prompt.encode('utf-8')) - 1)
+    assert progress_digest._prompt(manifest, len(prompt.encode('utf-8'))) == prompt
+    result = result_for(model_input)
+    source = next(s for s in model_input['sources'] if s['kind'] == 'daily')
+    exact = '测试集得分 0.731，95% CI 跨 0；'
+    number = next(n for n, text in source['segments'] if text == exact)
+    item = result['team']['done'][0]
+    item['text'] = '测试集结果的不确定区间跨越零。'
+    item['evidence'] = [{'source_id': source['id'], 'segment_id': number}]
+    monkeypatch.setattr(model_api, 'complete_json', lambda *args, **kwargs: result)
+    assert progress_digest.refresh(cfg)['state'] == 'ready'
+    doc = progress_digest.read(cfg)['document']
+    assert doc['team']['done'][0] == {**item, 'evidence': [{'source_id': source['id'], 'quote': exact}]}
+    assert 'segments' not in json.dumps(doc['sources'])
+    assert doc['research_brief']['overview'][0] == doc['team']['done'][0]
+
+
+def test_long_unpunctuated_evidence_is_split_at_the_existing_public_limit():
+    content = '  ' + '甲' * 241 + '  \r\n\n\t x = 0.037. Next.  '
+    [(source, excerpts)] = progress_digest._numbered_sources({'sources': [{'id': 's', 'content': content}]})
+    assert list(excerpts) == [1, 2, 3, 4]
+    assert all(0 < len(text) <= 240 and text in source['content'] for text in excerpts.values())
+    assert ''.join(list(excerpts.values())[:2]) == '甲' * 241
+    assert list(excerpts.values())[-2:] == ['x = 0.037.', 'Next.']
+
+
+@pytest.mark.parametrize('case', ['foreign', 'unknown', 'boolean', 'string', 'conflicting_quote', 'cross_member'])
+def test_incorrect_numbered_references_cannot_publish(context, monkeypatch, case):
+    cfg, _ = context
+    recent_reports(cfg)
+    manifest = progress_digest.collect(cfg)
+    data = json.loads(progress_digest._prompt(manifest).split('以下是唯一输入\n')[1])
+    result = result_for(data)
+    item = result['team']['done'][0]
+    ref = item['evidence'][0]
+    if case == 'foreign':
+        other = next(source for source in data['sources'] if source['id'] != ref['source_id'])
+        ref['segment_id'] = other['segments'][0][0]
+    elif case == 'unknown':
+        ref['segment_id'] = 999999999
+    elif case == 'boolean':
+        ref['segment_id'] = True
+    elif case == 'string':
+        ref['segment_id'] = str(ref['segment_id'])
+    elif case == 'conflicting_quote':
+        ref['quote'] = '模型改写过的证据'
+    else:
+        result['members'][0]['done'] = copy.deepcopy(result['members'][1]['done'])
+    monkeypatch.setattr(model_api, 'complete_json', lambda *args, **kwargs: result)
+    assert progress_digest.refresh(cfg)['state'] == 'failed'
+    assert progress_digest.read(cfg)['document'] is None
+
+
+def test_updated_evidence_strategy_can_retry_immediately_after_failed_legacy_output(context, monkeypatch):
+    cfg, _ = context
+    recent_reports(cfg)
+    current_strategy = progress_digest.STRATEGY_VERSION
+    monkeypatch.setattr(progress_digest, 'STRATEGY_VERSION', 'legacy-quotes')
+    manifest = progress_digest.collect(cfg)
+    result = result_for(manifest)
+    result['team']['done'][0]['evidence'][0]['quote'] += '这是改写。'
+    monkeypatch.setattr(model_api, 'complete_json', lambda *args, **kwargs: result)
+    assert progress_digest.refresh(cfg)['state'] == 'failed'
+    monkeypatch.setattr(progress_digest, 'STRATEGY_VERSION', current_strategy)
+    assert progress_digest.collect(cfg)['fingerprint'] != manifest['fingerprint']
+    calls = []
+    mock_model(monkeypatch, calls)
+    assert progress_digest.refresh(cfg) == {'changed': True, 'state': 'ready', 'revision': 1}
+    assert progress_digest.refresh(cfg)['changed'] is False
+    assert len(calls) == 1
+
+
+def test_missing_framework_clears_classification_even_with_legacy_documents(context):
+    cfg, _ = context
+    recent_reports(cfg)
+    before = progress_digest.collect(cfg)
+    (cfg['roots']['state'] / team_framework.FILE_NAME).unlink()
+    after = progress_digest.collect(cfg)
+    assert after['fingerprint'] != before['fingerprint']
+    assert after['directions'] == []
+    assert any(s['kind'] == 'direction' for s in after['sources'])
 
 
 def test_dedicated_model_policy_isolated_and_part_of_fingerprint(context, monkeypatch):

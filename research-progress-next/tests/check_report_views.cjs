@@ -53,7 +53,7 @@ const server=http.createServer((request,response)=>{
     const filename=url.pathname.endsWith('/1')?'evidence.txt':url.pathname.endsWith('/2')?'results.pdf':'2026-11-14.md';
     response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'});return response.end('synthetic source bytes');
   }
-  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if(url.pathname==='/platform-theme.css')filename='../../research-data-center-next/static/platform-theme.css';
   if(url.pathname==='/astronomy/hubble-1024.webp')filename='../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if(!filename){response.writeHead(404);return response.end();}
@@ -162,6 +162,7 @@ async function main(){
       for(const id of ['empty-a','empty-b']) {
         await page.locator('#daily-member-filter').selectOption(id);
         await page.waitForFunction(id=>document.querySelector('#daily-member-filter').value===id,id);
+        await page.locator('#daily-feed').getByRole('heading',{name:/尚无日报记录/}).waitFor();
         assert.equal(await page.locator('#daily-feed [data-member]').count(),0);
       }
       await page.locator('#daily-member-filter').selectOption('he');await he().waitFor();

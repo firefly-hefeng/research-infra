@@ -10,11 +10,14 @@
   <link rel="stylesheet" href="assets/digest.css">
   <link rel="stylesheet" href="assets/rhythm.css">
   <link rel="stylesheet" href="assets/progress-shell.css">
+  <link rel="stylesheet" href="assets/progress-projects.css">
   <script src="assets/progress-shell.js" defer></script>
   <script src="assets/d3.v7.min.js" defer></script>
   <script src="assets/rhythm.js" defer></script>
   <script src="assets/digest.js" defer></script>
   <script src="assets/activity.js" defer></script>
+  <script src="assets/team-hierarchy.js" defer></script>
+  <script src="assets/notebooks.js" defer></script>
   <script src="assets/app.js" defer></script>
 </head>
 <body>
@@ -48,10 +51,18 @@
       </div>
     </section>
     <section id="view-team" class="view" aria-labelledby="team-heading">
-      <header class="page-heading">
-        <div><div class="section-name">RESEARCH / TEAM</div><h1 id="team-heading">团队进度</h1><p>从每周的阶段成果，到每天的研究推进。</p></div>
-        <div class="progress-heading-actions"><a href="#upload" class="secondary">提交周报 ↗</a><a href="#daily" class="secondary">记录今天 ↗</a></div>
-      </header>
+      <section id="team-hierarchy" class="progress-section" aria-labelledby="team-heading">
+        <header class="progress-section-heading">
+          <div><h1 id="team-heading">团队整体进展</h1><p id="hierarchy-date"></p></div>
+          <div class="project-actions">
+            <a href="#upload" class="text-link">提交周报</a><a href="#daily" class="text-link">记录今天</a>
+            <a class="text-link" href="https://wcn5kauqqbj1.feishu.cn/base/XIVwbtMQ8aooPvsIgoBcVWBoncd?table=tblsbLoOmK401eac&amp;view=vewzQJi3fo" target="_blank" rel="noopener noreferrer">查看飞书原表 ↗</a>
+            <button type="button" id="hierarchy-refresh" class="secondary">刷新总览</button>
+          </div>
+        </header>
+        <p id="hierarchy-status" class="workspace-status" role="status"></p>
+        <div id="hierarchy-board"></div>
+      </section>
       <section id="weekly-progress" class="progress-section" aria-labelledby="weekly-heading">
         <header class="progress-section-heading">
           <div><p class="progress-kicker"><span>01</span> WEEKLY / 阶段记录</p><h2 id="weekly-heading">周报 · 阶段进展</h2><p>按成员选择周次，阅读完整周报与原件。</p></div>
@@ -113,6 +124,18 @@
           <div id="activity-direction-list"><p class="muted">正在读取研究方向。</p></div>
         </details>
       </section>
+    </section>
+
+    <section id="view-notebooks" class="view" aria-labelledby="notebooks-heading" hidden>
+      <header class="page-heading"><div><h1 id="notebooks-heading">实验记录本</h1></div>
+        <button class="secondary" type="button" id="notebook-refresh">刷新记录本</button>
+      </header>
+      <div class="panel notebook-selectors">
+        <label>项目<select aria-label="项目" id="notebook-project"></select></label>
+        <label>成员<select aria-label="成员" id="notebook-member"></select></label>
+      </div>
+      <p id="notebook-status" class="workspace-status" role="status"></p>
+      <div id="notebook-workspace"></div>
     </section>
 
     <section id="view-directions" class="view" aria-labelledby="directions-heading" hidden>

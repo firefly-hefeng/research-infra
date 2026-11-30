@@ -36,7 +36,7 @@ const progressDigest = (() => {
         // A relative path also works when the progress app runs without the portal prefix.
         return 'api/report-source/' + url.pathname.split('/api/report-source/')[1] + url.search;
       }
-      if (/^\/(?:progress\/)?$/.test(url.pathname) && /^#(?:team|directions)(?:\?|$)/.test(url.hash)) return url.hash;
+      if (/^\/(?:progress\/)?$/.test(url.pathname) && /^#(?:team|directions|notebooks)(?:\?|$)/.test(url.hash)) return url.hash;
       return null;
     } catch { return null; }
   }
@@ -112,18 +112,28 @@ const progressDigest = (() => {
   function baseline(entry) {
     const source = entry.baseline;
     if (!source || ![source.question, source.progress, source.next].some(Boolean)) return null;
-    const details = disclosure('baseline:' + entry.id, '已有研究脉络与方向文书', 'digest-baseline');
+    const details = disclosure('baseline:' + entry.id, entry.level ? '人工分类中的项目基线' : '已有研究脉络与方向文书', 'digest-baseline');
     details.append(element('p', source.updated_at ? `原文核对于 ${source.updated_at}，与近期报告分开呈现。` : '原文核对日期待补充，与近期报告分开呈现。'));
     for (const [field, title] of [['question','研究问题'], ['progress','已有基础'], ['next','原定下一步']]) {
       if (source[field]) details.append(element('p', `${title} · ${source[field]}`));
     }
     const href = sourceUrl(source.url || '#directions?' + new URLSearchParams({item:entry.id}));
     if (href) {
-      const link = element('a', '阅读方向文书 ↗');
+      const link = element('a', entry.level ? '打开项目实验记录本' : '阅读方向文书 ↗');
       link.href = href;
       details.append(link);
     }
     return details;
+  }
+
+  function projectNotes(doc, id) {
+    const entry = doc.directions.find(row => row.id === id);
+    if (!entry || !Object.keys(labels).some(key => entry[key]?.length)) return null;
+    const sources = new Map(doc.sources.map(source => [source.id, source]));
+    const item = disclosure('manual:' + id, '近期报告进展与依据', 'digest-baseline');
+    if (doc.generated_at) item.append(element('p','汇总时间 · ' + dateLabel(doc.generated_at),'muted'));
+    item.append(fields(entry,sources,'manual:' + id));
+    return item;
   }
 
   function preview(entry) {
@@ -204,7 +214,7 @@ const progressDigest = (() => {
     const coverage = element('div', undefined, 'digest-counts');
     coverage.append(element('span', `${counts.members ?? doc.members?.length ?? 0} 位成员 · ${counts.active_members ?? 0} 位有记录`));
     coverage.append(element('span', `${counts.daily ?? 0} 份日报 · ${counts.weekly ?? 0} 份周报`));
-    coverage.append(element('span', `${counts.directions ?? doc.directions?.length ?? 0} 个研究方向`));
+    coverage.append(element('span', `${counts.directions ?? doc.directions?.length ?? 0} 个${doc.framework_revision ? '人工分类项目' : '研究方向'}`));
     fragment.append(coverage);
     if (Object.keys(labels).some(key => doc.team?.[key]?.length)) {
       const full = disclosure('team', '近期记录摘要与依据', 'digest-more');
@@ -219,7 +229,18 @@ const progressDigest = (() => {
     });
     fragment.append(rhythm);
     const directionGrid = element('div', undefined, 'digest-grid');
-    for (const entry of doc.directions || []) directionGrid.append(entity(entry, 'direction', sources));
+    if (doc.framework_revision) {
+      const groups = new Map();
+      for (const entry of doc.directions || []) {
+        if (!groups.has(entry.level)) {
+          const group = section(entry.level);
+          groups.set(entry.level,group);directionGrid.append(group);
+        }
+        groups.get(entry.level).append(entity(entry,'direction',sources));
+      }
+    } else {
+      for (const entry of doc.directions || []) directionGrid.append(entity(entry, 'direction', sources));
+    }
     if (!directionGrid.children.length) directionGrid.append(element('p', '暂未读取到研究方向文书。', 'muted'));
     directionRoot.replaceChildren(directionGrid);
     if (Object.keys(labels).some(key => doc.unassigned?.[key]?.length)) {
@@ -277,9 +298,11 @@ const progressDigest = (() => {
         const fingerprint = JSON.stringify(doc);
         if (fingerprint !== snapshot) {
           render(doc);
+          teamHierarchy.updateDigest(doc);
           snapshot = fingerprint;
         }
       } else if (hasDocument) {
+        teamHierarchy.updateDigest(null);
         $('digest-content').replaceChildren(element('p', '原始日报、周报和方向文书可在下方查阅。', 'muted'));
         $('digest-directions').replaceChildren();
         $('digest-period').textContent = '';
@@ -298,5 +321,5 @@ const progressDigest = (() => {
   function start() { active = true; return refresh(); }
   function stop() { active = false; epoch++; }
   $('digest-refresh').onclick = refresh;
-  return {start, stop, refresh};
+  return {start, stop, refresh, projectNotes};
 })();

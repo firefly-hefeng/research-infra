@@ -75,8 +75,9 @@ def test_direction_must_be_named_in_topic_evidence():
     assert proof('已在 depalign-final 完成验证集复核。')['id'].startswith('daily:')
 
 
-def test_direction_anchor_can_identify_another_sentence_in_same_original(monkeypatch):
-    direction={'id':'universal-voice-encoder','title':'通用疾病声音 Encoder'}
+@pytest.mark.parametrize('manual', [False, True])
+def test_direction_anchor_can_identify_another_sentence_in_same_original(monkeypatch, manual):
+    direction={'id':'universal-voice-encoder','title':'通用疾病声音 Encoder', 'level':'人工层级', 'section':'人工板块'}
     sources={'a':dict(id='a',kind='daily',member_id='p',title='日报',content='和远超讨论了语音通用encoder的方案。正在进一步核对损失曲线。'),
              'b':dict(id='b',kind='daily',member_id='p',title='次日',content='另一项分类工作仍在收集数据。')}
     def reply(settings,instruction,data):
@@ -89,9 +90,15 @@ def test_direction_anchor_can_identify_another_sentence_in_same_original(monkeyp
         assert list(anchors)==['E1']
         return {'lab':fields,'topics':[dict(**{**fields,'progress':[item(k)]},title='研究主题',direction_id=direction['id'],direction_anchor='E1') for k in ('E2','E3')]}
     monkeypatch.setattr(review,'ask',reply)
-    topics=review.generate(sources,{'members':[{'id':'p','name':'甲'}],'directions':[direction]}, {})['topics']
+    bundle={'members':[{'id':'p','name':'甲'}],'directions':[direction]}
+    if manual:
+        bundle['framework_revision']='reviewed-snapshot'
+    topics=review.generate(sources,bundle, {})['topics']
     assert topics[0]['direction_evidence']['id']=='a' and topics[0]['direction_id']==direction['id']
     assert topics[1]['direction_id'] is None
+    if manual:
+        assert [(row['title'],row['level'],row['section']) for row in topics] == [
+            ('通用疾病声音 Encoder','人工层级','人工板块'), ('待归类',None,None)]
 
 
 def test_future_work_baseline_and_ranking_provenance():

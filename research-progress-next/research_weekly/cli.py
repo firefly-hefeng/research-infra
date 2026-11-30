@@ -48,6 +48,8 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
     sub.add_parser("demo")
+    projects = sub.add_parser('import-projects', help='从含来源和负责人的项目总表登记实验本')
+    projects.add_argument('file', help='项目总表 XLSX 或 UTF-8 CSV')
     serve = sub.add_parser("serve"); serve.add_argument("--host", default="127.0.0.1"); serve.add_argument("--port", type=int, default=8765)
     prepare = sub.add_parser("prepare"); prepare.add_argument("--week", default="previous")
     publish = sub.add_parser("publish"); publish.add_argument("--job", required=True); publish.add_argument("--result", required=True); publish.add_argument("--force", action="store_true")
@@ -60,6 +62,9 @@ def main():
         cfg = load_config(args.config); init_dirs(cfg, provision_members=args.cmd == "init")
         if args.cmd == "init":
             print("已为配置名单中的成员建立目录。上传接口只接收已有成员目录，不会自动开户。")
+        elif args.cmd == 'import-projects':
+            from .notebook_projects import import_inventory
+            print(f'已登记 {import_inventory(cfg, args.file)} 个项目')
         elif args.cmd == "demo":
             demo(cfg)
         elif args.cmd == "serve":

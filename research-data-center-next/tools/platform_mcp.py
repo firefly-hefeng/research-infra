@@ -268,7 +268,7 @@ def create_server(source=None, **transport_settings):
 
     @server.tool(annotations=readonly)
     async def team_progress(limit: int = 2) -> dict[str, object]:
-        """查看团队进展、复盘、阻塞、下一步和证据；limit 为每栏 1–8 条。"""
+        """按人工层级、板块与项目 ID 整理团队进展。完整分类见 framework，limit 为每栏证据的条数（1–8）。"""
         return await to_thread.run_sync(api.team_progress, limit)
 
     @server.tool(annotations=readonly)

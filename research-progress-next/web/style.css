@@ -151,14 +151,6 @@ input::file-selector-button { border: 0; margin-right: 8px; padding: 5px 9px; ba
 .knowledge-card span { color: var(--muted); font-size: .86rem; }
 .page-footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 29px; padding-block: 13px 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: .83rem; }
 
-/* A single editorial hierarchy: weekly evidence, daily records, synthesis, then context. */
-#view-team > .page-heading { position: relative; isolation: isolate; overflow: hidden; min-height: 225px; padding: clamp(24px, 4vw, 46px); background: linear-gradient(90deg, var(--rp-nav, #090f18) 8%, #090f18d9 65%, #090f18bf), url('/astronomy/hubble-1024.webp') center 57% / cover; color: #fff; border: 0; }
-#view-team > .page-heading .section-name { color: var(--rp-accent-light, #b4d4fa); font-weight: 650; font-size: .75rem; line-height: 1.5; letter-spacing: .16em; }
-#view-team > .page-heading h1 { font-size: clamp(36px, 4.8vw, 58px); letter-spacing: -.045em; margin-block: 12px; }
-#view-team > .page-heading p { color: #dce5ef; font-size: 1.02rem; }
-.progress-heading-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-#view-team > .page-heading .secondary { color: white; border-color: #ffffff64; background: transparent; }
-#view-team > .page-heading .secondary:hover { background: #ffffff14; border-color: #fff; }
 .progress-section { padding-block: clamp(27px, 4vw, 43px); border-top: 1px solid var(--line); min-width: 0; }
 .progress-section-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 12px 25px; margin-bottom: 23px; }
 .progress-section-heading h2 { color: var(--ink); font-size: clamp(24px, 3vw, 33px); letter-spacing: -.035em; line-height: 1.25; }
@@ -207,8 +199,6 @@ input::file-selector-button { border: 0; margin-right: 8px; padding: 5px 9px; ba
   main { padding-top: 16px; }
   .page-heading { display: grid; gap: 12px; padding: 16px; }
   .page-heading p { font-size: .92rem; }
-  #view-team > .page-heading { min-height: 235px; padding: 25px 20px; }
-  #view-team > .page-heading p { font-size: .95rem; }
   .progress-section-heading { gap: 12px; margin-bottom: 19px; }
   .direction-list, .form-workspace, .member-grid, .follow-up, .knowledge-grid { grid-template-columns: 1fr; }
   #team-reader .member-panel .member-card:nth-child(n+2) { border-top: 1px solid var(--line); }
