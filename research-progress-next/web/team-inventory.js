@@ -16,14 +16,17 @@ window.teamInventory = (() => {
     if (mounted) return;
     mounted = true;
     mount.innerHTML = `
-      <header class="inventory-heading"><h2 id="inventory-heading" tabindex="-1">科研项目与成果盘点</h2>
+      <header class="inventory-heading"><div class="inventory-heading-title">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M4 10h16M10 10v9"/></svg>
+        <h2 id="inventory-heading" tabindex="-1">科研项目与成果盘点</h2></div>
         <a class="text-link" href="api/team-inventory/workbook" download hidden>下载 Excel 原件 ↓</a></header>
       <p class="inventory-notice" role="status">正在读取工作簿…</p>
       <button class="secondary inventory-retry" type="button" hidden>重新读取工作簿</button>
       <div class="inventory-browser" hidden>
         <nav class="inventory-sheets" aria-label="选择工作表"></nav>
         <div class="inventory-tools">
-          <div><h3 class="inventory-sheet-title"></h3><p class="inventory-description"></p></div>
+          <div class="inventory-sheet-info"><h3 class="inventory-sheet-title"></h3><span class="inventory-dimensions"></span>
+            <details class="inventory-notes"><summary>工作表说明</summary><p class="inventory-description"></p></details></div>
           <form role="search" class="inventory-search">
             <label><span class="inventory-sr">在当前工作表中搜索</span>
               <input type="search" maxlength="200" placeholder="搜索当前工作表" /></label>
@@ -34,11 +37,18 @@ window.teamInventory = (() => {
           <table class="inventory-table"></table>
         </div>
         <footer class="inventory-pager">
-          <span class="inventory-range" aria-live="polite"></span>
+          <div class="inventory-pager-info"><span class="inventory-range" aria-live="polite"></span><small>点行号查看完整记录</small></div>
           <div><button class="secondary inventory-prev" type="button">上一页</button>
             <button class="secondary inventory-next" type="button">下一页</button></div>
         </footer>
-      </div>`;
+      </div>
+      <dialog class="inventory-row-dialog" aria-labelledby="inventory-row-title">
+        <header><div><p class="inventory-row-sheet"></p><h3 id="inventory-row-title"></h3></div>
+          <button type="button" class="secondary" autofocus>关闭</button></header>
+        <dl></dl>
+      </dialog>`;
+    const dialog = el('.inventory-row-dialog');
+    dialog.querySelector('button').onclick = () => dialog.close();
     el('.inventory-retry').onclick = () => load(true).catch(() => {});
     el('form').onsubmit = event => {
       event.preventDefault();
@@ -59,11 +69,29 @@ window.teamInventory = (() => {
     selected = sheet;
     el('input').value = query = '';
     el('.inventory-sheet-title').textContent = sheet.name;
+    el('.inventory-dimensions').textContent = sheet.count.toLocaleString() + ' 行 · ' + sheet.columns.length + ' 列';
+    el('.inventory-notes').open = false;
+    el('.inventory-notes').hidden = !sheet.description;
     el('.inventory-description').textContent = sheet.description || '';
     el('.inventory-sheets').querySelectorAll('button').forEach(button => {
       button.setAttribute('aria-pressed', String(Number(button.dataset.sheet) === sheet.index));
     });
     return readPage(0, targetRow);
+  }
+
+  function openRecord(row, columns) {
+    const dialog = el('.inventory-row-dialog');
+    el('.inventory-row-sheet').textContent = selected.name;
+    el('#inventory-row-title').textContent = '原表第 ' + row.number + ' 行';
+    const fields = document.createDocumentFragment();
+    columns.forEach((label, i) => {
+      const pair = element('div');
+      const value = row.values[i];
+      pair.append(element('dt', label), element('dd', value == null || value === '' ? '—' : value));
+      fields.append(pair);
+    });
+    dialog.querySelector('dl').replaceChildren(fields);
+    dialog.showModal();
   }
 
   function drawRows(page, targetRow) {
@@ -80,10 +108,19 @@ window.teamInventory = (() => {
     const body = table.createTBody();
     for (const row of page.rows) {
       const tr = body.insertRow();
-      const number = element('th', row.number);
+      const number = element('th');
       number.scope = 'row';
+      const open = element('button', row.number);
+      open.type = 'button';
+      open.setAttribute('aria-label', '查看原表第 ' + row.number + ' 行完整记录');
+      open.setAttribute('aria-haspopup', 'dialog');
+      open.onclick = () => openRecord(row, page.columns);
+      number.append(open);
       tr.append(number);
-      for (const value of row.values) tr.append(element('td', value));
+      for (const value of row.values) {
+        const cell = tr.insertCell();
+        cell.append(element('span', value));
+      }
       if (row.number === targetRow) {
         tr.className = 'inventory-target';
         tr.setAttribute('aria-label', '来源行 ' + targetRow);
@@ -198,7 +235,9 @@ window.teamInventory = (() => {
     mount.scrollIntoView({block:'start'});
   }
   function onTeam() {
-    if (mount && ['', 'team'].includes(location.hash.slice(1).split('?')[0])) load().catch(() => {});
+    if (!mount) return;
+    if (['', 'team'].includes(location.hash.slice(1).split('?')[0])) load().catch(() => {});
+    else if (el('dialog[open]')) el('dialog').close();
   }
   document.addEventListener('DOMContentLoaded', onTeam);
   window.addEventListener('hashchange', onTeam);

@@ -47,8 +47,29 @@ const teamHierarchy = (() => {
     wrapper.append(select);
     return wrapper;
   }
-  function previewLine(label, value) {
-    const line = node('span', undefined, 'project-preview');
+  const symbols = {
+    project: 'M3 7.5h6l2 2h10v8.75a1.75 1.75 0 0 1-1.75 1.75H4.75A1.75 1.75 0 0 1 3 18.25z M4 7V5.75A1.75 1.75 0 0 1 5.75 4h4.4l2.1 2H19a1.75 1.75 0 0 1 1.75 1.75v1.5',
+    filter: 'M3 7h6m4 0h8M3 17h11m4 0h3 M9 4v6m8 4v6',
+    flask: 'M9 3h6 M10 3v6.5L4.5 18a1.9 1.9 0 0 0 1.6 3h11.8a1.9 1.9 0 0 0 1.6-3L14 9.5V3 M7.8 13.5h8.4',
+    members: 'M16 20v-1a5 5 0 0 0-5-5H8a5 5 0 0 0-5 5v1 M13.5 7.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 4a4 4 0 0 1 0 7.5 M17.5 14.5a4.5 4.5 0 0 1 3.5 4.4v1.1'
+  };
+  function symbol(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'catalog-symbol');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', symbols[name]);
+    svg.append(path);
+    return svg;
+  }
+  function filterHeading(label, icon) {
+    const heading = node('summary');
+    heading.append(symbol(icon), document.createTextNode(label));
+    return heading;
+  }
+  function previewLine(label, value, kind) {
+    const line = node('span', undefined, 'project-preview ' + kind);
     line.append(node('span', label, 'project-preview-label'), node('span', value, 'project-preview-value'));
     return line;
   }
@@ -99,7 +120,7 @@ const teamHierarchy = (() => {
     if (!records.length && !materials.length) return;
     const label = materials.length ? '成果文件' : '盘点记录';
     const first = materials[0] || records[0];
-    preview.append(previewLine(label, first.name));
+    preview.append(previewLine(label, first.name, 'project-material'));
     section.append(node('h4', '成果盘点'));
     if (materials.length) {
       const files = new Map();
@@ -159,10 +180,12 @@ const teamHierarchy = (() => {
     item.dataset.project = project.id;
     const summary = node('summary');
     const identity = node('span', undefined, 'project-identity');
-    identity.append(node('small',project.id), node('b',project.name));
+    const projectIcon = node('span', undefined, 'project-icon');
+    projectIcon.append(symbol('project'));
+    identity.append(projectIcon, node('small',project.id), node('b',project.name));
     summary.append(identity);
-    if (project.purpose) summary.append(previewLine('研究用途', project.purpose));
-    if (project.result && project.result !== project.purpose) summary.append(previewLine('实测与进展', project.result));
+    if (project.purpose) summary.append(previewLine('研究用途', project.purpose, 'project-purpose'));
+    if (project.result && project.result !== project.purpose) summary.append(previewLine('实测与进展', project.result, 'project-result'));
     const inventoryPreview = node('span', undefined, 'project-inventory-preview');
     summary.append(inventoryPreview);
     const tags = node('span', undefined, 'project-tags');
@@ -172,7 +195,11 @@ const teamHierarchy = (() => {
     tags.append(stage);
     const footer = node('span', undefined, 'project-card-footer');
     footer.append(tags);
-    if (project.members?.length) footer.append(node('span','主力成员 · '+project.members.join('、'),'project-contributors'));
+    if (project.members?.length) {
+      const contributors = node('span', undefined, 'project-contributors');
+      contributors.append(symbol('members'), node('span','主力成员','project-field-name'), document.createTextNode(project.members.join('、')));
+      footer.append(contributors);
+    }
     summary.append(footer);
     const info = node('dl', undefined, 'project-facts');
     appendFacts(info, [['当前限制',project.limit],['进入下一步的条件',project.next],['产研流程去向',project.route],
@@ -271,7 +298,11 @@ const teamHierarchy = (() => {
     results.append(title);
     for (const level of filtered) {
       const group = node('section',undefined,'manual-group');
-      group.append(node('h3',level.label + ' · ' + level.projects.length + ' 项'));
+      const heading = node('h3', undefined, 'project-group-heading');
+      const [tier, ...description] = level.label.split(/[｜|]/);
+      if (description.length) heading.append(node('small', tier.trim()));
+      heading.append(node('span', (description.join('｜') || tier).trim()), node('span',level.projects.length + ' 项','project-group-count'));
+      group.append(heading);
       for (const project of level.projects) {
         const card=projectRow(project);
         card.open=openProjects.has(project.id);
@@ -284,13 +315,13 @@ const teamHierarchy = (() => {
     const side = node('aside',undefined,'hub-library-sidebar');
     const controls = node('details',undefined,'hub-filter-details');
     controls.open = filtersOpen;
-    controls.append(node('summary','筛选项目'),node('h3','落地层级'),overview,filters);
+    controls.append(filterHeading('筛选项目', 'filter'),node('h3','落地层级'),overview,filters);
     controls.ontoggle = () => { if (controls.isConnected) filtersOpen = controls.open; };
     side.append(controls);
     const latest = node('details',undefined,'hub-recent');
     latest.open = recentOpen;
     latest.ontoggle = () => { if (latest.isConnected) recentOpen = latest.open; };
-    latest.append(node('summary','最近实验'),node('div',undefined,'hub-recent-body'));
+    latest.append(filterHeading('最近实验', 'flask'),node('div',undefined,'hub-recent-body'));
     board.replaceChildren(side,results,latest);
     recentContent();
     if (focusLabel) {
