@@ -111,8 +111,8 @@ class MonitorAccessTests(unittest.TestCase):
         service = units['research-server-monitor.service']
         self.assertIn('User=rmp', service)
         self.assertIn('NoNewPrivileges=true', service)
-        self.assertIn('--timeout 20', service)
-        self.assertIn('TimeoutStartSec=35', service)
+        self.assertIn('--timeout 45', service)
+        self.assertIn('TimeoutStartSec=60', service)
         self.assertIn('OnUnitInactiveSec=60', units['research-server-monitor.timer'])
         self.assertNotIn('password', service)
         self.assertNotIn('research-data-center.service', units['research-server-monitor.timer'])

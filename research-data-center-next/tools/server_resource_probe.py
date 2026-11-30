@@ -4,6 +4,8 @@ from io import StringIO
 try:import pwd
 except ImportError:pwd=None
 errors=[]
+# Reading all GPUs on an idle eight-card host can take several seconds.
+GPU_QUERY_TIMEOUT = 15
 def fail(component, code): errors.append({'component':component,'code':code})
 def cpu_ticks():
     with open('/proc/stat') as f: ticks=[int(x) for x in f.readline().split()[1:]]
@@ -34,7 +36,7 @@ def gpu_job_label(pid,process):
 def gpu_processes():
     by_gpu, omitted = {}, {}
     output = subprocess.check_output(['nvidia-smi', '--query-compute-apps=gpu_uuid,pid,process_name,used_memory',
-        '--format=csv,noheader,nounits'], universal_newlines=True, stderr=subprocess.DEVNULL, timeout=5)
+        '--format=csv,noheader,nounits'], universal_newlines=True, stderr=subprocess.DEVNULL, timeout=GPU_QUERY_TIMEOUT)
     for sequence, row in enumerate(csv.reader(StringIO(output))):
         if not row or not row[0].strip():
             continue
@@ -62,7 +64,7 @@ def gpu_processes():
 
 def gpu_readings():
     output = subprocess.check_output(['nvidia-smi', '--query-gpu=index,uuid,name,memory.total,memory.used,utilization.gpu,temperature.gpu',
-        '--format=csv,noheader,nounits'], universal_newlines=True, stderr=subprocess.DEVNULL, timeout=5)
+        '--format=csv,noheader,nounits'], universal_newlines=True, stderr=subprocess.DEVNULL, timeout=GPU_QUERY_TIMEOUT)
     try:
         by_gpu, omitted = gpu_processes()
     except (OSError, subprocess.SubprocessError, UnicodeError, csv.Error):

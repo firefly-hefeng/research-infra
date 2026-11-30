@@ -92,7 +92,7 @@ Type=oneshot
 User=rmp
 Group=rmp
 WorkingDirectory=/var/lib/research-data-center/workspace
-ExecStart=%s %s/tools/collect_server_resources.py --identity-file %s/id_ed25519 --known-hosts %s/known_hosts --output %s/data/server-resources.json --timeout 20
+ExecStart=%s %s/tools/collect_server_resources.py --identity-file %s/id_ed25519 --known-hosts %s/known_hosts --output %s/data/server-resources.json --timeout 45
 UMask=0027
 NoNewPrivileges=true
 PrivateTmp=true
@@ -105,7 +105,7 @@ IOSchedulingClass=idle
 CPUQuota=20%%
 MemoryMax=256M
 TasksMax=48
-TimeoutStartSec=35
+TimeoutStartSec=60
 ''' % (PYTHON, BOOTSTRAP, KEYDIR, KEYDIR, WORKSPACE, WORKSPACE, KEYDIR)
     timer = '''[Unit]
 Description=Refresh research server snapshots every minute
