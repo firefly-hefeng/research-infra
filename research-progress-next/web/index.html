@@ -52,10 +52,9 @@
     </section>
     <section id="view-team" class="view" aria-labelledby="team-heading">
       <section id="team-hierarchy" class="progress-section" aria-labelledby="team-heading">
-        <header class="progress-section-heading">
+        <header class="progress-section-heading hub-page-title">
           <div><h1 id="team-heading">团队整体进展</h1><p id="hierarchy-date"></p></div>
           <div class="project-actions">
-            <a href="#upload" class="text-link">提交周报</a><a href="#daily" class="text-link">记录今天</a>
             <a class="text-link" href="https://wcn5kauqqbj1.feishu.cn/base/XIVwbtMQ8aooPvsIgoBcVWBoncd?table=tblsbLoOmK401eac&amp;view=vewzQJi3fo" target="_blank" rel="noopener noreferrer">查看飞书原表 ↗</a>
             <button type="button" id="hierarchy-refresh" class="secondary">刷新总览</button>
           </div>
@@ -65,7 +64,7 @@
       </section>
       <section id="weekly-progress" class="progress-section" aria-labelledby="weekly-heading">
         <header class="progress-section-heading">
-          <div><p class="progress-kicker"><span>01</span> WEEKLY / 阶段记录</p><h2 id="weekly-heading">周报 · 阶段进展</h2><p>按成员选择周次，阅读完整周报与原件。</p></div>
+          <div><h2 id="weekly-heading">周报 · 阶段进展</h2><p>按成员选择周次，阅读完整周报与原件。</p></div>
           <button id="refresh-team" type="button" class="text-link">刷新记录 ↻</button>
         </header>
         <div class="activity-header progress-period-controls">
@@ -94,7 +93,7 @@
         </details>
       </section>
       <details id="activity-records" class="progress-section activity-panel" open>
-        <summary class="progress-section-heading"><div><p class="progress-kicker"><span>02</span> DAILY / 每日记录</p><h2 id="activity-heading">日报 · 每日推进</h2><p>按成员选择日期，阅读完整日报与原件。日报周次独立选择。</p></div></summary>
+        <summary class="progress-section-heading"><div><h2 id="activity-heading">日报 · 每日推进</h2><p>按成员选择日期，阅读完整日报与原件。日报周次独立选择。</p></div></summary>
         <div class="activity-header progress-period-controls">
           <p class="muted" id="daily-week"></p>
           <div class="activity-actions"><button id="daily-prev" class="secondary" type="button" aria-label="查看上一周日报">上一周</button><button id="daily-current" class="secondary" type="button" aria-label="查看本周日报">本周</button><button id="daily-next" class="secondary" type="button" aria-label="查看下一周日报">下一周</button></div>
@@ -108,7 +107,7 @@
       </details>
       <section id="progress-digest" class="progress-section digest-panel" aria-labelledby="digest-heading">
         <header class="progress-section-heading digest-heading">
-          <div><p class="progress-kicker"><span>03</span> RESEARCH / 研究判断</p><h2 id="digest-heading">研究全景</h2><p id="digest-period" class="muted"></p></div>
+          <div><h2 id="digest-heading">研究全景</h2><p id="digest-period" class="muted"></p></div>
           <button id="digest-refresh" class="text-link" type="button">刷新全景 ↻</button>
         </header>
         <p id="digest-status" class="digest-status" role="status">正在读取研究全景。</p>
@@ -117,7 +116,7 @@
         <div id="digest-content"><p class="muted">基于近期报告，整理研究主线、已知结果、关键约束与下一步。</p></div>
       </section>
       <section id="research-context" class="progress-section" aria-labelledby="context-heading">
-        <header class="progress-section-heading"><div><p class="progress-kicker"><span>04</span> CONTEXT / 研究脉络</p><h2 id="context-heading">研究脉络</h2><p>把近期工作放回各方向的问题、已有基础与证据范围。</p></div><a href="#directions" class="text-link">全部方向文书 ↗</a></header>
+        <header class="progress-section-heading"><div><h2 id="context-heading">研究脉络</h2><p>把近期工作放回各方向的问题、已有基础与证据范围。</p></div><a href="#directions" class="text-link">全部方向文书 ↗</a></header>
         <div id="digest-directions"></div>
         <details class="activity-panel" id="activity-directions">
           <summary><h3 id="activity-directions-heading">方向文书与既有基础</h3></summary>
@@ -128,7 +127,10 @@
 
     <section id="view-notebooks" class="view" aria-labelledby="notebooks-heading" hidden>
       <header class="page-heading"><div><h1 id="notebooks-heading">实验记录本</h1></div>
-        <button class="secondary" type="button" id="notebook-refresh">刷新记录本</button>
+        <div class="project-actions">
+          <a class="primary" id="notebook-download" download hidden>下载实验本 .ipynb</a>
+          <button class="secondary" type="button" id="notebook-refresh">刷新记录本</button>
+        </div>
       </header>
       <div class="panel notebook-selectors">
         <label>项目<select aria-label="项目" id="notebook-project"></select></label>
@@ -140,7 +142,7 @@
 
     <section id="view-directions" class="view" aria-labelledby="directions-heading" hidden>
       <header class="page-heading">
-        <div><div class="section-name">进度中心</div><h1 id="directions-heading">研究方向</h1><p>从研究问题出发，查看每个方向已经确认的进展与待验证的下一步。</p></div>
+        <div><h1 id="directions-heading">研究方向</h1><p>从研究问题出发，查看每个方向已经确认的进展与待验证的下一步。</p></div>
         <a href="#research" class="secondary">查看研究成果</a>
       </header>
       <div id="direction-list" class="direction-list" aria-live="polite"></div>
@@ -148,7 +150,7 @@
 
     <section id="view-research" class="view" aria-labelledby="research-heading" hidden>
       <header class="page-heading">
-        <div><div class="section-name">进度中心</div><h1 id="research-heading">成果管理</h1></div>
+        <div><h1 id="research-heading">成果管理</h1></div>
       </header>
       <p id="research-status" class="muted" role="status">正在读取研究成果…</p>
       <button id="research-retry" type="button" class="secondary" hidden>重新加载</button>
@@ -173,7 +175,7 @@
 
     <section id="view-upload" class="view" aria-labelledby="upload-heading" hidden>
       <header class="page-heading">
-        <div><div class="section-name">个人记录</div><h1 id="upload-heading">提交周报</h1><p>选择成员和周次，提交 Word、PDF、Markdown 等现有文件。</p></div>
+        <div><h1 id="upload-heading">提交周报</h1><p>选择成员和周次，提交 Word、PDF、Markdown 等现有文件。</p></div>
         <a href="#team" class="secondary">查看团队进度</a>
       </header>
       <div class="form-workspace">
@@ -199,7 +201,7 @@
 
     <section id="view-daily" class="view" aria-labelledby="daily-heading" hidden>
       <header class="page-heading">
-        <div><div class="section-name">个人记录</div><h1 id="daily-heading">提交日报</h1><p>记录当天开展的工作、观察到的结果和准备接着做的事。</p></div>
+        <div><h1 id="daily-heading">提交日报</h1><p>记录当天开展的工作、观察到的结果和准备接着做的事。</p></div>
         <a href="#upload" class="secondary">提交周报</a>
       </header>
       <div class="form-workspace">
@@ -241,7 +243,7 @@
     </section>
 
     <section id="view-knowledge" class="view" aria-labelledby="knowledge-heading" hidden>
-      <header class="page-heading"><div><div class="section-name">进度中心</div><h1 id="knowledge-heading">使用说明</h1><p>团队维护的研究记录和报告指南。</p></div></header>
+      <header class="page-heading"><div><h1 id="knowledge-heading">使用说明</h1><p>团队维护的研究记录和报告指南。</p></div></header>
       <div id="knowledge-grid" class="knowledge-grid"></div>
       <article id="knowledge-reader" class="panel document-panel" hidden></article>
     </section>

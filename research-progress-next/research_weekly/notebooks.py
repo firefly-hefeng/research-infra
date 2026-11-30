@@ -1,5 +1,6 @@
 """Append-only electronic notebooks owned by each registered project/member pair."""
 from contextlib import contextmanager
+import io
 import json
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ from flask import Blueprint, abort, current_app, jsonify, request, send_file
 
 from .core import child, now
 from .daily_reports import team_sharing_enabled
+from .experiment_observations import observation_counts, observation_detail, observations_page, recent_observations
 from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_uri
 from .notebook_projects import project_memberships
 
@@ -65,24 +67,58 @@ def ensure_books(db, pairs, timestamp):
 def index():
     cfg = config()
     projects = project_memberships(cfg)
+    counts = observation_counts(cfg)
+    for project in projects:
+        for member in project['members']:
+            member['observation_count'] = counts.get((project['id'], member['id']), 0)
     with database(cfg) as db:
         ensure_books(db, ((p["id"], m["id"]) for p in projects for m in p["members"]), now(cfg).isoformat())
     return jsonify(projects=projects, mlflow_configured=bool(tracking_uri(cfg)))
+
+
+@blueprint.get('/observed')
+def observed():
+    cfg = config()
+    limit = request.args.get('limit', 6, type=int)
+    if not 1 <= limit <= 30:
+        abort(400, '最近实验数量须在 1 到 30 之间')
+    people = {(p['id'],m['id']):(p['name'],m['name']) for p in project_memberships(cfg) for m in p['members']}
+    page = recent_observations(cfg, limit=limit)
+    items = []
+    for item in page['items']:
+        names = people.get((item['project_id'],item['member_id']))
+        if names:
+            items.append({**item, 'project_name':names[0], 'member_name':names[1], 'observation_id':item['id']})
+    return jsonify({**page, 'items':items})
 
 
 def entry_json(row):
     return {"id": row[0], "created_at": row[1], **json.loads(row[2])}
 
 
-@blueprint.get("/<project_id>/<member_id>")
-def detail(project_id, member_id):
-    cfg = config()
-    project, member = book(cfg, project_id, member_id)
+def book_entries(cfg, project_id, member_id):
     with database(cfg) as db:
         ensure_books(db, [(project_id, member_id)], now(cfg).isoformat())
-        entries = [entry_json(row) for row in db.execute(
+        return [entry_json(row) for row in db.execute(
             "SELECT id, created_at, content FROM entries WHERE project=? AND member=? ORDER BY created_at DESC, id DESC",
             (project_id, member_id))]
+
+
+@blueprint.get("/<project_id>/<member_id>")
+def detail(project_id, member_id):
+    from .auto_notebook import project_evidence
+    cfg = config()
+    project, member = book(cfg, project_id, member_id)
+    entries = book_entries(cfg, project_id, member_id)
+    offset = request.args.get('observation_offset', 0, type=int)
+    if offset < 0:
+        abort(400, '目录实验页码无效')
+    page = observations_page(cfg, project_id, member_id, offset=offset)
+    selected = None
+    if request.args.get('observation'):
+        selected = observation_detail(cfg,project_id,member_id,request.args['observation'])
+        if selected is None:
+            abort(404, '此项目与成员下未找到该实验')
     tracking = {"runs": [], "tracking_status": "not_configured", "more_runs": False, "next_page_token": ""}
     if tracking_uri(cfg):
         token = request.args.get("page_token", "")
@@ -92,7 +128,45 @@ def detail(project_id, member_id):
             tracking = Reader(cfg, project_id, member_id).runs(token)
         except TrackingUnavailable:
             tracking["tracking_status"] = "unavailable"
-    return jsonify(project=project, member=member, entries=entries, **tracking)
+    return jsonify(project=project, member=member, entries=entries, **tracking,
+                   observations=page['observations'], observation_total=page['total'],
+                   next_observation_offset=page['next_offset'], collectors=page['collectors'],
+                   selected_observation=selected, reported_progress=project_evidence(cfg).get((project_id,member_id),
+                       {'revision': None, 'period': None, 'items': []}))
+
+
+@blueprint.get("/<project_id>/<member_id>/notebook.ipynb")
+def export_notebook(project_id, member_id):
+    from .auto_notebook import generate, notebook_path
+    cfg = config()
+    project, member = book(cfg,project_id,member_id)
+    observation, run_id = request.args.get('observation'), request.args.get('run')
+    page_value = request.args.get('page')
+    if page_value is not None and not re.fullmatch(r'[1-9]\d{0,6}',page_value):
+        abort(400,'目录页无效')
+    page = int(page_value) if page_value is not None else None
+    if sum(bool(option) for option in (observation,run_id,page)) > 1 or (run_id and not valid_run_id(run_id)):
+        abort(400, '请选择一项有效实验')
+    snapshot = False
+    try:
+        value, _ = generate(cfg,project,member,observation=observation,run_id=run_id,catalog_page=page)
+    except KeyError:
+        abort(404, '此记录本未找到指定实验')
+    except TrackingUnavailable:
+        value = notebook_path(cfg,project_id,member_id)
+        if observation or run_id or page or not value.is_file():
+            raise
+        snapshot = True
+    filename = f'{project_id}-{member_id}'
+    if observation or run_id:
+        filename += '-' + (observation or run_id)
+    elif page:
+        filename += f'-page-{page}'
+    response = send_file(io.BytesIO(value) if isinstance(value,bytes) else value,
+                         mimetype='application/x-ipynb+json', as_attachment=True,
+                         download_name=filename+'.ipynb', max_age=0)
+    response.headers['X-Notebook-Snapshot'] = 'last-success' if snapshot else 'current'
+    return response
 
 
 def valid_run_id(run_id):

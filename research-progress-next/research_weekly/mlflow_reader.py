@@ -7,7 +7,7 @@ import os
 import re
 from urllib.parse import urlencode, urlsplit
 
-from .tracking import experiment_name
+from .tracking import PACKAGES, data_reference, experiment_name
 
 
 class TrackingUnavailable(Exception):
@@ -98,6 +98,7 @@ class Reader:
         info = ((result or {}).get("run") or {}).get("info", {})
         if info.get("run_id") != run_id or str(info.get("experiment_id")) != experiment or info.get("lifecycle_stage") == "deleted":
             raise RunNotFound()
+        return project_run(result["run"])
 
     def history(self, run_id, metric):
         self.check_run(run_id)
@@ -121,6 +122,56 @@ def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def json_object(value):
+    if isinstance(value, str) and len(value) <= 12_000:
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def run_environment(tags):
+    raw = json_object(tags.get("research.environment"))
+    if not raw:
+        return {}
+    env = {k: raw[k][:150] for k in ("python", "os", "architecture") if isinstance(raw.get(k), str)}
+    env["packages"] = {k: v[:120] for k, v in json_object(raw.get("packages")).items()
+                       if k in PACKAGES and isinstance(v, str)}
+    env["gpus"] = []
+    devices = raw.get("gpus")
+    for device in devices[:16] if isinstance(devices, list) else []:
+        if isinstance(device, dict) and isinstance(device.get("name"), str):
+            env["gpus"].append({"name": device["name"][:120], "driver": str(device.get("driver", ""))[:50],
+                                "memory_mib": device.get("memory_mib") if type(device.get("memory_mib")) is int else None})
+    return env
+
+
+def run_datasets(run, tags):
+    rows = []
+    for key, value in tags.items():
+        if not re.fullmatch(r"research\.input\.\d+", key):
+            continue
+        raw = json_object(value)
+        source = data_reference(raw.get("source"))
+        if source and raw.get("origin") in ("argument", "config"):
+            rows.append({"name": data_reference(raw.get("name")) or source, "source": source,
+                         "context": str(raw.get("context") or "input")[:120], "digest": raw.get("digest"),
+                         "origin": raw["origin"]})
+    for item in (run.get("inputs") or {}).get("dataset_inputs", []):
+        dataset = item.get("dataset") or {}
+        if not isinstance(dataset.get("name"), str):
+            continue
+        data_source = json_object(dataset.get("source"))
+        source = next((loc for key in ("uri", "path", "url", "dataset_id")
+                       if (loc := data_reference(data_source.get(key)))), None)
+        context = next((t["value"] for t in item.get("tags", [])
+                        if t.get("key") == "mlflow.data.context" and isinstance(t.get("value"), str)), None)
+        rows.append({"name": data_reference(dataset["name"]) or "MLflow dataset", "source": source,
+                     "context": context, "digest": dataset.get("digest"), "origin": "mlflow"})
+    return rows
+
+
 def project_run(run):
     info = run["info"]
     data = run.get("data") or {}
@@ -134,4 +185,6 @@ def project_run(run):
         "git_commit": commit if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit) else None,
         "git_dirty": {"true": True, "false": False}.get(tags.get("research.git.dirty")),
         "data_version": tags.get("research.data_version"),
+        "capture": "autolog" if tags.get("research.capture") == "autolog" else None,
+        "environment": run_environment(tags), "datasets": run_datasets(run, tags),
     }

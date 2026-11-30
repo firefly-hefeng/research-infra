@@ -39,8 +39,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Local defaults also cover the standalone progress service. */
 main { max-width: var(--rp-content-width, 1280px); margin-inline: auto; padding-inline: var(--rp-gutter, clamp(16px, 5vw, 56px)); }
-main { padding-block: 24px 0; }
-.page-heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 20px; padding: clamp(18px, 3vw, 24px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+main { padding-block: 12px 0; }
+.page-heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 20px; padding: 0 0 1.2rem; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .page-heading h1 { font-size: var(--rp-heading-size, clamp(27px, 3.1vw, 38px)); margin-block: 4px 8px; }
 .page-heading p { color: var(--muted); max-width: 68ch; }
 .section-name { font-size: .85rem; color: var(--accent); font-weight: 680; }
@@ -153,10 +153,8 @@ input::file-selector-button { border: 0; margin-right: 8px; padding: 5px 9px; ba
 
 .progress-section { padding-block: clamp(27px, 4vw, 43px); border-top: 1px solid var(--line); min-width: 0; }
 .progress-section-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 12px 25px; margin-bottom: 23px; }
-.progress-section-heading h2 { color: var(--ink); font-size: clamp(24px, 3vw, 33px); letter-spacing: -.035em; line-height: 1.25; }
-.progress-section-heading p:not(.progress-kicker) { color: var(--muted); font-size: .91rem; margin-top: 10px; max-width: 70ch; }
-.progress-kicker { color: var(--muted); font-size: .68rem; letter-spacing: .13em; margin: 0 0 11px; }
-.progress-kicker span { display: inline-block; margin-right: 10px; color: var(--rp-danger, #db4638); font-weight: 750; }
+.progress-section-heading h2 { color: var(--ink); font-size: clamp(21px, 2vw, 27px); letter-spacing: -.035em; line-height: 1.25; }
+.progress-section-heading p { color: var(--muted); font-size: .91rem; margin-top: 10px; max-width: 70ch; }
 #weekly-progress .team-workspace { display: block; }
 #weekly-progress .week-panel { position: static; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding-bottom: 13px; margin-bottom: 22px; }
 #weekly-progress .week-panel .panel-heading { border: 0; padding: 0 0 8px; }
@@ -165,7 +163,7 @@ input::file-selector-button { border: 0; margin-right: 8px; padding: 5px 9px; ba
 #weekly-progress .team-index-item { flex: 0 0 auto; width: auto; min-width: min(145px, 100%); max-width: 100%; padding: 9px 13px; border-color: var(--line); overflow-wrap: anywhere; }
 #weekly-progress .team-index-item[aria-current] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
 #weekly-progress .team-reader { gap: 23px; }
-#weekly-progress .report-overview { padding: 22px 0; background: transparent; border: 0; border-top: 2px solid var(--rp-nav, #090f18); border-radius: 0; }
+#weekly-progress .report-overview { padding: 22px 0; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 #weekly-progress .report-title h2 { font-size: clamp(23px, 3vw, 32px); letter-spacing: -.025em; }
 #weekly-progress .summary-panel { border: 0; padding: 0; background: transparent; }
 #team-reader .member-panel > .panel-heading { padding: 18px 24px; }
@@ -197,7 +195,7 @@ input::file-selector-button { border: 0; margin-right: 8px; padding: 5px 9px; ba
 
 @media (max-width: 670px) {
   main { padding-top: 16px; }
-  .page-heading { display: grid; gap: 12px; padding: 16px; }
+  .page-heading { display: grid; gap: 12px; padding: 0 0 1rem; }
   .page-heading p { font-size: .92rem; }
   .progress-section-heading { gap: 12px; margin-bottom: 19px; }
   .direction-list, .form-workspace, .member-grid, .follow-up, .knowledge-grid { grid-template-columns: 1fr; }

@@ -104,21 +104,17 @@ async function main(){
       const primary = page.getByRole('navigation', { name: '科研工作区' });
       const navigation = page.getByRole('navigation', { name: '科研进度导航' });
       const teamLink = primary.getByRole('link', { name: '团队进度' });
+      const menu=page.getByRole('button',{name:'工作区菜单'});
+      if (await menu.isVisible()) await menu.click();
       assert.deepEqual(await primary.getByRole('link').allTextContents(),
         ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '原点文档']);
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
       assert.equal(await navigation.getByRole('link', { name: '进度总览' }).getAttribute('aria-current'), 'page');
       const rail = await primary.boundingBox();
       const workspace = await page.locator('.progress-workspace').boundingBox();
-      if (width > 520) {
-        assert.ok(rail.width > 0 && rail.x + rail.width <= workspace.x + 1, 'navigation stays left of the workspace');
-      } else {
-        const links = primary.getByRole('link');
-        const first = await links.first().boundingBox();
-        const last = await links.last().boundingBox();
-        assert.ok(Math.abs(first.y - last.y) <= 1, 'mobile navigation is a single horizontal row');
-        assert.ok(workspace.x <= 1 && workspace.width >= width - 1, 'mobile workspace uses the viewport width');
-      }
+      assert.ok(rail.width>0 && workspace.x<=1 && workspace.width>=width-1,'content uses the full viewport below the Hub header');
+      if (await menu.isVisible()) { await menu.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false'); }
+      else assert.ok(rail.y+rail.height<=workspace.y+1,'global navigation precedes the workspace');
       const sidebar = await page.locator('progress-sidebar').elementHandle();
       const directionsLink = navigation.getByRole('link', { name: '研究方向' });
       await directionsLink.click();
@@ -128,7 +124,9 @@ async function main(){
       await dailyLink.click();
       await page.locator('#view-daily').waitFor();
       assert.equal(await dailyLink.getAttribute('aria-current'), 'page');
+      if (await menu.isVisible()) await menu.click();
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
+      if (await menu.isVisible()) await menu.press('Escape');
       assert.ok(await sidebar.evaluate(element => element.isConnected), 'subpage navigation retains the same sidebar');
       await sidebar.dispose();
       await page.locator('#daily-member').selectOption('he');

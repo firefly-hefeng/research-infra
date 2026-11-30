@@ -2,9 +2,9 @@
 
 [独立电子实验记录本](experiments/README.md)
 
-桌面端左侧可切换进度总览、实验记录本、研究方向、成果管理和报告提交。手机端可横向滑动两行导航。
+顶部导航提供项目搜索、进度总览、实验记录本、研究方向、成果和报告入口。桌面总览在筛选栏旁展示项目卡片；手机可折叠筛选，按落地层级、板块或流程阶段查找项目。
 
-打开 `/progress/#team`，从团队人工维护的落地层级进入项目，按板块和流程阶段筛选。每行列出当前成果、限制和进入下一步的条件，并链接项目实验本。下方可按周报和日报追查进展原文。
+打开 `/progress/#team` 可在项目卡片内查看成果、限制与下一步条件。进入「最近实验」可直接查看两台服务器实际采集到的输出、条件和训练曲线。下方可按周报和日报追查原文。
 
 ### 人工分类与成员实验本
 
@@ -26,6 +26,8 @@ python -m research_weekly.cli --config /path/to/config.json import-projects '科
 记录一项对照实验时，在「研究问题」写待检验的假设与判据，在「方法与配置」记数据版本、训练与评估划分、对照组和随机种子。在「结果与证据」注明样本量、指标单位、重复次数及已观察到的限制，并关联相应运行或产物。在「下一步」写需要复查的异常或可以区分两种解释的实验。更正既有结论时追加带原条目日期和标题的新记录。
 
 ### MLflow 与 Git
+
+已在登记目录保存标准训练日志的作业会自动进入实验本。需要同时保留运行时环境、Git、实际框架输入和参数的新 Python 作业可用项目记录本「接入训练」中的启动命令；保留原脚本和参数，例如 `python tracking.py --project <项目ID> --member <成员ID> -- train.py --config experiment.yaml`，也支持 `-- -m 包名`。支持的训练框架使用 MLflow autolog；可观察到的指标取决于训练框架和实际日志。自定义循环仍可使用下面的显式接口。跟踪服务暂时不可达时启动器会提示，原训练照常运行一次。
 
 在独立的跟踪服务或训练环境安装 MLflow。此次集成以 3.18.0 验证。进度 Web 服务使用 MLflow 官方 Tracking REST API，无需载入训练依赖。维护者在进度配置 `notebooks.tracking_uri` 指定服务地址，训练进程以 `MLFLOW_TRACKING_URI` 指向同一地址。回环示例适用于两者位于同一台机器的情况。跨机训练使用实验室授权的内网地址或 SSH 隧道。
 
@@ -54,6 +56,21 @@ with notebook_run(project_id, member_id, repository=checkout, name=run_name,
 ```
 
 在实验本选中运行即可比较参数、按训练步查看指标曲线和浏览产物目录。工作树有未提交修改时，单凭提交号无法还原这次代码，正式结果还需保存对应差异或冻结提交。MLflow 服务故障期间仍可阅读和追加独立条目。跟踪服务接受标准环境变量 `MLFLOW_TRACKING_TOKEN` 或 `MLFLOW_TRACKING_USERNAME` 与 `MLFLOW_TRACKING_PASSWORD`。跟踪数据库与产物存储应分别备份。[MLflow Tracking](https://mlflow.org/docs/latest/tracking/) · [SwanLab 项目与实验界面参考](https://github.com/SwanHubX/SwanLab)
+
+### 双机采集与自动生成的 Notebook
+
+101、47 的 `research-notebook-observe.timer` 在上次扫描结束约五分钟后只读检查登记目录。采集器识别 Hugging Face Trainer 状态、JSON/JSONL 训练历史、指标和运行清单等结构化文件。每份记录保留来源路径、摘要、观测时间及记录范围。曲线横轴使用文件中的步数、轮次或序号；长曲线最多保留 160 个展示点。普通文件上限为 2 MiB，支持的追加式日志可读取尾部。逐样本预测、原始数据与模型权重不收集。目录输出数表示可定位的产物目录，一项研究可能含多个 fold、seed 或 fit。
+
+101 的 `research-notebook-import.timer` 在上次导入完成约一分钟后再次核对两机快照。数据内容变化才写新版本。项目成员本保留人工条目、真实测量和经飞书分类归属核验的本人报告原文。已消失或未完整读取的来源以相应状态呈现，历史运行没有保留的环境或数据版本显示为未记录。
+
+| 组件 | 维护方式 |
+| --- | --- |
+| 来源及归属 | `python -m research_weekly.notebook_roots --config config.server.json --inventory 项目总表.csv --shared-prefix /data/share --out roots.json` 从带节点完整路径和负责人的盘点表生成私有清单。两机同名的本地目录分别登记；已核验的同一共享挂载去重。可用 `--pinned-aliases aliases.json` 固定已经现场核实的根目录别名。只有经复核的单个根使用 `max_directories` / `max_depth` 调整遍历预算。 |
+| 节点采集 | `experiment_collector.py` 遍历指定根，`experiment_formats.py` 提取允许的字段。两机只在私有共享目录交换节点清单和内容变化的压缩记录。服务与计时器保存在 [deploy](deploy/)；正式配置由 `/etc/research-notebook-observe.env` 指定，无须跨机保存登录口令。 |
+| 中心索引 | `experiment_observations.py` 将结果和历史版本持久化为 `experiment-observations.sqlite3`。101 配置 `notebooks.capture_state=/var/lib/rmp-experiment-collector/workspace`，未配置时沿用工作区的私有状态目录。Web 服务通过 [存储配置](deploy/research-weekly-web.service.d/notebook-storage.conf) 读写此处。备份观测数据库应使用 SQLite 在线备份，同时保留私有登记清单、节点快照以及原有实验条目库。 |
+| 自动实验本 | `auto_notebook.py` 在每轮导入后生成成员索引、每百项的目录页，以及每个输出或 MLflow 运行对应的独立 `.ipynb`。路径为采集状态目录的 `generated-notebooks/`。新部署可运行 `python -m research_weekly.auto_notebook --config config.server.json --drain` 首次全量生成。后续按批更新，打开单条即可即时取得。索引内提供线上下载与相对文件链接，`notebooks.public_base_url` 可配置正式进度站根地址。 |
+
+下载的单次实验本包含条件、输入、可溯源的测量与图表。JupyterLab 可渲染所附 Vega 图，代码单元可用 Matplotlib 重绘。批量文件复制到其他位置时保留对应项目的相对目录结构。已核对的原始条目、历史报告、MLflow 数据库和产物仍使用各自的存储与归档方法。[Hugging Face 模型目录](https://huggingface.co/models) · [Hugging Face Model Cards](https://huggingface.co/docs/hub/model-cards)
 
 | 常用入口 | 使用方式 |
 | --- | --- |

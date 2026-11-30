@@ -520,7 +520,7 @@ async function renderRoute() {
   try {
     if (view === 'team') {
       const params = new URLSearchParams(query);
-      teamHierarchy.open();
+      teamHierarchy.open(false,params.get('q') || '');
       const activity = await teamActivity.open(params);
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
       selectedMember = teamActivity.weeklyMember() || undefined;

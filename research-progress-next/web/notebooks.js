@@ -6,7 +6,14 @@ const projectNotebooks = (() => {
   const status = byId('notebook-status');
   const projectSelect = byId('notebook-project'), memberSelect = byId('notebook-member');
   const drafts = new Map();
-  let projects, version = 0;
+  const chartLayouts = new WeakMap();
+  let projects, version = 0, preferredBook, pollTimer;
+
+  function resizeVisibleCharts() {
+    for (const svg of workspace.querySelectorAll('.run-plot svg')) chartLayouts.get(svg)?.();
+  }
+  if (window.ResizeObserver) new ResizeObserver(resizeVisibleCharts).observe(workspace);
+  else window.addEventListener('resize', resizeVisibleCharts);
 
   function route(project, member) {
     const params = new URLSearchParams({project});
@@ -35,6 +42,8 @@ const projectNotebooks = (() => {
     return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', {hour12:false});
   }
   const statusNames = {FINISHED:'已完成', RUNNING:'运行中', FAILED:'失败', KILLED:'已终止', SCHEDULED:'待运行'};
+  const observedStates = {finished:'已完成', running:'运行中', failed:'失败', unknown:'状态未记录'};
+  const axisLabels = {step:'训练步数',epoch:'训练轮次',index:'记录序号'};
   const fields = [['question','研究问题'], ['method','方法与配置'], ['result','结果与证据'], ['next_step','下一步']];
   function noteList(entries) {
     const list = section('实验条目');
@@ -111,6 +120,178 @@ const projectNotebooks = (() => {
     if (typeof value === 'object') return JSON.stringify(value);
     return String(value);
   }
+  function notebookDownload(path, label, args) {
+    const link = node('a',label,'secondary');
+    link.href = path.slice(1) + '/notebook.ipynb' + (args ? '?' + new URLSearchParams(args) : '');
+    link.download = ''; return link;
+  }
+  function metadataValue(value, depth=0) {
+    if (value===null || typeof value!=='object' || depth>=2) return node('span',display(value));
+    const values=Object.entries(value);
+    if (!values.length) return node('span','未记录');
+    if (Array.isArray(value)) {
+      const list=node('ul');
+      for (const item of value) {const li=node('li');li.append(metadataValue(item,depth+1));list.append(li);}
+      return list;
+    }
+    const list=node('dl',undefined,'metadata-pairs');
+    for (const [key,val] of values) {
+      const pair=node('div'), dd=node('dd');
+      dd.append(metadataValue(val,depth+1));pair.append(node('dt',key),dd);list.append(pair);
+    }
+    return list;
+  }
+  function facts(title, values) {
+    const box = node('details',undefined,'run-files'), dl = node('dl',undefined,'capture-facts');
+    box.append(node('summary',title));
+    const rows = Object.entries(values || {}).filter(([,v])=>v !== null && v !== undefined && v !== '');
+    for (const [key,val] of rows) {
+      const dd=node('dd');dd.append(metadataValue(val));dl.append(node('dt',key),dd);
+    }
+    box.append(rows.length ? dl : node('p','来源中暂无记录。','muted')); return box;
+  }
+  function metricCards(metrics) {
+    const rows = Object.entries(metrics || {}).filter(([,v])=>numeric(v));
+    if (!rows.length) return node('p','来源中暂无可读的数值结果。','muted');
+    const list = node('dl',undefined,'metric-cards');
+    const priority = key => /(?:^|[_.\/])(?:eval|val|test|auc|f1|accuracy|loss|rmse|mae)(?:$|[_.\/])/i.test(key) ? 0 : 1;
+    rows.sort(([a],[b])=>priority(a)-priority(b));
+    for (const [key,v] of rows.slice(0,6)) {
+      const card = node('div'); card.append(node('dt',key),node('dd',String(Number(v.toPrecision(6))))); list.append(card);
+    }
+    const wrap = node('div'); wrap.append(list);
+    if (rows.length>6 || rows.some(([,v])=>v!==Number(v.toPrecision(6)))) {
+      wrap.append(facts('完整指标与原始精度',Object.fromEntries(rows)));
+    }
+    return wrap;
+  }
+  function collectorDetails(collectors) {
+    const box = node('details',undefined,'run-files');
+    box.append(node('summary','采集覆盖'));
+    const labels = {ok:'已扫描',partial:'部分采集',unreadable:'不可读',pending:'尚未扫描'};
+    const countLabels = {invalid_files:'无法解析',oversize_files:'超过大小上限',limited_files:'文件读取或采样受限',
+      read_errors:'读取失败',truncated_directories:'目录未遍历完'};
+    for (const row of collectors || []) {
+      const line = node('p',[(row.node || ''), labels[row.status] || row.status || '尚未扫描',
+        row.stale?'扫描状态已过期':'',readableTime(row.observed_at),row.path].filter(Boolean).join(' · '));
+      box.append(line);
+      const counts=Object.entries(countLabels).filter(([key])=>(row.counts?.[key] || 0)>0)
+        .map(([key,label])=>label+' '+row.counts[key]);
+      if (counts.length) box.append(node('p',counts.join(' · '),'muted'));
+    }
+    if (!collectors?.length) box.append(node('p','尚无该项目成员的目录扫描报告。','muted'));
+    return box;
+  }
+  function reportProgress(report, showByDefault) {
+    const box=node('details',undefined,'panel notebook-section');
+    const items=report?.items || [];
+    box.open = Boolean(showByDefault && items.length);
+    box.append(node('summary','项目进展原文 · '+items.length+' 条'));
+    if (!items.length) {box.append(node('p','当前摘要尚无可归属于该项目成员的原文。','muted'));return box;}
+    const fields={done:'完成事项',results:'结果',blockers:'阻塞',next:'下一步'};
+    const list=node('ul',undefined,'report-evidence');
+    for (const item of items) {
+      const row=node('li');
+      row.append(node('span',fields[item.field] || item.field,'hub-tag'),node('blockquote',item.quote));
+      const title=[item.title || item.source_id,item.date].filter(Boolean).join(' · ');
+      let target;
+      try { if (item.url) target=new URL(item.url,location.href); } catch {}
+      if (target?.origin===location.origin) {
+        const link=node('a',title);link.href=target.href;row.append(link);
+      } else row.append(node('small',title));
+      list.append(row);
+    }
+    if (report.revision!==null && report.revision!==undefined) box.append(node('p','团队摘要第 '+report.revision+' 版','muted'));
+    box.append(list);return box;
+  }
+  function observationCard(path, record, previousMetric) {
+    const wrap = node('article',undefined,'observation-card');
+    const header = node('header',undefined,'observation-heading'), name = node('div');
+    name.append(node('h3',record.title || record.directory || record.id),node('p',
+      [record.node,readableTime(record.updated_at || record.observed_at)].filter(Boolean).join(' · '),'muted'));
+    header.append(name,node('span',observedStates[record.state] || '状态未记录','hub-tag'));
+    wrap.append(header);
+    if (record.present===false) wrap.append(node('p','保留的历史观测。最近一次完整扫描未检出此目录实验。','muted'));
+    wrap.append(metricCards(record.metrics));
+    if (record.truncated) wrap.append(node('p','采集范围受限，图表展示已读取的日志窗口或采样点。','muted'));
+    const chartData = [];
+    for (const [metric,values] of Object.entries(record.history || {})) {
+      const groups = new Map();
+      for (const point of Array.isArray(values) ? values : []) {
+        if (!numeric(point.step) || !numeric(point.value) || !axisLabels[point.axis]) continue;
+        if (!groups.has(point.axis)) groups.set(point.axis,[]);
+        groups.get(point.axis).push(point);
+      }
+      for (const [axis,points] of groups) chartData.push({metric,axis,points});
+    }
+    if (chartData.length) {
+      const plot = node('div',undefined,'run-plot'), label = node('label','训练过程指标'), select = node('select');
+      select.setAttribute('aria-label','训练过程指标');
+      chartData.forEach((series,i)=>select.append(new Option(series.metric+' · '+axisLabels[series.axis],String(i))));
+      for (const option of select.options) if (option.text===previousMetric) select.value=option.value;
+      const chart = node('div');
+      const draw = () => {
+        const s=chartData[Number(select.value)];
+        chart.replaceChildren();
+        historyChart(chart,s.metric,[{name:record.title || record.id,points:s.points}],axisLabels[s.axis]);
+      };
+      select.onchange=draw; label.append(select); plot.append(label,chart); wrap.append(plot);
+      queueMicrotask(draw);
+    }
+    wrap.append(facts('实验条件', record.conditions),facts('使用数据',record.dataset),facts('运行环境',record.environment));
+    const source = node('details',undefined,'run-files');
+    source.append(node('summary','来源文件与校验值'));
+    if (record.directory) source.append(node('p',record.directory,'source-directory'));
+    const files = node('ul');
+    for (const file of record.sources || []) {
+      const item = node('li');
+      item.append(node('strong',file.name));
+      const meta=[readableTime(file.mtime),numeric(file.size) ? file.size.toLocaleString('zh-CN')+' 字节' : ''].filter(Boolean);
+      if (meta.length) item.append(node('small',meta.join(' · ')));
+      if (file.sha256) item.append(node('code',(file.digest_scope==='tail'?'日志尾部 SHA-256 · ':'文件 SHA-256 · ')+file.sha256));
+      files.append(item);
+    }
+    source.append(files); wrap.append(source,notebookDownload(path,'下载这次实验 .ipynb',{observation:record.id})); return wrap;
+  }
+  function observationPanel(path,data,asked,previousMetric) {
+    const panel=section('自动实验记录'); panel.classList.add('notebook-auto');
+    const records=[...(data.observations || [])];
+    if (data.selected_observation && !records.some(r=>r.id===data.selected_observation.id)) records.unshift(data.selected_observation);
+    if (!records.length) {
+      panel.append(node('p',data.collectors?.length ? '尚无已采集的目录实验。' : '此项目成员尚无已登记的目录扫描报告。','muted'),collectorDetails(data.collectors));
+      return panel;
+    }
+    const label=node('label','目录实验'), select=node('select'); label.append(select);
+    const toolbar=node('div',undefined,'notebook-selectors capture-selectors'); toolbar.append(label);
+    const body=node('div');
+    function add(r) { select.append(new Option([r.title || r.id,r.node].filter(Boolean).join(' · '),r.id)); }
+    records.forEach(add);
+    const selected = asked && records.some(r=>r.id===asked) ? asked : !asked ? records[0].id : '';
+    if (!selected) select.prepend(new Option('所选记录暂不可用',''));
+    select.value=selected;
+    function show() {
+      const r=records.find(r=>r.id===select.value); body.replaceChildren();
+      if (r) body.append(observationCard(path,r,previousMetric));
+      else body.append(node('p','此链接指定的实验未在本记录本中找到。','muted'));
+    }
+    select.onchange=()=>{
+      const url=new URLSearchParams({project:data.project.id,member:data.member.id,observation:select.value});
+      history.replaceState(null,'','#notebooks?'+url); show();
+    };
+    let offset=data.next_observation_offset;
+    const more=node('button','加载更早的目录实验','secondary'); more.type='button'; more.hidden=offset==null;
+    const note=node('span','','workspace-status'); note.setAttribute('role','status');
+    more.onclick=async()=>{
+      more.disabled=true;
+      try {
+        const page=await api(path+'?'+new URLSearchParams({observation_offset:offset}));
+        for (const r of page.observations || []) if (!records.some(known=>known.id===r.id)) {records.push(r);add(r);}
+        offset=page.next_observation_offset;more.hidden=offset==null;
+        note.textContent='已载入 '+records.length+' 条目录实验。'; panel.dataset.paged='true';
+      } catch (e) {note.textContent=e.message;} finally {more.disabled=false;}
+    };
+    panel.append(toolbar,body,more,note,collectorDetails(data.collectors)); show(); return panel;
+  }
   function compareTable(runs) {
     const table = node('table', undefined, 'run-table');
     const header = table.createTHead().insertRow();
@@ -130,44 +311,22 @@ const projectNotebooks = (() => {
     row('Git 提交', r => r.git_commit);
     row('工作区改动', r => r.git_dirty === true || r.git_dirty === 'true' ? '有未提交改动' : r.git_dirty === false || r.git_dirty === 'false' ? '干净' : undefined);
     row('数据版本', r => r.data_version);
+    if (runs.some(r=>r.capture)) row('采集方式', r=>r.capture === 'autolog' ? '框架自动跟踪' : r.capture);
     for (const [key, label] of [['metrics','指标'],['params','参数']]) {
       const names = new Set(runs.flatMap(r => Object.keys(r[key] || {})));
       for (const name of [...names].sort()) row(label + ' · ' + name, r => r[key]?.[name]);
     }
     return table;
   }
-  function historyChart(container, metric, series) {
+  function historyChart(container, metric, series, axisTitle = '训练步数') {
     const points = series.flatMap(s => s.points);
     if (!points.length) return;
-    const w = Math.max(220, Math.min(container.clientWidth || 620, 820)), h = 195, left = 50, right = 18, top = 14, bottom = 42;
-    const range = (values, padding) => {
-      const [min, max] = d3.extent(values);
-      return min === max ? [min - padding, max + padding] : [min, max];
-    };
-    const x = d3.scaleLinear().domain(range(points.map(p => p.step), 1)).range([left,w-right]);
-    const y = d3.scaleLinear().domain(range(points.map(p => p.value), Math.max(Math.abs(points[0].value) * .05, .001))).nice().range([h-bottom,top]);
-    const label = metric + ' 随训练步数的变化';
-    const svg = d3.create('svg').attr('viewBox', '0 0 ' + w + ' ' + h).attr('role','img').attr('aria-label', label);
-    svg.append('title').text(label);
-    svg.append('g').attr('class','run-axis').attr('transform','translate(0,' + (h-bottom) + ')').call(d3.axisBottom(x).ticks(w < 350 ? 3 : 5).tickFormat(d3.format('~g')));
-    svg.append('g').attr('class','run-axis').attr('transform','translate(' + left + ',0)').call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('.3~g')));
-    svg.append('text').attr('x', w-right).attr('y', h-4).attr('text-anchor','end').attr('class','run-axis-label').text('训练步数');
-    const legend = node('div', undefined, 'run-legend');
-    for (const [i,item] of series.entries()) {
-      if (!item.points.length) continue;
-      const color = i ? '#ad551e' : '#205594';
-      const sorted = item.points.slice().sort((a,b) => a.step-b.step || a.timestamp-b.timestamp);
-      svg.append('path').datum(sorted).attr('d', d3.line().x(p=>x(p.step)).y(p=>y(p.value)))
-        .attr('fill','none').attr('stroke',color).attr('stroke-width',2.2).attr('stroke-dasharray',i?'6 3':null);
-      if (sorted.length === 1) svg.append('circle').attr('cx',x(sorted[0].step)).attr('cy',y(sorted[0].value)).attr('r',4).attr('fill',color);
-      legend.append(node('span', item.name, i ? 'compare-b' : 'compare-a'));
-    }
-    container.append(svg.node(), legend);
+    const label = metric + ' 随' + axisTitle + '的变化';
     const detail = node('details', undefined, 'run-values');
     detail.append(node('summary','查看指标数据点'));
     const table = node('table', undefined, 'run-table');
     const tr = table.createTHead().insertRow();
-    for (const title of ['运行','训练步数','数值']) tr.append(node('th',title));
+    for (const title of ['运行',axisTitle,'数值']) tr.append(node('th',title));
     detail.addEventListener('toggle', () => {
       if (!detail.open || table.tBodies.length) return;
       const body = table.createTBody();
@@ -176,7 +335,55 @@ const projectNotebooks = (() => {
         for (const value of [item.name,point.step,point.value]) row.insertCell().textContent = value;
       }
     });
-    detail.append(table); container.append(detail);
+    detail.append(table);
+    if (!window.d3) { detail.open = true; container.append(detail); return; }
+    const svg = d3.create('svg').attr('role','img').attr('aria-label', label);
+    const legend = node('div', undefined, 'run-legend');
+    for (const [i,item] of series.entries()) {
+      if (item.points.length) legend.append(node('span', item.name, i ? 'compare-b' : 'compare-a'));
+    }
+    let drawnWidth;
+    const redraw = () => {
+      if (!container.clientWidth) return;
+      const width = Math.max(220, Math.min(container.clientWidth, 820));
+      if (width === drawnWidth) return;
+      drawnWidth = width;
+      drawTrainingCurve(svg, width, metric, series, points, label, axisTitle);
+    };
+    chartLayouts.set(svg.node(), redraw);
+    container.append(svg.node(),legend,detail);
+    redraw();
+  }
+  function drawTrainingCurve(svg, w, metric, series, points, label, axisTitle) {
+    const h = 195, left = 50, right = 18, top = 14, bottom = 42;
+    const range = (values, padding) => {
+      const [min, max] = d3.extent(values);
+      return min === max ? [min - padding, max + padding] : [min, max];
+    };
+    const x = d3.scaleLinear().domain(range(points.map(p => p.step), 1)).range([left,w-right]);
+    const y = d3.scaleLinear().domain(range(points.map(p => p.value), Math.max(Math.abs(points[0].value) * .05, .001))).nice().range([h-bottom,top]);
+    svg.selectAll('*').remove();
+    svg.attr('viewBox', '0 0 ' + w + ' ' + h);
+    svg.append('title').text(label);
+    svg.append('g').attr('class','run-grid').attr('transform','translate(' + left + ',0)')
+      .call(d3.axisLeft(y).ticks(4).tickSize(-(w-left-right)).tickFormat('')).call(g=>g.select('.domain').remove());
+    const xAxis=d3.axisBottom(x).ticks(w < 350 ? 3 : 5).tickFormat(d3.format('~g'));
+    const positions=[...new Set(points.map(p=>p.step))].sort((a,b)=>a-b);
+    if (positions.length <= (w < 350 ? 3 : 5)) xAxis.tickValues(positions);
+    svg.append('g').attr('class','run-axis').attr('transform','translate(0,' + (h-bottom) + ')').call(xAxis);
+    svg.append('g').attr('class','run-axis').attr('transform','translate(' + left + ',0)').call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('.3~g')));
+    svg.append('text').attr('x', w-right).attr('y', h-4).attr('text-anchor','end').attr('class','run-axis-label').text(axisTitle);
+    for (const [i,item] of series.entries()) {
+      if (!item.points.length) continue;
+      const color = i ? '#ad541c' : '#416bc0';
+      const sorted = item.points.slice().sort((a,b) => a.step-b.step || a.timestamp-b.timestamp);
+      svg.append('path').datum(sorted).attr('d', d3.line().x(p=>x(p.step)).y(p=>y(p.value)))
+        .attr('fill','none').attr('stroke',color).attr('stroke-width',2.2).attr('stroke-dasharray',i?'6 3':null);
+      const marked=sorted.length<=32 ? sorted : [sorted[0],sorted[sorted.length-1]];
+      const marks=svg.append('g').selectAll('circle').data(marked).join('circle')
+        .attr('cx',p=>x(p.step)).attr('cy',p=>y(p.value)).attr('r',3).attr('fill',color);
+      marks.append('title').text(p=>item.name+' · '+axisTitle+' '+p.step+' · '+metric+' '+p.value);
+    }
   }
   const trackingNotes = {
     not_configured:'尚未配置 MLflow 服务。', unavailable:'MLflow 服务暂时无法读取，可稍后刷新。',
@@ -226,6 +433,8 @@ const projectNotebooks = (() => {
       '        mlflow.log_metric("loss", float(loss), step=step)',
     ].join('\n');
     const pre = node('pre'); pre.append(node('code',code));
+    const launch = node('pre');
+    launch.append(node('code','python tracking.py --project '+project.id+' --member '+member.id+' -- train.py'));
     const copy = node('button','复制 Python 示例','secondary'); copy.type='button';
     const feedback = node('span','','workspace-status'); feedback.setAttribute('role','status');
     copy.onclick = async () => {
@@ -238,15 +447,16 @@ const projectNotebooks = (() => {
         feedback.textContent = '代码已选中，请使用系统复制。';
       }
     };
-    guide.append(setup,server,pre,copy,feedback); return guide;
+    guide.append(setup,server,node('h3','自动跟踪训练脚本'),launch,node('p','将 train.py 换为自己的训练入口，并在后面保留训练参数。'),node('h3','记录自定义指标'),pre,copy,feedback); return guide;
   }
-  function runPanel(path, data, project, member) {
+  function runPanel(path, data, project, member, selection={}) {
     const panel = section('MLflow 运行对比');
-    panel.append(trainingGuide(project,member));
+    panel.classList.add('mlflow-panel');
     const runs = data.runs;
     if (data.tracking_status !== 'ok') panel.append(node('p', trackingNotes[data.tracking_status] || '运行记录暂不可用。','muted'));
     if (!runs.length) {
       if (data.tracking_status === 'ok') panel.append(node('p', '当前没有已登记的运行。','muted'));
+      panel.append(trainingGuide(project,member));
       return panel;
     }
     const paging = node('button','加载更早的运行','secondary');
@@ -260,7 +470,10 @@ const projectNotebooks = (() => {
       for (const option of select.options) if (option.value) option.textContent += ' · ' + option.value.slice(0,8);
       label.append(select); selectors.append(label); return select;
     }
-    const first = selectRun('运行 A', runs[0].id, false), second = selectRun('对照运行 B', runs[1]?.id || '', true);
+    const has=id=>runs.some(r=>r.id===id);
+    const first = selectRun('运行 A',has(selection.first) ? selection.first : runs[0].id,false);
+    const second = selectRun('对照运行 B',selection.second==='' || has(selection.second) ? selection.second : runs[1]?.id || '',true);
+    let metricName=selection.metric;
     const content = node('div'); panel.append(selectors, paging, pageStatus, content);
     paging.onclick = async () => {
       paging.disabled = true; pageStatus.textContent = '正在读取下一页…';
@@ -275,6 +488,7 @@ const projectNotebooks = (() => {
           if (entryRuns) entryRuns.append(new Option((r.name||r.id)+' · '+r.id,r.id));
         }
         data.next_page_token = page.next_page_token; paging.hidden = !page.next_page_token;
+        panel.dataset.paged = 'true';
         pageStatus.textContent = '已载入 ' + runs.length + ' 项运行。';
       } catch (error) {pageStatus.textContent = error.message;}
       finally {paging.disabled = false;}
@@ -284,14 +498,19 @@ const projectNotebooks = (() => {
       for (const option of second.options) option.disabled = option.value === first.value;
       const selected = [first.value,second.value].filter(Boolean).map(id => runs.find(r=>r.id===id));
       content.replaceChildren();
-      const metrics = [...new Set(selected.flatMap(r=>Object.keys(r.metrics || {})))].sort();
+      const coverage=metric=>selected.filter(r=>Object.hasOwn(r.metrics || {},metric)).length;
+      const metrics=[...new Set(selected.flatMap(r=>Object.keys(r.metrics || {})))]
+        .sort((a,b)=>coverage(b)-coverage(a) || a.localeCompare(b));
       if (metrics.length) {
         const plot = node('div',undefined,'run-plot'), label = node('label','指标曲线'), pick = node('select');
+        pick.setAttribute('aria-label','指标曲线');
         for (const name of metrics) pick.append(new Option(name,name));
+        if (metrics.includes(metricName)) pick.value=metricName;
         label.append(pick); const chart = node('div'); chart.setAttribute('aria-live','polite'); plot.append(label,chart); content.append(plot);
         let serial = 0;
         async function plotMetric() {
           const current = ++serial, metric = pick.value;
+          metricName=metric;
           chart.replaceChildren(node('p','正在读取指标历史…','muted'));
           const results = await Promise.all(selected.map(async r => {
             if (!Object.hasOwn(r.metrics || {},metric)) return {name:r.name,points:[],note:'未记录该指标'};
@@ -307,36 +526,98 @@ const projectNotebooks = (() => {
         }
         pick.onchange = plotMetric; queueMicrotask(plotMetric);
       }
+      if (!metrics.length) content.append(node('p','所选运行暂无指标点。','muted'));
       content.append(compareTable(selected));
-      for (const run of selected) content.append(artifactFolder(path+'/runs/'+encodeURIComponent(run.id),'',(run.name || run.id) + ' · 产物清单'));
+      for (const run of selected) {
+        const name=run.name || run.id;
+        if (Object.keys(run.environment || {}).length) content.append(facts(name+' · 运行环境',run.environment));
+        if (run.datasets?.length) content.append(facts(name+' · 使用数据',Object.fromEntries(run.datasets.map((d,i)=>[(i+1)+' · '+(d.name||'数据'),d]))));
+        content.append(artifactFolder(path+'/runs/'+encodeURIComponent(run.id),'',name + ' · 产物清单'),
+          notebookDownload(path,'下载 '+name+' .ipynb',{run:run.id}));
+      }
     }
-    first.onchange = second.onchange = compare; compare(); return panel;
+    first.onchange = second.onchange = compare;
+    compare(); panel.append(trainingGuide(project,member)); return panel;
+  }
+  function liveRefresh(path,project,member,first,current) {
+    let previousObs=JSON.stringify([first.observations,first.collectors,first.selected_observation]);
+    let previousRuns=JSON.stringify([first.runs,first.tracking_status]);
+    async function tick() {
+      const showing=()=>current===version && !byId('view-notebooks').hidden;
+      if (!showing()) return;
+      try {
+        if (document.hidden) return;
+        const asked=new URLSearchParams(location.hash.split('?')[1]).get('observation');
+        const data=await api(path+(asked?'?'+new URLSearchParams({observation:asked}):''));
+        if (!showing()) return;
+        const auto=workspace.querySelector('.notebook-auto'), runs=workspace.querySelector('.mlflow-panel');
+        const replaceable=panel=>{
+          if (!panel || panel.dataset.paged || panel.querySelector('details[open]')) return false;
+          const active=document.activeElement;
+          if (!panel.contains(active)) return true;
+          return active.tagName==='SELECT' && !(CSS.supports('selector(select:open)') && active.matches(':open'));
+        };
+        const replace=(panel,next)=>{
+          const focused=[...panel.querySelectorAll('select')].indexOf(document.activeElement);
+          panel.replaceWith(next);
+          if (focused>=0) next.querySelectorAll('select')[focused]?.focus({preventScroll:true});
+        };
+        const obs=JSON.stringify([data.observations,data.collectors,data.selected_observation]);
+        const runState=JSON.stringify([data.runs,data.tracking_status]);
+        if (obs!==previousObs && replaceable(auto)) {
+          const picked=auto.querySelector('.run-plot select')?.selectedOptions[0]?.text;
+          replace(auto,observationPanel(path,data,asked,picked));previousObs=obs;
+        }
+        const [first,second]=runs?.querySelectorAll('.run-selectors select') || [];
+        const live=data.runs.some(r=>r.status==='RUNNING' && (r.id===first?.value || r.id===second?.value));
+        if ((runState!==previousRuns || live) && replaceable(runs)) {
+          const selection={first:first?.value,second:second?.value,metric:runs.querySelector('.run-plot select')?.value};
+          replace(runs,runPanel(path,data,project,member,selection));previousRuns=runState;
+        }
+        setBookStatus(data);
+      } catch { if (showing()) status.textContent='自动刷新暂时失败，保留上次读取的记录。'; }
+      finally { if (showing()) pollTimer=setTimeout(tick,60000); }
+    }
+    pollTimer=setTimeout(tick,60000);
+  }
+  function setBookStatus(data) {
+    status.textContent=(data.observation_total ?? data.observations?.length ?? 0)+' 条目录实验 · '+data.runs.length+
+      (data.more_runs?' 项近期 MLflow 运行':' 项 MLflow 运行')+' · '+data.entries.length+' 条手记';
   }
   async function open(params, refresh = false) {
     const current = ++version;
+    clearTimeout(pollTimer);
     status.textContent = '正在读取实验记录本…';
     workspace.replaceChildren();
+    const download = byId('notebook-download'); download.hidden=true;
     try {
       if (!projects || refresh) {
         const index = await api('/api/notebooks');
         if (current !== version) return;
         projects = index.projects;
+        preferredBook=projects.find(p=>p.members.some(m=>m.observation_count>0));
       }
       const askedProject = params.get('project'), askedMember = params.get('member');
-      const project = askedProject ? projects.find(p => p.id === askedProject) : projects[0];
+      const project = askedProject ? projects.find(p => p.id === askedProject) : preferredBook || projects[0];
       options(projectSelect, projects, project?.id, project ? '' : '选择项目');
       const members = project?.members || [];
-      const member = askedMember ? members.find(m => m.id === askedMember) : members[0];
+      const member = askedMember ? members.find(m => m.id === askedMember) : members.find(m=>m.observation_count>0) || members[0];
       options(memberSelect, members, member?.id, member ? '' : '选择成员');
       if (!project || !member) {
         status.textContent = !project ? (askedProject?'指定项目不在可用列表中。':'还没有可查看的项目。') : (askedMember?'所选成员不在该项目中。':'此项目尚未登记成员。');
         return;
       }
       const path = '/api/notebooks/' + encodeURIComponent(project.id) + '/' + encodeURIComponent(member.id);
-      const data = await api(path);
+      const asked=params.get('observation');
+      const data = await api(path+(asked ? '?' + new URLSearchParams({observation:asked}) : ''));
       if (current !== version) return;
-      status.textContent = data.entries.length + ' 条实验记录 · ' + data.runs.length + (data.more_runs?' 项近期运行':' 项运行');
-      workspace.replaceChildren(entryEditor(path, data, () => open(params)), noteList(data.entries), runPanel(path,data,project,member));
+      download.href=path.slice(1)+'/notebook.ipynb'; download.hidden=false;
+      setBookStatus(data);
+      const hasRuns=data.runs.length>0 || (data.observation_total || data.observations?.length || 0)>0;
+      const reported=reportProgress(data.reported_progress,!hasRuns), runs=runPanel(path,data,project,member);
+      workspace.replaceChildren(observationPanel(path,data,asked),...(hasRuns ? [runs,reported] : [reported,runs]),
+        entryEditor(path,data,()=>open(new URLSearchParams(location.hash.split('?')[1]))),noteList(data.entries));
+      liveRefresh(path,project,member,data,current);
     } catch (error) { if (current === version) status.textContent = '读取失败。' + error.message; }
   }
   return {open};

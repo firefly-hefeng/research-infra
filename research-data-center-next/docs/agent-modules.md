@@ -7,7 +7,7 @@
 | 模块 | 已实现的读取 | 已实现的写入 | 当前边界 |
 | --- | --- | --- | --- |
 | 团队进展首屏 | `GET /progress/api/team/framework` 读取已导入的飞书人工层级、板块和项目 | 维护者核验并导入人工视图 | Agent 依归并项目 ID 归档，无法佐证的归属留待核实 |
-| 项目成员实验本 | `GET /progress/api/notebooks` 返回项目和成员，选定后查条目、运行、指标和产物目录 | 选定实验本追加条目，训练脚本向已配置的 MLflow 登记运行 | 团队可见与共写，成员 ID 用于归档。训练在项目自己的计算环境运行 |
+| 项目成员实验本 | 最新目录观测、成员实验本、指标曲线、报告引文和 Jupyter 下载 | 两台节点自动采集已登记目录；成员可追加条目、用 MLflow 跟踪新训练 | 成员 ID 用于归档，按来源核对条件、数据版本、环境和扫描覆盖 |
 | 方向实验台 | `GET /progress/api/research-experiments` 列出近期实验，`/{id}` 返回完整记录 | `POST /progress/api/research-experiments` 提交 JSON 的 `query`，携带 `X-Requested-With: ResearchWeekly` | 同一飞书团队；支持有版本的预设科学协议，输出含证据及局限 |
 | 数据与模型 | `GET /api/platform/library`、`/api/assets`、`/api/resource-mapping/{registry_id}` | 服务器 incoming 目录提交文件与短 README；授权管理 CLI 核验和发布 | 门户只读元数据，无数据/权重原件下载、HTTP 发布或实验执行 |
 | 接收状态 | `GET /api/ingestion/manifest`、`/status`、`/published` | 固定管理 CLI，见[入库协议](agent-protocol.md) | README“传输完成”不自动入队；规则任务不自动批准 |
@@ -25,11 +25,16 @@
 
 | 任务 | 路径与用法 |
 | --- | --- |
-| 阅读条目与运行 | `GET /progress/api/notebooks/{project_id}/{member_id}`。读取 `entries`、`runs` 与 `tracking_status`。若 `more_runs` 为真，使用 `next_page_token` 作为下一页的 `page_token` |
+| 查看最近目录观测 | `GET /progress/api/notebooks/observed?limit=6`，可取 1 至 30 条。用返回的项目、成员、观测编号进入对应记录，结合 `capture_summary`、`collectors` 判断范围和时间 |
+| 阅读一位成员 | `GET /progress/api/notebooks/{project_id}/{member_id}`。目录观测用 `next_observation_offset` 传给下一页的 `observation_offset`；指定 `?observation={观测ID}` 取 `selected_observation`。MLflow 运行用 `next_page_token` 传给 `page_token`。手记在 `entries`，报告引文在 `reported_progress.items` |
+| 核对目录证据 | 留存观测 `id`、`revision`、节点和目录。读 `metrics/history`、`conditions`、`dataset`、`environment` 及 `sources` 的文件名、修改时间、字节数和 SHA-256。尾部读取的 `digest_scope=tail` 标识所读日志片段，`truncated` 提示有采样或范围限制。曲线横轴 `step`、`epoch`、`index` 分别是训练步、训练轮、原始记录序号 |
+| 下载 Jupyter 实验本 | 在成员详情路径后接 `/notebook.ipynb` 取得主索引与近期预览。目录较大时沿索引中的 `?page=N` 查看分册；单条目录观测用 `?observation={观测ID}`，单次跟踪运行用 `?run={运行ID}`。三种参数每次选一种。主索引下载响应头 `X-Notebook-Snapshot: last-success` 表示跟踪服务暂时不可用时取回的上次成功副本 |
 | 核对运行证据 | 在同一实验本路径下请求 `GET runs/{run_id}/history?metric={指标名}` 或 `GET runs/{run_id}/artifacts`。产物子目录可传相对 `path`。引用指标时同时记下运行、训练步和数据版本 |
 | 追加条目 | 在同一路径下 `POST entries`，发 JSON 并带 `X-Requested-With: ResearchWeekly`。填写 `request_id`（UUID）、`title` 和 `question`、`method`、`result`、`next_step` 中至少一栏。可附同一本中的 `run_id`。同一内容重试复用请求编号，内容冲突返回 409 |
 
-在所选成员的「接入训练」下载同源 `/progress/api/notebooks/tracking.py`，放在训练脚本旁，在训练环境执行 `python -m pip install mlflow`。101 上设置 `MLFLOW_TRACKING_URI=http://127.0.0.1:5050`。47 等其他机器先用本人获授权的 SSH 账号转发 101 的该端口，再把训练进程指向本机转发地址。复制页面已填好项目与成员编号的 Python 示例，替换真实仓库路径、数据版本和训练值，按训练步写指标并登记产物。Git 提交和工作树状态由辅助模块在运行开始时采集。运行列表为空时先查 `tracking_status`。[完整接入示例](../../research-progress-next/README.md#mlflow-与-git)
+101、47 上已登记输出目录的采集会识别支持格式中的汇总、训练历史和元数据。对同一目录的再次观测更新其版本。历史文件能提供哪些条件或环境信息，取决于当时保存的字段。使用来源中可核对的指标，区分每折、每个检查点、整个独立实验和项目成果。缺测时先查 `collectors`；`present=false` 表示最近一次完整扫描未检出而仍保留的历史记录。报告引文带原件地址、署名、日期和摘要版本，沿 `source_id` 核对。
+
+要让新训练直接写入 MLflow，在「接入训练」下载 `tracking.py`，在训练环境安装 MLflow，使用页面已填项目和成员编号的启动命令运行自己的训练脚本。101 上使用 `MLFLOW_TRACKING_URI=http://127.0.0.1:5050`，47 等其他机器可通过本人获授权的 SSH 隧道连接。可读取的 Git、软件包、硬件、数据引用和受支持框架的指标会随运行保存；自定义指标可沿用 `notebook_run`。运行列表为空时先查 `tracking_status`。[完整接入示例](../../research-progress-next/README.md#mlflow-与-git)
 
 ## 数据与模型
 

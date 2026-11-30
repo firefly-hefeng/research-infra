@@ -48,7 +48,8 @@ python tools/agent_client.py --base-url http://127.0.0.1:8765 library
 
 1. 用已登录浏览器读取 `GET /progress/api/team/framework`，或通过回环 MCP 的 `team_progress` 读取 `data.framework`。按原顺序使用落地层级和归并项目 ID，沿用所属板块。记下来源视图、采集时间和分类版本。框架缺失或材料无法指向现有项目时，保留待归类。
 2. 核对 `/progress/api/progress-digest`。仅当 `document.framework_revision` 与分类版本一致，才按 `document.directions[].id` 归并到项目。每条判断沿证据的 `source_id` 回到来源，核对原句、日期和报告人。项目基线与本周新增结果分别标明。
-3. 在项目行进入实验本，选择成员，查问题、方法、结果和关联运行。引用实验时保留项目及成员 ID、条目 ID、运行 ID、数据版本和 Git 状态。需要记录实际训练时，从「接入训练」复制当前成员的示例。[接口与训练接入](agent-modules.md#项目成员实验记录本)
+3. 从「最近实验」进入项目成员实验本，或请求 `GET /progress/api/notebooks/observed?limit=6`。按 `project_id`、`member_id` 和 `observation_id` 查看来源目录、指标曲线、条件、数据和环境。引用时写清节点、来源文件、采集时间、指标横轴和哈希范围，并核对该项目的扫描覆盖。成员的手记、报告引文和 MLflow 运行各有自己的编号。
+4. 需要交付实验记录时，下载该成员的主实验本，或选中某条目录观测、某次 MLflow 运行下载独立 Jupyter 文件。在成员记录本中查看「项目进展原文」可追溯已归到此项目、由该成员提交的日报或周报。团队首页 Agent 区的离线上下文包只收录其合同列出的固定来源。目录观测和生成的实验本通过在线成员入口取得。[接口与训练接入](agent-modules.md#项目成员实验记录本)
 
 ### 查询某个研究方向的资料
 

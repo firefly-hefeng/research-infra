@@ -11,19 +11,33 @@ const framework = {state:'ready',view_name:'人工全景',observed_at:'2026-11-3
   levels:[{id:'first',label:'一级落地',projects:[project]},{id:'second',label:'二级落地',projects:[other]}]};
 const makeRun = n => ({id:String(n).repeat(32),name:'训练 '+n,status:'FINISHED',params:{seed:40+n},metrics:{loss:n/10},
   git_commit:'a'.repeat(40),git_dirty:false,start_time:1700000000000,end_time:1700000005000,data_version:'v1'});
+const observed={id:'auto-1',title:'交叉验证',state:'finished',node:'101',directory:'run/fold1',metrics:{macro_f1:.78},
+  history:{train_loss:[{step:0,value:1.1,axis:'epoch'},{step:1,value:.8,axis:'epoch'}]},
+  conditions:{seed:42},environment:{python:'3.10'},dataset:{split:'fold1'},sources:[{name:'metrics.json',sha256:'4'.repeat(64)}]};
 async function check(browser,width) {
   const page=await browser.newPage({viewport:{width,height:900}}),errors=[],entries=[];
   page.on('pageerror',error=>errors.push(error.message));
+  // Fire just the notebook's polling clock without waiting a real minute.
+  await page.addInitScript(()=>{
+    const schedule=window.setTimeout;
+    window.setTimeout=(fn,ms,...args)=>{
+      if (ms===60000 && fn.name==='tick') window.pollNotebook=fn;
+      return schedule(fn,ms,...args);
+    };
+  });
   page.setDefaultTimeout(5000);
-  let frameworkAvailable=true;
+  let frameworkAvailable=true, latestF1=.78, runValue=.3;
   const prefix='https://lab.test/progress/';
   await page.route('https://lab.test/**',async route=>{
     const url=new URL(route.request().url()), key=url.pathname.replace('/progress/','');
     const json=(data,status=200)=>route.fulfill({status,json:data});
     if (key==='api/team/framework') return json(frameworkAvailable?framework:{state:'unavailable'});
+    if (key==='api/notebooks/observed') return json({items:[{id:'auto-1',title:'交叉验证',project_id:'S20',project_name:project.name,member_id:'m1',member_name:members[0].name}]});
     if (key==='api/notebooks') return json({projects:[{id:'S20',name:project.name,members},{id:'Q2',name:other.name,members:[]}]});
     if (key==='api/notebooks/S20/m1/entries') { const entry=route.request().postDataJSON(); assert.match(entry.request_id,/^[a-f0-9]{32}$/); entries.push({...entry,id:entry.request_id,created_at:new Date().toISOString()});return json({entry},201); }
-    if (key==='api/notebooks/S20/m1') return json({entries,runs:url.searchParams.has('page_token')?[makeRun(3)]:[makeRun(1),makeRun(2)],
+    if (key==='api/notebooks/S20/m1') return json({project,member:members[0],entries,observations:[{...observed,metrics:{macro_f1:latestF1}}],observation_total:1,
+      collectors:[{node:'101',status:'ok',path:'run'}],reported_progress:{revision:4,items:[{field:'results',quote:'五折合成验证完成。',url:'#team?week=2026-W46',title:'合成周报'}]},
+      runs:url.searchParams.has('page_token')?[makeRun(3)]:[makeRun(1),{...makeRun(2),metrics:{loss:runValue,accuracy:.8}}],
       tracking_status:'ok',next_page_token:url.searchParams.has('page_token')?'':'more',more_runs:!url.searchParams.has('page_token')});
     if (key==='api/notebooks/S20/m2') return json({entries:[],runs:[],tracking_status:'not_configured'});
     if (key.endsWith('/history')) return json({points:[{step:0,value:.8},{step:10,value:.3}],truncated:false});
@@ -39,10 +53,16 @@ async function check(browser,width) {
   });
   await page.goto(prefix+'#team');
   const board=page.locator('#team-hierarchy');
+  await board.locator('.hub-filter-details summary').waitFor();
+  if (!await board.locator('.hub-filter-details').evaluate(d=>d.open)) await board.locator('.hub-filter-details summary').click();
   await board.getByRole('button',{name:'一级落地',exact:true}).waitFor();
   assert.equal(await page.locator('#view-team > section').first().getAttribute('id'),'team-hierarchy');
   assert.deepEqual(await board.locator('.manual-group h3').allTextContents(),['一级落地 · 1 项','二级落地 · 1 项']);
   assert.deepEqual(await board.locator('.stage-bars svg rect').evaluateAll(bars=>bars.map(bar=>bar.getAttribute('width'))),['100','100']);
+  const search=page.getByRole('searchbox',{name:'搜索项目名称、编号或成员'});
+  await search.fill('记忆');await search.press('Enter');await board.getByRole('link',{name:'清除搜索「记忆」'}).waitFor();
+  assert.equal(await board.locator('.manual-project').count(),1);
+  await board.getByRole('link',{name:'清除搜索「记忆」'}).click();
   await board.getByLabel('所属板块').selectOption('板块乙');
   assert.equal(await board.locator('.manual-project').count(),1);
   await board.getByLabel('所属板块').selectOption('');
@@ -55,14 +75,45 @@ async function check(browser,width) {
   await board.getByRole('link',{name:'打开项目实验记录本'}).click();
   const book=page.locator('#view-notebooks'); await book.locator('svg[aria-label="loss 随训练步数的变化"]').waitFor();
   assert.equal(await book.getByLabel('项目',{exact:true}).inputValue(),'S20');
+  await book.getByRole('img',{name:'train_loss 随训练轮次的变化'}).waitFor();
+  const rawValues = book.locator('.observation-card .run-values');
+  const metricSelect = book.getByLabel('训练过程指标');
+  await rawValues.locator('summary').click();
+  const selectedMetric = await metricSelect.inputValue();
+  await metricSelect.focus();
+  for (const viewportWidth of [width < 500 ? 1440 : 390, width]) {
+    await page.setViewportSize({width:viewportWidth,height:900});
+    await page.waitForFunction(() => {
+      const svg = document.querySelector('.observation-card .run-plot svg');
+      return svg.viewBox.baseVal.width === Math.max(220,Math.min(svg.parentElement.clientWidth,820));
+    });
+    assert.equal(await rawValues.evaluate(d=>d.open),true);
+    assert.equal(await metricSelect.inputValue(),selectedMetric);
+    assert.equal(await metricSelect.evaluate(s=>document.activeElement===s),true);
+  }
+  await rawValues.locator('summary').click();
+  await metricSelect.focus();
+  latestF1=.82;
+  await page.evaluate(()=>window.pollNotebook());await book.locator('.metric-cards dd').getByText('0.82',{exact:true}).waitFor();
+  await book.getByLabel('运行 A',{exact:true}).selectOption(makeRun(2).id);
+  await book.getByLabel('指标曲线',{exact:true}).selectOption('accuracy');
+  runValue=.27;await page.evaluate(()=>window.pollNotebook());
+  assert.equal(await book.getByLabel('运行 A',{exact:true}).inputValue(),makeRun(2).id);
+  assert.equal(await book.getByLabel('指标曲线',{exact:true}).inputValue(),'accuracy');
+  await book.getByLabel('运行 A',{exact:true}).selectOption(makeRun(1).id);
+  await book.getByLabel('对照运行 B').selectOption(makeRun(2).id);
+  await book.getByLabel('指标曲线',{exact:true}).selectOption('loss');
+  assert.equal(await book.getByRole('link',{name:'下载实验本 .ipynb',exact:true}).getAttribute('href'),'api/notebooks/S20/m1/notebook.ipynb');
+  assert.equal(await book.getByRole('link',{name:'下载这次实验 .ipynb'}).getAttribute('href'),'api/notebooks/S20/m1/notebook.ipynb?observation=auto-1');
+  await book.getByText('项目进展原文 · 1 条',{exact:true}).click();await book.getByText('五折合成验证完成。').waitFor();
   await book.getByText('接入训练',{exact:true}).click();
-  const sample=book.locator('pre code');
+  const sample=book.locator('pre code').filter({hasText:'from tracking import notebook_run'});
   assert.match(await sample.innerText(),/notebook_run\("S20", "m1"/);
   assert.equal(await book.getByRole('link',{name:'下载 tracking.py'}).evaluate(a=>a.href),prefix+'api/notebooks/tracking.py');
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>Promise.reject(new Error('unavailable'))}}));
   await book.getByRole('button',{name:'复制 Python 示例'}).click();
   assert.equal(await page.evaluate(()=>window.getSelection().toString()),await sample.innerText());
-  assert.equal(await book.locator('.run-legend span').count(),2);
+  assert.equal(await book.locator('.mlflow-panel .run-legend span').count(),2);
   await book.getByRole('button',{name:'加载更早的运行'}).click();
   await book.getByLabel('对照运行 B').selectOption(makeRun(3).id);
   await book.getByText('训练 3 · 产物清单',{exact:true}).click();
@@ -81,6 +132,9 @@ async function check(browser,width) {
   await book.locator('.notebook-entry summary').click();
   await book.getByText('是否可复现？',{exact:true}).waitFor();assert.equal(entries.length,1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await page.evaluate(()=>document.documentElement.style.fontSize='');
   await book.getByLabel('项目',{exact:true}).selectOption('Q2');await book.getByText('此项目尚未登记成员。').waitFor();
   assert.deepEqual(errors,[]);await page.close();
 }
