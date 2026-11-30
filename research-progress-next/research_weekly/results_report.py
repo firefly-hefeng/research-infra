@@ -48,15 +48,9 @@ def render(data):
     directions = {d["id"]: d for d in data["directions"]}
     title = data.get("title") or "团队成果总结"
     out = [f"# {safe(title)}", "", f"{safe(data['as_of'])}　·　{len(directions)} 个核心方向　·　{len(projects)} 个具体项目", "",
-           safe(data["overview"]), "",
+           safe(data["overview"]), "", citations(data.get("overview_source_ids")), "",
            " · ".join(f"[{safe(d['name'])}](#{anchor('direction', d['id'])})" for d in directions.values()), ""]
-    for p in projects.values():
-        for f in (f for g in p.get("physical", []) for f in g.get("figures", []) if f.get("featured")):
-            out += [f"### {safe(f['title'])}", "",
-                    f"![{safe(f['title'])}](https://rmp.wuwangwo.top/progress/{f['url']})", "",
-                    safe(f.get("caption")), "", safe(f.get("limitations")), "",
-                    f"[{safe(p['name'])}](#{anchor('project', p['id'])})　·　" + location(f), ""]
-    out += ["## 团队成果总览", ""]
+    out += ["## 核心方向", ""]
     out += table(["主要研究方向", "代表性成果与适用范围", "当前阶段"], [
         [f"[{safe(d['name'])}](#{anchor('direction', d['id'])})", safe(d["conclusion"]), safe(d["stage"])] for d in directions.values()])
     for d in directions.values():
@@ -70,12 +64,19 @@ def render(data):
             for i in d["project_ids"]])
         for ident in d["project_ids"]:
             p = projects[ident]
-            out += [f'<a id="{anchor("project", ident)}"></a>', "", f"### {safe(p['name'])}", "", safe(p["conclusion"]), "",
+            out += [f'<a id="{anchor("project", ident)}"></a>', "", f"### {safe(p['name'])}", "", safe(p.get("description")), "", safe(p["conclusion"]), "",
                     citations(p["source_ids"]), ""]
             out += facts([("主要负责人", p.get("owners")), ("负责人依据", p.get("owner_basis")), ("科学问题", p.get("question")),
                           ("路线", p.get("route")), ("次要关联", [directions[x]["name"] for x in p.get("secondary_direction_ids", [])]),
                           ("当前阶段", p.get("stage")), ("最优判定", p.get("best")), ("重复验证与可靠结果", p.get("reliable")),
                           ("局限及风险", p.get("limits"))]) + [""]
+            review = p.get("evidence_review", {})
+            if review:
+                out += ["#### 实验原件复核", "", safe(review["limit"]), "", citations(review["source_ids"]), ""]
+                for item in review["tables"]:
+                    out += [f"**{safe(item['title'])}**", ""]
+                    out += table(list(map(safe, item["columns"])), [list(map(safe, row)) for row in item["rows"]])
+                    out += [safe(item["caption"]), "", citations(item["source_ids"]), ""]
             for r in p.get("results", []):
                 out += [f"#### {safe(r['title'])}", "", safe(r.get("claim")), ""]
                 out += facts([("依据类型", r.get("evidence_type")), ("模型与版本", r.get("model")), ("数据与版本", r.get("dataset")), ("划分", r.get("split")),
@@ -89,8 +90,9 @@ def render(data):
                         safe(f.get("caption")), ""]
                 out += facts([("实验", f.get("model") or f.get("experiment")), ("评价数据", f.get("dataset")), ("指标", f.get("metric") or f.get("metrics")),
                               ("坐标及对照", f.get("axes")), ("统计标注", f.get("statistics")), ("图表局限", f.get("limitations") or f.get("quality")),
-                              (f.get("date_kind") or "日期", f.get("date")), ("原件 SHA-256", f.get("sha256"))]) + ["", location(f), ""]
-            if not figs:
+                              (f.get("date_kind") or "日期", f.get("date")), ("原件 SHA-256", f.get("original_sha256") or f.get("sha256")),
+                              ("展示图 SHA-256", f.get("sha256") if f.get("original_sha256") != f.get("sha256") and f.get("original_sha256") else None)]) + ["", location(f), ""]
+            if not figs and not review:
                 out += ["**缺失图表**　本项目尚无经核验、可在团队页面展示的原始结果图。", ""]
             for source in (s for g in groups for s in g.get("sources", []) if s.get("table") or s.get("metrics")):
                 out += [f"#### {safe(source.get('title') or PurePosixPath(source['path']).name)}", "", location(source), ""]

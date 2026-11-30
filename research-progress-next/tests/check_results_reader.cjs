@@ -64,9 +64,9 @@ async function main() {
       assert.equal(await page.evaluate(()=>new Set([...document.querySelectorAll('[id]')].map(e=>e.id)).size === document.querySelectorAll('[id]').length),true,'duplicate HTML IDs');
       const search = page.getByRole('searchbox',{name:'查找项目或负责人'});
       await search.fill('无此项目'); await page.getByText('没有匹配的项目或成员。').waitFor();
-      await page.getByRole('heading',{name:'各方向的代表性证据'}).waitFor();
-      await search.fill('甲同学'); await page.locator('.rr-card').getByRole('link',{name:'示例方向'}).click();
-      await page.getByRole('heading',{name:'项目与当前成果'}).waitFor();
+      assert.equal(await page.locator('.rr-direction-card').count(),0);
+      await search.fill('甲同学'); await page.locator('.rr-direction-card h3').getByRole('link',{name:'示例方向'}).click();
+      await page.getByRole('heading',{name:'所属项目 · 1'}).waitFor();
       await page.locator('.rr-project-card').getByRole('link',{name:'示例项目',exact:true}).click();
       const project = page.locator('#research-results');
       await project.getByRole('heading',{name:'示例项目',level:2,exact:true}).waitFor();
@@ -85,6 +85,7 @@ async function main() {
       assert.equal(await nav.getByRole('link',{name:'成果管理'}).getAttribute('aria-current'),'page');
       await page.getByRole('link',{name:'返回成果总览'}).click();
       for (const [section,heading] of [['comparison','跨方向验证进展'],['assets','成果资产'],['issues','证据缺口与冲突'],['actions','优先补做的工作'],['sources','取证范围与来源']]) {
+        await page.getByText('资产、待核事项与完整证据索引',{exact:true}).click();
         await page.getByRole('link',{name:heading,exact:true}).click();
         await project.getByRole('heading',{name:heading,exact:true}).waitFor();
         assert.equal(new URL(page.url()).hash,'#research?section='+section);
@@ -160,17 +161,15 @@ async function realEdition(browser,file) {
       const errors=[]; page.on('pageerror',e=>errors.push(e.message));
       await page.goto(base+'#research');
       await page.getByRole('heading',{name:'核心研究方向'}).waitFor();
-      assert.equal(await page.locator('.rr-card').count(),snapshot.directions.length);
-      assert.equal(await page.locator('.rr-card .rr-links a').count(),snapshot.projects.length);
+      assert.equal(await page.locator('.rr-direction-card').count(),snapshot.directions.length);
+      assert.equal(await page.locator('.rr-direction-card .rr-project-card').count(),snapshot.projects.length);
       assert.ok(await page.locator('.rr-feature').count()>=1);
       const pictures = page.locator('.rr-feature img');
       const shown = await pictures.count();
       if (shown) {
         await pictures.evaluateAll(nodes=>Promise.all(nodes.map(img=>img.decode())));
         await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
-        const first = await pictures.first().boundingBox();
-        assert.ok(first && first.y < 850,width+'px first viewport must show original evidence');
-        assert.ok(await page.locator('.rr-direction-nav').evaluate(el=>el.compareDocumentPosition(document.querySelector('.rr-evidence-grid')) & Node.DOCUMENT_POSITION_FOLLOWING));
+        assert.ok(await page.locator('.rr-direction-nav').evaluate(el=>el.compareDocumentPosition(document.querySelector('.rr-direction-card')) & Node.DOCUMENT_POSITION_FOLLOWING));
       }
       const overview = await page.screenshot(screenshots ? {path:path.join(screenshots,'overview-'+width+'.png')} : {});
       const ink = await page.evaluate(async data=>{
@@ -188,17 +187,24 @@ async function realEdition(browser,file) {
         });
       },overview.toString('base64'));
       assert.ok(ink.filter(v=>v!==null).every(v=>v>.002),'visible original contains ink '+JSON.stringify(ink));
-      if (width===1440 && shown) assert.equal(ink.filter(v=>v!==null).length,shown,'every selected original must paint in the first desktop viewport');
-      const editorial = snapshot.projects.flatMap(p=>(p.physical || []).flatMap(g=>(g.figures || []).filter(f=>f.featured).map(f=>new URL(f.url,base).pathname)));
-      if (editorial.length && editorial.length<=3) {
-        const onHome = await pictures.evaluateAll(items=>items.map(img=>new URL(img.src).pathname));
-        editorial.forEach(original=>assert.ok(onHome.includes(original),'homepage omitted editorial original'));
+      for (const [i,direction] of snapshot.directions.entries()) {
+        const card = page.locator('.rr-direction-card').nth(i);
+        assert.deepEqual(await card.locator('.rr-project-card h4 a').allTextContents(),
+          snapshot.projects.filter(p=>p.direction_id===direction.id).map(p=>p.name));
       }
       for (const img of await pictures.all()) {
         await img.scrollIntoViewIfNeeded();
         await img.evaluate(el=>el.decode());
       }
-      if (screenshots) await page.locator('.rr-evidence-grid').screenshot({path:path.join(screenshots,'evidence-'+width+'.png')});
+      if (screenshots) await page.locator('.rr-direction-head').first().screenshot({path:path.join(screenshots,'evidence-'+width+'.png')});
+      const reviewed = snapshot.projects.find(p=>p.detail_url && p.evidence_review?.tables?.length);
+      if (reviewed) {
+        const projectCard = page.locator('.rr-project-card').filter({has:page.getByRole('heading',{name:reviewed.name,exact:true})});
+        await projectCard.getByText('查看最优判定、实验结果与原始文件',{exact:true}).click();
+        await projectCard.getByRole('heading',{name:'实验原件复核'}).waitFor();
+        await projectCard.getByRole('heading',{name:reviewed.evidence_review.tables[0].title,exact:true}).waitFor();
+        assert.equal(new URL(page.url()).hash,'#research');
+      }
       if (fs.existsSync(report)) {
         const downloaded = page.waitForEvent('download');
         await page.getByRole('link',{name:'下载完整总结'}).click();
@@ -209,6 +215,15 @@ async function realEdition(browser,file) {
         await page.goto(base+'#research?project='+encodeURIComponent(project.id));
         await page.getByRole('heading',{name:project.name,level:2,exact:true}).waitFor();
         assert.equal(await page.locator('.rr-result').count(),project.results.length);
+        if (project.evidence_review) {
+          const review = project.evidence_review;
+          for (const t of review.tables) {
+            await page.getByRole('heading',{name:t.title,exact:true}).waitFor();
+            assert.equal(await page.getByRole('region',{name:t.title,exact:true}).getByRole('row').count(),t.rows.length+1);
+          }
+          const firstSource = snapshot.sources.find(s=>s.id===review.source_ids[0]);
+          await page.getByText([firstSource.host,firstSource.path].filter(Boolean).join(' · '),{exact:true}).first().waitFor();
+        }
         const originals = page.locator('.rr-figure img');
         const expected = (project.physical || []).flatMap(g=>g.figures || []);
         assert.equal(await originals.count(),expected.length);

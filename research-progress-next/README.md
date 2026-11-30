@@ -12,7 +12,7 @@
 | `/progress/direction-methods` | 六类算法卡片先显示简述和方向/方法数，展开后看稳定方向 ID 与具体算法；方向总索引默认折叠，带 `q` 搜索时自动展开。方向详情的方法条目先显示状态和名称，展开核对结果、指标、对照、范围与证据。 |
 | `/progress/#team` | 首屏按来源查看近期项目进展、阶段分布和目录。用「报告与复盘」跳到原始记录。链接 `#team?week=2026-W42&section=weekly` 可直接分享某周的周报区 |
 | `/progress/#notebooks` | 选择项目与成员，追加实验条目、接入训练或比较两次运行。用 `#notebooks?project=AD-S20` 直接打开项目 |
-| `/progress/#research` | 团队成果总览、代表原图和各科学方向。可按项目、编号或负责人筛选，进入项目后查看评价协议、最优判定、原件和局限。旧入口 `#directions` 指向同一模块，带旧文档编号的链接可继续查阅。 |
+| `/progress/#research` | 先读整体研究情况，再按核心方向阅读所属项目。每张项目卡可就地展开最优判定、原图、结果表和来源。点击项目名称可取得独立链接。支持按项目、编号、方向和负责人查找。旧入口 `#directions` 与历史引文仍可使用。 |
 | `/progress/api/research-results`、`/progress/api/research-results/report.md`、`/progress/api/research-results/evidence.zip` | 同一审阅版的总览、完整文字报告和可下载的证据索引。压缩包中包含全量 JSON 和报告。由进度服务读取，沿用团队报告的共享权限。 |
 | `/progress/#daily` | 在线填写或上传 Markdown、TXT、CSV、Word、Excel、PowerPoint 或有文本的 PDF，可同时选择多个附件 |
 | `/progress/#upload` | 上传周报文件，扩展名不限。可以下载所选成员和周次对应的 Markdown 模板 |
@@ -35,7 +35,9 @@
 python -m research_weekly.build_results synthesis.json physical-evidence.json /path/to/state/research-results --discovery discovery-index.json
 ```
 
-盘点文件旁的 `figures/` 保存已核验的聚合原图，文件名为原件的 SHA-256 及后缀。构建完成后生成独立版本目录，最后切换 `current` 指针。网页和下载共用该版本，旧图链接包含版本号。受试者级预测、录音及完整服务器文件名清单保留在原存储。与正式项目表缺乏明确关系的扫描根目录只出现在核查清单。
+盘点文件旁的 `figures/` 保存经核验的展示图，文件名使用展示文件的 SHA-256。直接引用的 PNG 与原件字节一致。引用 PDF 原页或 HTML 报告中的图时，另记原件的 SHA-256、宿主文件、页码或图表位置。构建完成后生成独立版本目录，最后切换 `current` 指针。网页和下载共用该版本，旧图链接包含版本号。受试者级预测、录音及完整服务器文件名清单保留在原存储。与正式项目表缺乏明确关系的扫描根目录只出现在核查清单。
+
+说明文字按学术审校方式维护。总览中的指标可经 `overview_source_ids` 定位。项目说明写清科学问题、比较对象、实测结果和验证边界。复读实验原件后，在项目的 `evidence_review` 中记录可支持的结论、局限、已查目录和引用。每张摘录表附列名、原值、单位、读表说明和来源编号。若仅有训练日报，说明最近一次可确认的进展及缺少的验证材料。网页和下载版使用同一套项目记录。
 
 ## 查阅历史方向文档
 

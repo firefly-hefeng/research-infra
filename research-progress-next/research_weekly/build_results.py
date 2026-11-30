@@ -51,6 +51,7 @@ def assemble(catalogue, inventory, asset_dir):
         if row["project_id"] not in projects:
             raise ValueError(f"Unassigned record {row['id']}")
         check_refs(row, "source_ids", sources)
+    check_refs(catalogue, "overview_source_ids", sources)
     for d in directions.values():
         members = [p["id"] for p in projects.values() if p["direction_id"] == d["id"]]
         if set(members) != set(d["project_ids"]) or len(d["project_ids"]) != len(set(members)):
@@ -67,6 +68,15 @@ def assemble(catalogue, inventory, asset_dir):
             if not row.get("source_ids"):
                 raise ValueError(f"Missing scientific source for {p['id']}")
             check_refs(row, "source_ids", sources)
+        review = p.get("evidence_review")
+        if review:
+            for row in (review, *review["tables"]):
+                if not row.get("source_ids"):
+                    raise ValueError(f"Uncited evidence in {p['id']}")
+                check_refs(row, "source_ids", sources)
+            for table in review["tables"]:
+                if not table["rows"] or not all(len(row) == len(table["columns"]) for row in table["rows"]):
+                    raise ValueError(f"Invalid result table in {p['id']}")
         p["physical"] = []
     for row in [*catalogue.get("assets", []), *catalogue.get("conflicts", []), *catalogue.get("actions", [])]:
         check_refs(row, "source_ids", sources)

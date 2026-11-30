@@ -124,16 +124,58 @@ const researchResults = (() => {
   function projectMembers(d) {
     return array(catalog.data.projects).filter(p => p.direction_id === d.id);
   }
+  async function loadEvidence(p) {
+    if (!p.detail_url) return;
+    const url = safeUrl(p.detail_url,true);
+    if (!url) throw Error('项目证据地址无效。');
+    if (!projectLoads.has(p.id)) projectLoads.set(p.id,api(new URL(url)).then(detail=>{
+      if (!Array.isArray(detail.physical)) throw Error('项目来源结构不完整。');
+      p.physical = detail.physical;
+    }).catch(error=>{projectLoads.delete(p.id);throw error;}));
+    return projectLoads.get(p.id);
+  }
   function projectCard(p) {
-    const article = node('article', undefined, 'rr-project-card');
-    const head = node('div', undefined, 'rr-title');
+    const article = node('article',undefined,'rr-project-card');
     const title = node('h4');
-    title.append(link(p.name, route('project',p.id)));
-    head.append(title);
-    if (p.stage) head.append(node('span',valueText(p.stage),'rr-stage'));
-    article.append(head, node('p',p.conclusion || p.question || '结论待核实。'),
-      node('small','负责人 · ' + (listText(p.owners) || '待核实')));
+    title.append(link(p.name,route('project',p.id)));
+    article.append(title,node('small','负责人 · ' + (listText(p.owners) || '待确认')),
+      node('p',p.description || p.question),node('p',p.conclusion,'rr-card-result'));
+    const panel = details('查看最优判定、实验结果与原始文件');
+    const content = node('div',undefined,'rr-inline-project');
+    panel.append(content);
+    let busy = false, done = false;
+    async function fill() {
+      if (!panel.open || done || busy) return;
+      busy = true;
+      content.textContent = '正在读取项目证据…';
+      try {
+        await loadEvidence(p);
+        content.replaceChildren();
+        projectView(content,p,true,true);
+        done = true;
+      } catch (error) {
+        content.replaceChildren(node('p','项目原件读取失败。'+error.message),button('重新读取项目证据',fill,'secondary'));
+      } finally { busy=false; }
+    }
+    panel.addEventListener('toggle',fill);
+    article.append(panel);
     return article;
+  }
+  function directionCard(d, members, dedicated = false) {
+    const card=node('article',undefined,'rr-direction-card');
+    const head=node('div',undefined,'rr-direction-head');
+    const copy=node('div');
+    const title=node(dedicated ? 'h2' : 'h3');title.tabIndex=-1;title.append(link(d.name,route('direction',d.id)));
+    copy.append(title,node('p',d.question),node('p',d.conclusion,'rr-direction-result'));
+    copy.append(facts([['研究路线',d.route],['验证范围',d.reliability],['当前阶段',d.stage]]));
+    cite(copy,d.source_ids,'方向结论的依据');
+    head.append(copy);
+    const lead=representative(d,members);
+    if (lead) { const side=node('aside',undefined,'rr-feature');side.append(lead); head.append(side); }
+    const cards=node('div',undefined,'rr-nested-projects');
+    members.forEach(p=>cards.append(projectCard(p)));
+    card.append(head,node('h4','所属项目 · '+members.length),cards);
+    return card;
   }
   function directory(host, data) {
     const form = node('div',undefined,'rr-filter');
@@ -141,7 +183,7 @@ const researchResults = (() => {
     const field = node('input'); field.type = 'search'; field.maxLength = 120;
     field.placeholder = '输入项目名称、编号、方向或成员';
     label.append(field); form.append(label);
-    const grid = node('div',undefined,'rr-grid');
+    const grid = node('div',undefined,'rr-direction-list');
     const status = node('p',undefined,'rr-filter-status'); status.setAttribute('role','status');
     function update() {
       const term = field.value.trim().toLocaleLowerCase();
@@ -153,14 +195,7 @@ const researchResults = (() => {
         const members = matches([d.name,d.id]) ? all : all.filter(p => matches([p.id,p.name,p.owners,p.record_ids]) ||
           array(data.records).some(r=>r.project_id===p.id && matches([r.name,r.owner,r.account])));
         if (term && !members.length) continue;
-        const card = node('article',undefined,'rr-card');
-        const label = node('div',undefined,'rr-card-count');
-        label.append(node('span', (term ? members.length : all.length) + ' 个项目'));
-        if (d.stage) label.append(node('span',valueText(d.stage)));
-        const title = node('h3'); title.append(link(d.name,route('direction',d.id)));
-        card.append(label,title,node('p',valueText(d.conclusion || d.question)));
-        projectLinks(card,members.map(p=>p.id));
-        grid.append(card);
+        grid.append(directionCard(d,members));
         count += members.length;
       }
       status.textContent = term ? '找到 ' + grid.children.length + ' 个方向，' + count + ' 个项目。' : '';
@@ -177,8 +212,9 @@ const researchResults = (() => {
   function home(host,data) {
     const intro = node('header',undefined,'rr-intro');
     intro.append(node('p',[data.as_of && '整理于 ' + data.as_of, data.directions.length + ' 个核心方向', data.projects.length + ' 个具体项目'].filter(Boolean).join('　·　'),'rr-meta'),
-      pageTitle('团队成果总览'),node('p',valueText(data.overview),'rr-lead'));
+      pageTitle('整体研究情况'),node('p',valueText(data.overview),'rr-lead'));
     const shortcuts = node('nav',undefined,'rr-direction-nav');
+    cite(intro,data.overview_source_ids,'核对总览中的实验结果');
     shortcuts.setAttribute('aria-label','核心方向目录');
     const header = node('div',undefined,'rr-title');
     const jump = button('查找项目或负责人 ↓',()=>host.querySelector('.rr-filter input')?.focus(),'text-link');
@@ -187,24 +223,10 @@ const researchResults = (() => {
     data.directions.forEach(d=>links.append(link(d.name,route('direction',d.id))));
     shortcuts.append(header,links);
     host.append(intro,shortcuts);
-    const selection = section('各方向的代表性证据');
-    const grid = node('div',undefined,'rr-evidence-grid');
-    const galleryRank = d=>projectMembers(d).reduce((rank,p)=>{
-      const figs = reviewedFigures(p);
-      return Math.max(rank,figs.some(f=>f.featured===true) ? 2 : figs.length ? 1 : 0);
-    },0);
-    const galleryOrder = [...data.directions].sort((a,b)=>galleryRank(b)-galleryRank(a));
-    for (const direction of galleryOrder) {
-      const featured = representative(direction);
-      if (!featured) continue;
-      const cell = node('article',undefined,'rr-feature');
-      cell.append(link(direction.name,route('direction',direction.id),'rr-feature-direction'),featured);
-      grid.append(cell);
-      if (grid.children.length === 3) break;
-    }
-    if (grid.children.length) { selection.append(grid); host.append(selection); }
-    host.append(nav(...sections.map(([id,label])=>[label,route('section',id)])),node('h2','按方向查看项目','rr-section-title'));
     directory(host,data);
+    const appendixLinks=details('资产、待核事项与完整证据索引');
+    appendixLinks.append(nav(...sections.map(([id,label])=>[label,route('section',id)])));
+    host.append(appendixLinks);
     if (data.provenance?.convention) {
       const criteria = details('项目归属、计数与日期口径','rr-citations');
       criteria.append(node('p',data.provenance.convention),node('p','方向结论综合该方向的项目记录。每项结果标明证据类型；有分歧的来源单列在“证据缺口与冲突”。'),link('查看项目盘点原表','#team?section=inventory'));
@@ -214,9 +236,9 @@ const researchResults = (() => {
   function reviewedFigures(project) {
     return array(project.physical).flatMap(e=>array(e.figures)).filter(f=>f.path && safeUrl(f.url,true));
   }
-  function representative(d) {
-    const manual = array(d.representative_ids).map(id=>catalog.projects.get(id)).filter(p=>p?.direction_id===d.id);
-    const projects = [...new Set([...manual,...projectMembers(d)])];
+  function representative(d,members) {
+    const manual = array(d.representative_ids).map(id=>catalog.projects.get(id)).filter(p=>members.includes(p));
+    const projects = [...new Set([...manual,...members])];
     const images = projects.flatMap(p=>reviewedFigures(p).map(f=>({project:p,figure:f})));
     const chosen = images.find(row=>row.figure.featured===true) || images[0];
     if (chosen) return figure(chosen.figure,chosen.project,true);
@@ -234,28 +256,8 @@ const researchResults = (() => {
     return null;
   }
   function directionView(host,d) {
-    const projects = projectMembers(d);
-    host.append(breadcrumb(),pageTitle(d.name,d.stage),node('p',valueText(d.conclusion),'rr-lead'));
-    const featured = representative(d);
-    if (featured) { const sample = section('代表性原始证据'); sample.append(featured); host.append(sample); }
-    const scope = section('科学问题与技术路线');
-    scope.append(facts([['科学问题',d.question],['技术路线',d.route],['证据可靠性',d.reliability]]));
-    cite(scope,d.source_ids);
-    host.append(scope);
-    const projectsBlock = section('项目与当前成果');
-    projects.forEach(p=>projectsBlock.append(projectCard(p)));
-    if (!projects.length) projectsBlock.append(node('p','当前项目表中尚无主要归属项目。'));
-    host.append(projectsBlock);
-    if (projects.length) {
-      const judgments = section('各项目的最优判定与验证范围');
-      judgments.append(table(['项目与证据','已有依据的最优判定','重复验证与可靠性'],projects.map(p=>[
-        link(p.name,route('project',p.id)),p.best || '目前无法可靠判定。',p.reliable || '验证范围待核实。'
-      ]),'按项目评价条件阅读最优判定'));
-      host.append(judgments);
-    }
-    if (present(d.gaps)) {
-      const gaps = section('当前验证缺口'); gaps.append(bullets(d.gaps)); host.append(gaps);
-    }
+    host.append(breadcrumb(),directionCard(d,projectMembers(d),true));
+    if (present(d.gaps)) { const gaps=section('待补验证'); gaps.append(bullets(d.gaps));host.append(gaps); }
   }
   function figure(f,p,compact = false) {
     const block = node('figure',undefined,'rr-figure');
@@ -274,7 +276,8 @@ const researchResults = (() => {
     metadata.append(facts([['项目',p.name],['模型或实验',f.model || f.experiment],['评价数据',f.dataset],
       ['关键指标',f.metric || f.metrics],['坐标与对照',f.axes],['统计标注',f.statistics],['图表局限',f.limitations || f.quality || f.issues],
       ['原图分辨率',f.width && f.height ? f.width + ' × ' + f.height + ' 像素' : '']]));
-    metadata.append(sourceEntry({...f,title:'原图文件',url}));
+    metadata.append(sourceEntry({...f,title:'查看原图',url,sha256:f.original_sha256 || f.sha256}));
+    if (f.original_sha256 && f.original_sha256 !== f.sha256) metadata.append(node('small','展示图 SHA-256 ' + f.sha256));
     if (compact) cap.append(link(p.name,route('project',p.id)),metadata);
     block.append(cap); return block;
   }
@@ -301,7 +304,7 @@ const researchResults = (() => {
       (replicated ? '其中 ' + replicated + ' 种文件内容在不同服务器上的 SHA-256 相同，跨机副本只作一份科学证据。' :
         '已记录的 SHA-256 中未见跨机相同内容。'),'rr-note'));
     images.filter(f=>f !== leadFigure).forEach(f=>originals.append(figure(f,p)));
-    if (!images.length) originals.append(node('p','缺失图表：本次整理尚未核实可在此展示的原始结果图。','rr-note'));
+    if (!images.length && !p.evidence_review) originals.append(node('p','缺失图表：本次整理尚未核实可在此展示的原始结果图。','rr-note'));
     const withTables = files.filter(s=>present(s.metrics) || present(s.table));
     for (const s of withTables) {
       const b = details(s.title || s.path || s.kind || '原始数值');
@@ -337,18 +340,40 @@ const researchResults = (() => {
     const card = node('article',undefined,'rr-result');
     if (r.evidence_type) card.append(node('small',r.evidence_type,'rr-meta'));
     card.append(node('h4',r.title || r.model || '已记录的实验结果'));
-    if (r.claim) card.append(node('p',valueText(r.claim)));
+    if (r.claim && r.claim !== r.title) card.append(node('p',valueText(r.claim)));
     card.append(facts([['模型 / 版本',r.model],['数据集 / 版本',r.dataset],['数据划分',r.split],['评价协议',r.protocol],
       ['指标',r.metric],['对照基线',r.baseline],['与基线或前版的差异',r.delta],['实验日期',r.date]]));
     cite(card,r.source_ids);
     return card;
   }
-  function projectView(host,p,physicalLoaded = true) {
+  function projectView(host,p,physicalLoaded = true,nested = false) {
     const d = catalog.directions.get(p.direction_id);
-    host.append(breadcrumb(d),pageTitle(p.name,p.stage),node('p',valueText(p.conclusion) || '项目结论待核实。','rr-lead'));
+    if (!nested) host.append(breadcrumb(d),pageTitle(p.name,p.stage),node('p',p.description || p.question),
+      node('p',valueText(p.conclusion) || '项目结论待核实。','rr-lead'));
+    host.append(facts([['当前最优判定',p.best || '目前无法可靠判定。']]));
     const images = reviewedFigures(p);
     const leadFigure = images.find(f=>f.featured===true) || images[0];
     if (leadFigure) host.append(figure(leadFigure,p));
+    if (p.evidence_review) {
+      const review = section('实验原件复核');
+      if (p.evidence_review.finding !== p.conclusion) review.append(node('p',p.evidence_review.finding));
+      review.append(node('p',p.evidence_review.limit,'rr-note'));
+      for (const t of array(p.evidence_review.tables)) {
+        review.append(node('h4',t.title),table(t.columns,t.rows,t.title),node('p',t.caption,'rr-note'));
+        cite(review,t.source_ids,'定位原表或指标字段');
+      }
+      for (const id of array(p.evidence_review.source_ids)) {
+        const s=catalog.sources.get(id);
+        if (s) review.append(sourceEntry({title:s.title,path:s.path,host:s.host,url:s.url,locator:s.locator}));
+      }
+      if (array(p.evidence_review.searched).length) {
+        const scanned=details('本轮检查的实验目录');
+        scanned.append(table(['主机','检查路径','读取状态'],p.evidence_review.searched.map(r=>[r.host,r.path,
+          {read:'已读取',missing:'未找到',partial:'部分可读'}[r.status] || r.status]),'本轮核查路径'));
+        review.append(scanned);
+      }
+      host.append(review);
+    }
     const meta = node('div',undefined,'rr-project-meta');
     meta.append(facts([['负责人',listText(p.owners) || '待核实'],['负责人依据',p.owner_basis],['项目来源',p.origin],['项目版本',p.version],['原表阶段说明',p.stage_detail],
       ['主要归属',d?.name],['次要关联',array(p.secondary_direction_ids).map(id=>catalog.directions.get(id)?.name || id)],['科学问题',p.question],['技术路线',p.route]]));
@@ -358,7 +383,7 @@ const researchResults = (() => {
     if (!array(p.results).length) results.append(node('p','尚无已核实、带评价条件的结果记录。','rr-note'));
     host.append(results);
     const best = section('最优判定与可靠性');
-    best.append(facts([['当前最优结果 / 模型',p.best || '目前无法可靠判定。'],
+    best.append(facts([
       ['重复验证与可靠结果',p.reliable || '重复实验和独立验证情况待核实。'],['适用范围与局限',p.limits]]));
     cite(best,p.source_ids);
     host.append(best);
@@ -612,15 +637,9 @@ const researchResults = (() => {
     if (project && catalog.projects.has(project)) {
       const current = catalog.projects.get(project);
       if (current.detail_url) {
-        const path = safeUrl(current.detail_url,true);
         try {
-          if (!path) throw Error('项目证据地址无效。');
           status.textContent = '正在读取该项目的原始图表和来源…';
-          if (!projectLoads.has(project)) projectLoads.set(project,api(new URL(path)).then(detail=>{
-            if (!Array.isArray(detail.physical)) throw Error('项目来源结构不完整。');
-            current.physical = detail.physical;
-          }).catch(error=>{projectLoads.delete(project); throw error;}));
-          await projectLoads.get(project);
+          await loadEvidence(current);
         } catch (e) {
           if (location.hash !== here) return;
           status.textContent = '项目原始证据读取失败。' + e.message;
