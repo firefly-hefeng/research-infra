@@ -20,6 +20,23 @@ MAX_ZIP_FILES = 100
 MAX_ZIP_UNCOMPRESSED = 512 * 1024 * 1024
 
 
+def _legacy_lens_answers(markdown):
+    """Present saved report sections to tabs that still render question/answer pairs."""
+    parts = re.split(r'(?m)^##[ \t]+([^\r\n]+)\r?$', markdown)
+    if len(parts) == 1:
+        return [{'question': '论文精读报告', 'answer': markdown}]
+    answers = []
+    preamble = parts[0].strip()
+    for title, body in zip(parts[1::2], parts[2::2]):
+        # The legacy renderer adds its own section number.
+        title = re.sub(r'^\d+[.．、][ \t]+', '', title.strip())
+        answer = body.strip()
+        if preamble and not answers:
+            answer = preamble + '\n\n' + answer
+        answers.append({'question': title, 'answer': answer})
+    return answers
+
+
 def member_for(handler):
     # Only the development launcher enables its single, named local member.
     # A browser-provided name, subject or identity header is never authoritative.
@@ -303,14 +320,20 @@ class CommunityRoutes:
             )
             warning = self._attach_uploaded(ident, added, folder_id, subject, name, star=star, note=note)
             return handler.json({'paper_id': ident, 'added': added, 'warning': warning})
-        if path == '/api/community/lens' and method in ('GET','POST'):
+        if path in ('/api/community/lens', '/api/community/reading') and method in ('GET', 'POST'):
             args = handler.body() if method == 'POST' else params
-            folder = self.store.folder(args.get('folder_id'), subject)
-            return handler.json(self.reader.read(
-                args.get('paper_id'), folder,
+            paper_id = args.get('paper_id')
+            if not isinstance(paper_id, str) or not paper_id.strip():
+                raise ValueError('缺少论文编号')
+            reading = self.reader.read(
+                paper_id.strip(),
                 generate=method == 'POST',
                 force=method == 'POST' and bool(args.get('force')),
-            ))
+            )
+            if (path == '/api/community/lens' and ('folder_id' in params or 'folder_id' in args)
+                    and reading['status'] == 'ready' and reading.get('markdown')):
+                reading = {**reading, 'answers': _legacy_lens_answers(reading['markdown'])}
+            return handler.json(reading)
         if not path.startswith('/api/community/') or method != 'POST':
             return handler.json({'error': '接口不存在'}, 404)
         action = path.rsplit('/', 1)[-1]

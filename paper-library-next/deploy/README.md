@@ -19,12 +19,17 @@
    - `PAPER_PUBLIC_ORIGIN=https://rmp.wuwangwo.top`
    - `PAPER_MEMBER_AUTH_PORT=<平台内网成员校验端口>`，可选 `PAPER_MEMBER_NAMES=<JSON 映射>`；若网关注入可信响应头 `X-RMP-Member-Name`（URL 编码），服务会自动解码成员显示名。
    - `PAPER_PROGRESS_API_BASE=http://127.0.0.1:8766`（仅本机回环；用于实时同步「团队进度」中的研究方向词条，生成动态热门主题标签；不可达时自动降级为官方研究方向关键词）。
-   - `PAPER_LENS_BASE_URL=http://127.0.0.1:<port>/v1` 与 `PAPER_LENS_MODEL=<本地 DeepSeek 模型 ID>`（仅限本机回环地址，供双层全文精读与上传自动分类使用；未启动时自动回退至关键词归类并展示既有导读）。
-   - 使用 DeepSeek 官方云端导读时，设置 `PAPER_LENS_PROVIDER=deepseek-hosted`、`PAPER_LENS_MODEL`、`PAPER_LENS_API_KEY` 和 `PAPER_LENS_PUBLIC_ABSTRACTS`。密钥通过服务的受保护环境文件注入。`PAPER_LENS_BASE_URL` 可省略，托管模式固定使用 `https://api.deepseek.com/v1`。默认模式为 `loopback`。
-   - `PAPER_LENS_PUBLIC_ABSTRACTS` 指向管理员维护的 UTF-8 JSON 文件。以馆内论文的 SHA-256 为键，值为 `{"url":"https://出版方页面","abstract":"已核实可用于云端导读的公开摘要原文"}`。应独立核对论文身份与出版来源。进程启动时装载清单，更新或撤下条目后重启文献服务。云端只接收登记的公开摘要和内置问题。没有登记的论文仍可查看馆内已有导读。
+   - 使用 **DeepSeek 官方 API 全文深度精读**时，设置：
+     - `PAPER_LENS_PROVIDER=deepseek-hosted`
+     - `PAPER_LENS_API_KEY=<DeepSeek API Key>`（通过服务受保护环境文件注入）
+     - `PAPER_LENS_MODEL=deepseek-v4-pro`（省略时默认即 `deepseek-v4-pro`，`PAPER_LENS_BASE_URL` 固定路由至 `https://api.deepseek.com/v1`）
+     - 可选参数：`PAPER_LENS_REASONING_EFFORT`（默认 `high`，支持 `low`/`medium`/`high`/`max`/`off`）、`PAPER_LENS_MAX_TOKENS`（思考模式默认 `32768`）、`PAPER_LENS_TIMEOUT`（默认 `360` 秒）。
+     - 打开论文详情若尚未命中 `paper_deep_readings` 缓存，会自动提取库内 PDF 完整正文（含 `[Page N]` 页标；超长时优先省略参考文献）送交 DeepSeek 全文通读并持久化存库，此后再次打开直接读取缓存。
+   - 若使用内网/本机 OpenAI 兼容模型服务（`PAPER_LENS_PROVIDER=loopback`，默认），设置 `PAPER_LENS_BASE_URL=http://127.0.0.1:<port>/v1` 与 `PAPER_LENS_MODEL=<本地模型 ID>`（仅限本机回环地址；同时也支持 `community.py` 的本地专题相关性初筛）。
+   - **KaTeX 与静态资源**：前端已内置离线 `web/vendor/katex/`（`katex.min.js`、`katex.min.css` 与 20 个 `.woff2` 字体文件），后端已配置 `style-src 'self' 'unsafe-inline'; font-src 'self'` CSP；部署时请确保 Nginx 对 `/papers/` 静态目录（含 `/papers/vendor/katex/fonts/*.woff2`）与后端一致，且 `/papers/api/community/` 不做代理缓存（保留后端 `Cache-Control: private, no-store` 与 `Vary: Cookie`）。
 3. **数据库兼容迁移**：
    服务启动初始化 `Community` 时会自动、幂等地将旧版 `core` 分类（`mechanism` / `clinical` / `model` / `dataset` / `review`）迁移到 6 个新版团队研究方向（`psych` / `neuro_speech` / `representation` / `audio_llm` / `intervention` / `data_review`），保留既有收藏、笔记、私人标签、Star 推荐与历史 `paper_insights` 表数据。
 
 ## 部署前检查与回滚
 
-部署前保存现行前后端、Nginx 代理配置和一致的 SQLite 备份，核实整理任务是否正在写入。部署完成后依次验证：飞书门禁、`#discover`（推荐混排与 6 个官方方向）、`新建专题`（直接上传 PDF / 文件夹 / ZIP）、`#catalog`（热门主题标签、列表/卡片视图、热度/推荐排序）、阅读详情双层精读以及桌面与手机端显示。静态目录和后端代码版本应匹配；需要回滚时优先还原代码、静态文件和备份的 SQLite。
+部署前保存现行前后端、Nginx 代理配置和一致的 SQLite 备份，核实整理任务是否正在写入。部署完成后依次验证：飞书门禁、`#discover`（推荐混排与 6 个官方方向）、`新建专题`（直接上传 PDF / 文件夹 / ZIP）、`#catalog`（热门主题标签、列表/卡片视图、热度/推荐排序）、阅读详情 DeepSeek 全文精读（含 KaTeX 公式与永久缓存命中）以及桌面与手机端显示。静态目录和后端代码版本应匹配；需要回滚时优先还原代码、静态文件和备份的 SQLite。
