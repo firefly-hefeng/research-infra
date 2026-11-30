@@ -1,8 +1,10 @@
-# 用 MCP 查科研进度
+# 已归档：公网 OAuth 与 stdio MCP
+
+> 归档日期：2026-11-30。本文仅记录已废弃方案，不得再用于部署、客户端配置或授权。现行使用指南为[服务器回环统一 MCP](../platform-mcp.md)，设计合同见[回环设计](../mcp-loopback-design.md)。公网 OAuth、discovery、授权回调和 stdio 均已移除。
 
 科研进度 MCP 的设计服务器地址是 `https://rmp.wuwangwo.top/mcp`。成员在自己的客户端配置一次，用飞书登录并同意只读访问，随后即可让 Agent 查询团队进度、成员报告、研究方向和方法比较。
 
-> 部署状态：2026-11-29 远程 MCP 已安装并启用，discovery、无 token 401 和内部路由封锁已通过；真实成员 OAuth 四工具及令牌生命周期验收仍待完成。实际状态见[建设现状](agent-status.md)；本机 stdio 可继续使用。
+> 部署状态：2026-11-29 远程 MCP 已安装并启用，discovery、无 token 401 和内部路由封锁已通过；真实成员 OAuth 四工具及令牌生命周期验收仍待完成。实际状态见[建设现状](../agent-status.md)；本机 stdio 可继续使用。
 
 ## 架构与访问边界
 
@@ -10,7 +12,7 @@
 
 四个工具只返回团队共享的进展、复盘、方向、方法及证据引用，不写报告、不启动整理或实验、不下载报告附件、数据集或 PDF。`progress.read` 是**团队共享读取范围，不是逐人 RBAC**：获得授权的成员读取同一团队共享边界，不能用它推断个人角色、私有资料或源文件权限。返回的原件链接仍要求读者自己的原权限。
 
-MCP OAuth Bearer 与独立目录服务由管理员通过 `--token-file` 配置的 Bearer 是两套凭据，不能互换，也都不能在网页自助领取。机器发现以[静态合同](agent-contract.json)和 `GET /api/agent/manifest` 为准；本文是连接、错误和运维的完整说明。
+MCP OAuth Bearer 与独立目录服务由管理员通过 `--token-file` 配置的 Bearer 是两套凭据，不能互换，也都不能在网页自助领取。机器发现以[静态合同](../agent-contract.json)和 `GET /api/agent/manifest` 为准；本文是连接、错误和运维的完整说明。
 
 ## 远程连接与 OAuth 发现
 

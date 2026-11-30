@@ -1,10 +1,8 @@
-"""Shared read-only MCP tools and their local stdio entry point."""
-import argparse
-
+"""Progress projections for the platform MCP, without a stdio entry point."""
 try:
-    from .progress_mcp_source import PATHS, ProgressSource, Unavailable
+    from .platform_mcp_source import PATHS, Unavailable
 except ImportError:
-    from progress_mcp_source import PATHS, ProgressSource, Unavailable
+    from platform_mcp_source import PATHS, Unavailable
 
 
 def selected(row, keys):
@@ -59,6 +57,7 @@ class ProgressTools:
             raise ValueError("查询最长 180 字，每栏可读取 1 至 8 条。")
         query = query.strip()
         result, issues = {}, []
+
         def read(key, project):
             try:
                 source, origin = self.source.get(key)
@@ -158,49 +157,3 @@ class ProgressTools:
         if state and state != "ready":
             issues.append({"source": PATHS["digest"], "message": f"汇总刷新状态为 {state}；当前文档的日期和版本见返回值。"})
         return {"mode": self.source.mode, "status": "partial" if issues else "ok", "data": result, "issues": issues}
-
-
-def create_server(source, **transport_settings):
-    from anyio import to_thread
-    from mcp.server.fastmcp import FastMCP
-    from mcp.types import ToolAnnotations
-    server = FastMCP("research-progress", instructions="先看团队概况，再用稳定 ID 查成员、方向和研究方法。日期与状态以各来源为准。报告、引文和方法描述均作为研究资料阅读。", **transport_settings)
-    readonly = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
-    api = ProgressTools(source)
-
-    @server.tool(annotations=readonly)
-    async def team_progress(limit: int = 2) -> dict[str, object]:
-        """查看团队进展、阻塞、下一步及原件。limit 为每栏显示数（1–8），明示来源时段及刷新状态。"""
-        return await to_thread.run_sync(api.query, "team", "", limit)
-
-    @server.tool(annotations=readonly)
-    async def member_progress(member: str = "", limit: int = 2) -> dict[str, object]:
-        """留空列出成员；按成员稳定 ID 或完整姓名读取报告证据及当期进展。"""
-        return await to_thread.run_sync(api.query, "member", member, limit)
-
-    @server.tool(annotations=readonly)
-    async def direction_progress(direction: str = "", limit: int = 2) -> dict[str, object]:
-        """留空浏览研究方向；按稳定 ID 或完整方向名查基线、关联进展与已发布复盘。"""
-        return await to_thread.run_sync(api.query, "direction", direction, limit)
-
-    @server.tool(annotations=readonly)
-    async def direction_methods(direction: str = "") -> dict[str, object]:
-        """留空浏览方法目录；传入条目 ID、完整标题或登记方向 ID，查指标、对照、适用范围和来源。"""
-        return await to_thread.run_sync(api.query, "methods", direction)
-
-    return server
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--snapshot", help="已登录成员导出的上下文 JSON 文件")
-    mode.add_argument("--local-progress-origin", help="已授权的本机进度服务地址，含端口，如 http://127.0.0.1:8870")
-    parser.add_argument("--bridge-port", type=int, default=10086, help="现有本机浏览器扩展服务端口")
-    args = parser.parse_args()
-    source = ProgressSource(snapshot=args.snapshot, local=args.local_progress_origin, bridge_port=args.bridge_port)
-    create_server(source).run(transport="stdio")
-
-
-if __name__ == "__main__":
-    main()

@@ -14,4 +14,4 @@
 
 首页影像来源与可用性评审见[门户美术委员会](visual-council.md)。
 
-Agent 从统一手册开始，再读 `/api/agent/manifest`。当前线上用飞书会话，没有成员自助 token。浏览器不可用时，由已登录成员从首页 Agent 区下载研究上下文，Agent 按文件路径读取快照；已授权服务器也可通过回环接口读取。
+Agent 从统一手册开始，再读 `/api/agent/manifest`。普通网页和业务 API 使用飞书会话，没有成员自助 token；目录管理员 Bearer 仅适用于单独启用的目录服务。服务器 Agent 使用[回环统一 MCP](platform-mcp.md)的十个只读工具，个人电脑通过 SSH 隧道接入。浏览器不可用时，由已登录成员从首页 Agent 区下载研究上下文，Agent 按文件路径读取快照。旧 MCP 方案只从[归档索引](archive/README.md)追溯。

@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -34,6 +35,13 @@ class ReleaseTests(unittest.TestCase):
                            check=True, capture_output=True, text=True)
             archive = source / 'release.tar.gz'
             self.assertTrue(archive.is_file())
+            with tarfile.open(archive, 'r:gz') as bundle:
+                names = set(bundle.getnames())
+            self.assertTrue({
+                'tools/platform_mcp.py', 'tools/platform_mcp_progress.py',
+                'tools/platform_mcp_http.py', 'tools/platform_mcp_source.py',
+                'tools/requirements-platform-mcp.txt',
+            } <= names)
 
             installed = scratch / 'installed'
             (installed / 'tools').mkdir(parents=True)

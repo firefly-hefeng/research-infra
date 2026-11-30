@@ -1,13 +1,11 @@
 [Unit]
-Description=Member research progress MCP
+Description=Research platform loopback MCP
 After=network.target research-platform-auth.service research-weekly-web.service
 
 [Service]
 DynamicUser=yes
-StateDirectory=research-progress-mcp
-StateDirectoryMode=0700
 WorkingDirectory=/opt/research-progress-mcp/current
-ExecStart=/opt/research-progress-mcp/venv-1.30.0-py314/bin/python -Bs progress_mcp_http.py --port 8772 --local-progress-origin http://127.0.0.1:8766 --oauth-db /var/lib/research-progress-mcp/authorization.sqlite3
+ExecStart=/opt/research-progress-mcp/venv-1.30.0-py314/bin/python -Bs tools/platform_mcp_http.py --port 8772 --local-platform-origin http://127.0.0.1:8765 --local-progress-origin http://127.0.0.1:8766 --local-papers-origin http://127.0.0.1:4186
 Restart=on-failure
 RestartSec=3
 UMask=0077

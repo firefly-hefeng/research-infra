@@ -1,0 +1,319 @@
+"""The ten read-only research-platform MCP tools; transport lives in platform_mcp_http."""
+import datetime as dt
+import re
+from urllib.parse import urlencode
+
+try:
+    from .platform_mcp_source import (
+        EXPERIMENT_ID, PATHS, REGISTRY_ID, NotFound, PlatformSource, Unavailable,
+    )
+    from .platform_mcp_progress import ProgressTools
+except ImportError:
+    from platform_mcp_source import (
+        EXPERIMENT_ID, PATHS, REGISTRY_ID, NotFound, PlatformSource, Unavailable,
+    )
+    from platform_mcp_progress import ProgressTools
+
+
+PAPER_ID = re.compile(r"[0-9a-f]{64}", re.ASCII)
+TOOL_NAMES = {
+    "team_progress", "member_progress", "direction_progress", "direction_methods",
+    "data_storage", "compute_resources", "workspace_documents", "paper_catalog",
+    "paper_graph", "research_experiments",
+}
+
+
+def _query(value, label="查询"):
+    if not isinstance(value, str) or len(value) > 180:
+        raise ValueError(f"{label}必须是最长 180 字的字符串。")
+    return value.strip()
+
+
+def _limit(value, maximum=50):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        raise ValueError(f"limit 仅允许 1 至 {maximum}。")
+    return value
+
+
+def _record_path(key, identity="", query=None):
+    path = PATHS[key].format(identity=identity)
+    if query:
+        path += "?" + urlencode(query)
+    return path
+
+
+def _read(origin):
+    return {"key": origin["key"], "path": origin["path"], "status": origin["status"]}
+
+
+def envelope(data, reads, issues=()):
+    issues = list(issues)
+    return {
+        "schema_version": "1.0",
+        "mode": "server_loopback",
+        "status": "partial" if issues else "ok",
+        "data": data,
+        "reads": [_read(read) for read in reads],
+        "issues": issues,
+    }
+
+
+def _rows(document, key):
+    value = document.get(key)
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        raise Unavailable(f"来源缺少可识别的 {key} 对象列表。")
+    return value
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+
+
+def _paper_text(paper):
+    values = []
+    for name in ("card", "bibliography"):
+        record = paper.get(name)
+        if isinstance(record, dict):
+            for key in ("title", "authors", "tags", "summary"):
+                values.append(record.get(key))
+    insight = paper.get("insight")
+    if isinstance(insight, dict):
+        values.extend(insight.get(key) for key in ("abstract", "summary"))
+    return " ".join(_strings(values)).casefold()
+
+
+class PlatformTools:
+    def __init__(self, source):
+        self.source = source
+        self.progress = ProgressTools(source)
+
+    def _progress(self, scope, query="", limit=2):
+        result = self.progress.query(scope, query, limit)
+        reads = []
+        for key, value in result["data"].items():
+            origin = value.get("source")
+            if isinstance(origin, dict) and {"key", "path", "status"} <= origin.keys():
+                reads.append(origin)
+        for issue in result["issues"]:
+            key = next((key for key, path in PATHS.items() if path == issue.get("source")), "progress")
+            reads.append({"key": key, "path": issue.get("source", "unknown"), "status": "failed"})
+        return envelope(result["data"], reads, result["issues"])
+
+    def team_progress(self, limit=2):
+        return self._progress("team", "", limit)
+
+    def member_progress(self, member="", limit=2):
+        return self._progress("member", member, limit)
+
+    def direction_progress(self, direction="", limit=2):
+        return self._progress("direction", direction, limit)
+
+    def direction_methods(self, direction=""):
+        return self._progress("methods", direction)
+
+    def _single(self, key, identity="", query=None, missing=False):
+        try:
+            data, origin = self.source.get(key, identity=identity, query=query)
+        except NotFound:
+            if not missing:
+                raise
+            origin = {"key": key, "path": _record_path(key, identity, query), "status": "ok"}
+            data = {"found": False}
+        else:
+            if identity or query:
+                data = {**data, "found": True}
+        return envelope(data, [origin])
+
+    def data_storage(self, registry_id=""):
+        registry_id = _query(registry_id, "登记 ID")
+        if registry_id and not REGISTRY_ID.fullmatch(registry_id):
+            raise ValueError("registry_id 仅允许字母、数字、点、下划线和连字符，且最长 180 字。")
+        if not registry_id:
+            return self._single("library")
+        return self._single("registry", registry_id, missing=True)
+
+    def compute_resources(self, view="snapshot", kind="", start=""):
+        if view not in {"snapshot", "reports"}:
+            raise ValueError("view 仅允许 snapshot 或 reports。")
+        if not isinstance(kind, str) or not isinstance(start, str):
+            raise ValueError("kind 和 start 必须是字符串。")
+        if view == "snapshot":
+            if kind or start:
+                raise ValueError("服务器快照不接受 kind/start。")
+            return self._single("servers")
+        if bool(kind) != bool(start):
+            raise ValueError("kind/start 必须同时为空或同时提供。")
+        if not kind:
+            return self._single("reports")
+        if kind not in {"week", "month"}:
+            raise ValueError("kind 仅允许 week 或 month。")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", start, re.ASCII):
+            raise ValueError("start 必须为 ISO YYYY-MM-DD 日期。")
+        try:
+            parsed = dt.date.fromisoformat(start)
+        except ValueError as exc:
+            raise ValueError("start 必须为真实存在的 ISO 日期。") from exc
+        if parsed.isoformat() != start:
+            raise ValueError("start 必须为 ISO YYYY-MM-DD 日期。")
+        return self._single("reports", query={"kind": kind, "start": start}, missing=True)
+
+    def workspace_documents(self, document_id=""):
+        document_id = _query(document_id, "文档 ID")
+        if document_id and not REGISTRY_ID.fullmatch(document_id):
+            raise ValueError("document_id 仅允许字母、数字、点、下划线和连字符，且最长 180 字。")
+        try:
+            raw, origin = self.source.get("documents")
+        except NotFound:
+            raise Unavailable("文档索引尚未发布。") from None
+        if not document_id:
+            return envelope(raw, [origin])
+        item = next((row for row in _rows(raw, "items") if row.get("id") == document_id), None)
+        if item is None:
+            return envelope({"found": False}, [origin])
+        data = {**item, "found": True}
+        if str(item.get("source_mode", "")).startswith("feishu_"):
+            return envelope(data, [origin])
+        reads = [origin]
+        issues = []
+        try:
+            body, body_origin = self.source.read_markdown(item.get("url"))
+            data["body"] = body
+            reads.append(body_origin)
+        except (Unavailable, OSError, ValueError) as exc:
+            message = str(exc) if isinstance(exc, Unavailable) else "平台文档正文读取失败。"
+            path = item.get("url") if isinstance(item.get("url"), str) else "/docs/invalid"
+            reads.append({"key": "document_body", "path": path, "status": "failed"})
+            issues.append({"source": path, "message": message})
+        return envelope(data, reads, issues)
+
+    def paper_catalog(self, paper_id="", query="", limit=10):
+        paper_id = _query(paper_id, "文献 ID")
+        query = _query(query)
+        limit = _limit(limit)
+        if paper_id and not PAPER_ID.fullmatch(paper_id):
+            raise ValueError("paper_id 必须为 64 位小写十六进制。")
+        if paper_id and query:
+            raise ValueError("paper_id 与 query 只能提供一项。")
+        raw, origin = self.source.get("catalog")
+        papers = _rows(raw, "papers")
+        if paper_id:
+            matches = [paper for paper in papers if paper.get("id") == paper_id]
+        elif query:
+            needle = query.casefold()
+            matches = [paper for paper in papers if needle in _paper_text(paper)]
+        else:
+            matches = papers
+        data = {**raw, "papers": matches[:limit], "found": bool(matches)}
+        return envelope(data, [origin])
+
+    def paper_graph(self, paper_id=""):
+        paper_id = _query(paper_id, "文献 ID")
+        if paper_id and not PAPER_ID.fullmatch(paper_id):
+            raise ValueError("paper_id 必须为 64 位小写十六进制。")
+        raw, origin = self.source.get("graph")
+        if not paper_id:
+            return envelope(raw, [origin])
+        nodes, edges = _rows(raw, "nodes"), _rows(raw, "edges")
+        related_edges = [edge for edge in edges if paper_id in {edge.get("source"), edge.get("target")}]
+        related_ids = {paper_id}
+        for edge in related_edges:
+            related_ids.update((edge.get("source"), edge.get("target")))
+        data = {**raw, "nodes": [node for node in nodes if node.get("id") in related_ids],
+                "edges": related_edges}
+        reads = [origin]
+        issues = []
+        paper = None
+        try:
+            catalog, catalog_origin = self.source.get("catalog")
+            reads.append(catalog_origin)
+            paper = next((row for row in _rows(catalog, "papers") if row.get("id") == paper_id), None)
+        except (Unavailable, OSError, ValueError) as exc:
+            reads.append({"key": "catalog", "path": PATHS["catalog"], "status": "failed"})
+            message = str(exc) if isinstance(exc, Unavailable) else "文献题录读取失败。"
+            issues.append({"source": PATHS["catalog"], "message": message})
+        data["paper"] = paper
+        data["found"] = paper is not None or any(node.get("id") == paper_id for node in data["nodes"])
+        return envelope(data, reads, issues)
+
+    def research_experiments(self, experiment_id=""):
+        experiment_id = _query(experiment_id, "实验 ID")
+        if experiment_id and not EXPERIMENT_ID.fullmatch(experiment_id):
+            raise ValueError("experiment_id 必须为 32 位小写十六进制。")
+        if not experiment_id:
+            return self._single("experiments")
+        return self._single("experiment", experiment_id, missing=True)
+
+
+def create_server(source=None, **transport_settings):
+    from anyio import to_thread
+    from mcp.server.fastmcp import FastMCP
+    from mcp.types import ToolAnnotations
+
+    server = FastMCP(
+        "research-platform",
+        instructions="十个工具均为团队共享视图的只读查询。先看日期、来源和 issues，再用稳定 ID 查详情；飞书原件、PDF、数据集和权重不由本服务抓取。",
+        **transport_settings,
+    )
+    readonly = ToolAnnotations(
+        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+    )
+    api = PlatformTools(source or PlatformSource())
+
+    @server.tool(annotations=readonly)
+    async def team_progress(limit: int = 2) -> dict[str, object]:
+        """查看团队进展、复盘、阻塞、下一步和证据；limit 为每栏 1–8 条。"""
+        return await to_thread.run_sync(api.team_progress, limit)
+
+    @server.tool(annotations=readonly)
+    async def member_progress(member: str = "", limit: int = 2) -> dict[str, object]:
+        """留空列出成员，或以稳定 ID、完整姓名读取成员进展及证据。"""
+        return await to_thread.run_sync(api.member_progress, member, limit)
+
+    @server.tool(annotations=readonly)
+    async def direction_progress(direction: str = "", limit: int = 2) -> dict[str, object]:
+        """留空列出方向，或以稳定 ID、完整名称读取方向基线与近期进展。"""
+        return await to_thread.run_sync(api.direction_progress, direction, limit)
+
+    @server.tool(annotations=readonly)
+    async def direction_methods(direction: str = "") -> dict[str, object]:
+        """读取方向方法、指标、对照、适用范围及证据，不运行任何方法。"""
+        return await to_thread.run_sync(api.direction_methods, direction)
+
+    @server.tool(annotations=readonly)
+    async def data_storage(registry_id: str = "") -> dict[str, object]:
+        """浏览数据与模型公开目录，或按合法登记 ID 读取公开登记对象。"""
+        return await to_thread.run_sync(api.data_storage, registry_id)
+
+    @server.tool(annotations=readonly)
+    async def compute_resources(view: str = "snapshot", kind: str = "", start: str = "") -> dict[str, object]:
+        """读取服务器快照或已保存算力报告；报告 kind/start 必须成对提供。"""
+        return await to_thread.run_sync(api.compute_resources, view, kind, start)
+
+    @server.tool(annotations=readonly)
+    async def workspace_documents(document_id: str = "") -> dict[str, object]:
+        """读取文档目录或指定条目；平台 Markdown 附正文，飞书只保留导读与原链接。"""
+        return await to_thread.run_sync(api.workspace_documents, document_id)
+
+    @server.tool(annotations=readonly)
+    async def paper_catalog(paper_id: str = "", query: str = "", limit: int = 10) -> dict[str, object]:
+        """按 64 位 ID 或题名、作者、标签、摘要检索公开题录，limit 为 1–50。"""
+        return await to_thread.run_sync(api.paper_catalog, paper_id, query, limit)
+
+    @server.tool(annotations=readonly)
+    async def paper_graph(paper_id: str = "") -> dict[str, object]:
+        """读取文献关系图；指定 ID 时仅返回相关节点、边和该论文公开题录。"""
+        return await to_thread.run_sync(api.paper_graph, paper_id)
+
+    @server.tool(annotations=readonly)
+    async def research_experiments(experiment_id: str = "") -> dict[str, object]:
+        """读取已有实验列表或 32 位 ID 的完整记录，绝不启动实验。"""
+        return await to_thread.run_sync(api.research_experiments, experiment_id)
+
+    return server

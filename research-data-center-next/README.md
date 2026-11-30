@@ -13,7 +13,7 @@ python -m unittest discover -s tests -v
 python tools/check_docs.py
 ```
 
-Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-status.md)，再从 `/api/agent/manifest` 发现接口。线上使用飞书登录，无成员自助 Agent token；无法访问浏览器时可在首页 Agent 区下载上下文，或使用已授权服务器连接。日常读 `/api/platform/library` 和 `/api/workspace-docs`，需要底层证据时读取 `/api/resource-mapping/{registry_id}`。首页复用 `/progress/api/progress-digest` 展示近期团队与全员动态进展，展开后回查来源。
+Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-status.md)，再从 `/api/agent/manifest` 发现接口。普通网页和业务 API 使用飞书登录，无成员自助 Agent token；无法访问浏览器时可在首页 Agent 区下载上下文。服务器 Agent 使用[回环统一 MCP](docs/platform-mcp.md)，个人电脑经 SSH 隧道连接十个只读工具。日常读 `/api/platform/library` 和 `/api/workspace-docs`，需要底层证据时读取 `/api/resource-mapping/{registry_id}`。首页复用 `/progress/api/progress-digest` 展示近期团队与全员动态进展，展开后回查来源。旧 MCP 方案见[归档索引](docs/archive/README.md)，不作为部署依据。
 
 ## 维护入口
 

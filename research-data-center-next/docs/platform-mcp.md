@@ -1,0 +1,43 @@
+# 服务器回环科研平台 MCP
+
+统一 MCP 地址：`http://127.0.0.1:8772/mcp`。它向服务器上的成员和 Agent 提供十类只读查询，不需要 OAuth、token、飞书授权页或 stdio 配置。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
+
+## 接入
+
+在服务器上运行的 Agent 直接添加该 Streamable HTTP 地址即可。需要从自己的电脑使用时，先建立 SSH 隧道：
+
+```sh
+ssh -N -L 18772:127.0.0.1:8772 成员账号@101.132.97.146
+```
+
+随后客户端使用 `http://127.0.0.1:18772/mcp`。不得把 8772 通过公网 Nginx、反向 SSH 或非回环监听开放。
+
+## 工具速查
+
+| 需求 | 工具与参数 |
+| --- | --- |
+| 团队成果、阻塞和下一步 | `team_progress(limit=2)` |
+| 成员列表或某人进展 | `member_progress(member="", limit=2)` |
+| 方向基线与近期推进 | `direction_progress(direction="", limit=2)` |
+| 方法、指标、对照与证据 | `direction_methods(direction="")` |
+| 数据与模型目录、登记详情 | `data_storage(registry_id="")` |
+| 服务器快照与周/月算力报告 | `compute_resources(view="snapshot")`；报告用 `view="reports", kind="week", start="YYYY-MM-DD"` |
+| 原点文档索引与可读正文 | `workspace_documents(document_id="")` |
+| 论文目录检索 | `paper_catalog(query="", limit=10)` 或 `paper_catalog(paper_id="<64位ID>")` |
+| 文献主题与署名关系 | `paper_graph(paper_id="")` |
+| 已有实验记录 | `research_experiments(experiment_id="")` |
+
+所有结果使用统一信封：`schema_version`、`mode`、`status`、`data`、`reads`、`issues`。`partial` 表示部分来源失败，先看 `issues` 和已有数据的日期，不能把缺失来源当作空结果。`found:false` 才是成功读取后无匹配。
+
+## 阅读边界
+
+- 数据、算力、文献和文档均沿现有公开 API 读取，字段可随上游扩充。
+- 飞书文档只返回目录、导读和原链接；平台自有 Markdown 可读正文。MCP 不绕过飞书原件权限。
+- 不提供 PDF、报告附件、数据集或权重下载，不读取模型配置、密钥、文献 state/settings/export，不启动实验或整理任务。
+- 无 MCP 验证不代表逐人 RBAC：服务器上的 Agent 读取同一团队共享视图，实际文件权限由 Unix 服务账户和原许可决定。
+
+## 运维
+
+`research-progress-mcp.service` 仅监听 `127.0.0.1:8772`，读取门户 8765、进度 8766 和文献 4186。升级使用干净版本目录，不保留 OAuth 数据库、stdio 文件或公网代理配置。
+
+验收使用官方 MCP 客户端完成 initialize、十工具列表及逐项调用，并核对公网 MCP/OAuth/discovery 为 404、前端与飞书登录不受影响。归档旧方案见[归档索引](archive/README.md)。

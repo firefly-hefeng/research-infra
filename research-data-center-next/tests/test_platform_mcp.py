@@ -1,0 +1,371 @@
+import copy
+import http.server
+import json
+import os
+import threading
+import unittest
+from unittest.mock import patch
+
+from tools.platform_mcp import PlatformTools, TOOL_NAMES
+from tools.platform_mcp_source import (
+    LIMIT, PATHS, NotFound, PlatformSource, Unavailable, loopback, markdown_path,
+)
+
+
+PAPER = "a" * 64
+OTHER_PAPER = "b" * 64
+EXPERIMENT = "c" * 32
+DIRECT_PATHS = {
+    "digest": "/api/progress-digest",
+    "review": "/api/lab-review?format=json",
+    "directions": "/api/directions",
+    "methods": "/api/direction-methods",
+    "library": "/api/platform/library",
+    "registry": "/api/resource-mapping/{identity}",
+    "servers": "/api/platform/servers",
+    "reports": "/api/platform/compute-reports",
+    "documents": "/api/workspace-docs",
+    "catalog": "/api/catalog",
+    "graph": "/api/graph",
+    "experiments": "/api/research-experiments",
+    "experiment": "/api/research-experiments/{identity}",
+}
+
+
+def public_responses():
+    claims = [{"text": "完成", "source_ids": [], "evidence": []}]
+    progress = {"done": claims, "results": [], "blockers": [], "next": []}
+    review = {"progress": claims, "result": [], "limit": [], "next": []}
+    paper = {
+        "id": PAPER,
+        "card": {"title": "Alpha method", "authors": ["Alice"], "tags": ["Speech"], "summary": "A summary"},
+        "bibliography": {"title": "Alpha method"},
+        "insight": {"abstract": {"text": "An abstract about alignment"}},
+        "future_public_field": {"retained": True},
+    }
+    return {
+        "digest": {"status": {"state": "ready"}, "document": {
+            "team": progress, "members": [], "directions": [], "sources": [], "revision": 1,
+        }},
+        "review": {"lab": review, "members": [], "topics": [], "sources": []},
+        "directions": {"items": []},
+        "methods": {"status": "published", "directions": [], "sources": []},
+        "library": {"items": [{"registry_id": "reg-a"}], "future_top_level": 7},
+        "registry": {"registry_id": "reg-a", "future_detail_field": [1, 2]},
+        "servers": {"servers": [], "mode": "snapshot"},
+        "reports": {"reports": [], "future_report_field": "kept"},
+        "documents": {"items": [
+            {"id": "guide", "title": "Guide", "url": "/docs/guide.md", "summary": "Read me"},
+            {"id": "feishu", "title": "External", "source_mode": "feishu_live",
+             "url": "https://wcn5kauqqbj1.feishu.cn/wiki/Example", "summary": "Catalog only"},
+        ]},
+        "catalog": {"papers": [paper, {"id": OTHER_PAPER, "card": {"title": "Beta"}}],
+                    "access": {"can_manage": False}},
+        "graph": {"schema_version": 1, "future_graph_field": 3, "nodes": [
+            {"id": PAPER, "kind": "paper", "label": "Alpha method"},
+            {"id": "topic:one", "kind": "topic", "label": "alignment"},
+            {"id": OTHER_PAPER, "kind": "paper", "label": "Beta"},
+            {"id": "topic:unrelated", "kind": "topic", "label": "other"},
+        ], "edges": [
+            {"source": "topic:one", "target": PAPER, "fields": ["insight.keywords"]},
+            {"source": "topic:unrelated", "target": OTHER_PAPER, "fields": []},
+        ]},
+        "experiments": {"items": [{"id": EXPERIMENT, "status": "finished"}]},
+        "experiment": {"id": EXPERIMENT, "status": "finished", "future_run_field": 11},
+    }
+
+
+class SyntheticSource:
+    mode = "server_loopback"
+
+    def __init__(self):
+        self.responses = public_responses()
+        self.calls = []
+        self.markdown_calls = []
+        self.missing = set()
+        self.failures = set()
+
+    def get(self, key, identity="", query=None):
+        self.calls.append((key, identity, query))
+        if key in self.missing:
+            raise NotFound("missing")
+        if key in self.failures:
+            raise Unavailable("synthetic unavailable")
+        path = PATHS[key].format(identity=identity)
+        if query:
+            from urllib.parse import urlencode
+            path += "?" + urlencode(query)
+        return copy.deepcopy(self.responses[key]), {
+            "key": key, "path": path, "status": "ok", "mode": self.mode,
+        }
+
+    def read_markdown(self, url):
+        self.markdown_calls.append(url)
+        if url != "/docs/guide.md":
+            raise Unavailable("unsafe document URL")
+        return "# Synthetic guide\n\nSafe body.", {
+            "key": "document_body", "path": url, "status": "ok", "mode": self.mode,
+        }
+
+
+class PlatformToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.source = SyntheticSource()
+        self.api = PlatformTools(self.source)
+
+    def assert_envelope(self, result, status="ok"):
+        self.assertEqual(set(result), {"schema_version", "mode", "status", "data", "reads", "issues"})
+        self.assertEqual(result["schema_version"], "1.0")
+        self.assertEqual(result["mode"], "server_loopback")
+        self.assertEqual(result["status"], status)
+
+    def test_every_tool_uses_the_envelope_and_preserves_public_expansions(self):
+        results = {
+            "team_progress": self.api.team_progress(),
+            "member_progress": self.api.member_progress(),
+            "direction_progress": self.api.direction_progress(),
+            "direction_methods": self.api.direction_methods(),
+            "data_storage": self.api.data_storage("reg-a"),
+            "compute_resources": self.api.compute_resources("reports", "week", "2026-11-09"),
+            "workspace_documents": self.api.workspace_documents("guide"),
+            "paper_catalog": self.api.paper_catalog(PAPER),
+            "paper_graph": self.api.paper_graph(PAPER),
+            "research_experiments": self.api.research_experiments(EXPERIMENT),
+        }
+        self.assertEqual(set(results), TOOL_NAMES)
+        self.assertEqual(PATHS, DIRECT_PATHS)
+        for result in results.values():
+            self.assert_envelope(result)
+        expected_reads = {
+            "team_progress": [("digest", DIRECT_PATHS["digest"]), ("review", DIRECT_PATHS["review"])],
+            "member_progress": [("digest", DIRECT_PATHS["digest"]), ("review", DIRECT_PATHS["review"])],
+            "direction_progress": [("directions", DIRECT_PATHS["directions"]),
+                                   ("digest", DIRECT_PATHS["digest"]), ("review", DIRECT_PATHS["review"])],
+            "direction_methods": [("methods", DIRECT_PATHS["methods"])],
+            "data_storage": [("registry", "/api/resource-mapping/reg-a")],
+            "compute_resources": [("reports", "/api/platform/compute-reports?kind=week&start=2026-11-09")],
+            "workspace_documents": [("documents", DIRECT_PATHS["documents"]),
+                                    ("document_body", "/docs/guide.md")],
+            "paper_catalog": [("catalog", DIRECT_PATHS["catalog"])],
+            "paper_graph": [("graph", DIRECT_PATHS["graph"]), ("catalog", DIRECT_PATHS["catalog"])],
+            "research_experiments": [("experiment", "/api/research-experiments/" + EXPERIMENT)],
+        }
+        for name, expected in expected_reads.items():
+            self.assertEqual(
+                [(read["key"], read["path"]) for read in results[name]["reads"]], expected,
+            )
+            self.assertTrue(all(read["status"] == "ok" for read in results[name]["reads"]))
+        self.assertEqual(results["data_storage"]["data"]["future_detail_field"], [1, 2])
+        self.assertEqual(results["compute_resources"]["data"]["future_report_field"], "kept")
+        self.assertIn(("reports", "", {"kind": "week", "start": "2026-11-09"}), self.source.calls)
+        self.assertEqual(results["paper_catalog"]["data"]["papers"][0]["future_public_field"], {"retained": True})
+        self.assertEqual(results["paper_graph"]["data"]["future_graph_field"], 3)
+        self.assertEqual(results["research_experiments"]["data"]["future_run_field"], 11)
+
+        # Keep this check inside the existing contract test so a legacy-module
+        # deletion cannot silently reintroduce the old stdio dependency.
+        import subprocess
+        import sys
+        from pathlib import Path
+        probe = """
+import builtins
+original = builtins.__import__
+def guarded(name, *args, **kwargs):
+    if name == 'progress_mcp' or name.endswith('.progress_mcp'):
+        raise AssertionError('legacy import: ' + name)
+    return original(name, *args, **kwargs)
+builtins.__import__ = guarded
+from tools.platform_mcp import ProgressTools
+assert ProgressTools.__module__ == 'tools.platform_mcp_progress'
+"""
+        completed = subprocess.run(
+            [sys.executable, "-c", probe], cwd=Path(__file__).resolve().parents[1],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_progress_partial_reads_and_all_source_failure(self):
+        self.source.failures.add("review")
+        result = self.api.team_progress()
+        self.assert_envelope(result, "partial")
+        self.assertEqual(result["reads"][-1], {
+            "key": "review", "path": PATHS["review"], "status": "failed",
+        })
+        self.source.failures.add("digest")
+        with self.assertRaises(ValueError):
+            self.api.team_progress()
+
+    def test_catalog_filters_title_author_tag_abstract_and_limits(self):
+        for query in ("alpha", "alice", "speech", "alignment"):
+            with self.subTest(query=query):
+                result = self.api.paper_catalog(query=query)
+                self.assertEqual([row["id"] for row in result["data"]["papers"]], [PAPER])
+        empty = self.api.paper_catalog(query="does not occur")
+        self.assertFalse(empty["data"]["found"])
+        self.assertEqual(empty["data"]["papers"], [])
+        limited = self.api.paper_catalog(limit=1)
+        self.assertEqual(len(limited["data"]["papers"]), 1)
+
+    def test_graph_selection_has_only_related_nodes_edges_and_original_record(self):
+        result = self.api.paper_graph(PAPER)
+        self.assertEqual({row["id"] for row in result["data"]["nodes"]}, {PAPER, "topic:one"})
+        self.assertEqual(len(result["data"]["edges"]), 1)
+        self.assertEqual(result["data"]["paper"]["id"], PAPER)
+        self.source.failures.add("catalog")
+        partial = self.api.paper_graph(PAPER)
+        self.assert_envelope(partial, "partial")
+        self.assertIsNone(partial["data"]["paper"])
+        self.assertEqual(partial["reads"][-1]["status"], "failed")
+
+    def test_workspace_markdown_body_and_feishu_catalog_boundary(self):
+        own = self.api.workspace_documents("guide")
+        self.assertIn("Safe body", own["data"]["body"])
+        external = self.api.workspace_documents("feishu")
+        self.assertNotIn("body", external["data"])
+        self.assertEqual(external["data"]["url"], self.source.responses["documents"]["items"][1]["url"])
+        self.assertEqual(self.source.markdown_calls, ["/docs/guide.md"])
+        missing = self.api.workspace_documents("absent")
+        self.assertFalse(missing["data"]["found"])
+
+    def test_not_found_is_not_an_upstream_failure(self):
+        self.source.missing.update(("registry", "reports", "experiment"))
+        for result in (
+            self.api.data_storage("reg-absent"),
+            self.api.compute_resources("reports", "month", "2026-11-01"),
+            self.api.research_experiments(EXPERIMENT),
+        ):
+            self.assert_envelope(result)
+            self.assertFalse(result["data"]["found"])
+
+    def test_parameter_id_date_and_limit_whitelists(self):
+        invalid_calls = [
+            lambda: self.api.data_storage("../secret"),
+            lambda: self.api.data_storage("reg-a/b"),
+            lambda: self.api.data_storage("reg-a?x=1"),
+            lambda: self.api.compute_resources("other"),
+            lambda: self.api.compute_resources("snapshot", "week", "2026-11-09"),
+            lambda: self.api.compute_resources("reports", "week", ""),
+            lambda: self.api.compute_resources("reports", "year", "2026-11-09"),
+            lambda: self.api.compute_resources("reports", "week", "2026-02-30"),
+            lambda: self.api.compute_resources("reports", "week", "2026-1-09"),
+            lambda: self.api.paper_catalog("A" * 64),
+            lambda: self.api.paper_catalog(PAPER, "ambiguous"),
+            lambda: self.api.paper_catalog(query="x" * 181),
+            lambda: self.api.paper_catalog(limit=0),
+            lambda: self.api.paper_catalog(limit=51),
+            lambda: self.api.paper_catalog(limit=True),
+            lambda: self.api.research_experiments("C" * 32),
+            lambda: self.api.workspace_documents("../guide"),
+        ]
+        before = len(self.source.calls)
+        for call in invalid_calls:
+            with self.subTest(call=call):
+                with self.assertRaises(ValueError):
+                    call()
+        self.assertEqual(len(self.source.calls), before)
+
+
+class UpstreamHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.requests.append((self.command, self.path, dict(self.headers)))
+        status, content_type, body = self.server.responses.get(
+            self.path, (404, "application/json", b'{"error":"not returned"}'),
+        )
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        if status in {301, 302, 303, 307, 308}:
+            self.send_header("Location", "http://example.invalid/never-follow")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+class PlatformSourceHttpTest(unittest.TestCase):
+    def setUp(self):
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), UpstreamHandler)
+        self.server.requests = []
+        self.server.responses = {}
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.source = PlatformSource(portal=self.origin, progress=self.origin, papers=self.origin)
+        self.addCleanup(self._stop)
+
+    def _stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)
+
+    def respond(self, path, body, content_type="application/json", status=200):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.server.responses[path] = (status, content_type, body)
+
+    def test_only_get_fixed_routes_without_credentials_or_environment_proxy(self):
+        self.respond("/api/platform/library", {"items": [], "new_field": 1})
+        with patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1"}):
+            data, origin = self.source.get("library")
+        self.assertEqual(data["new_field"], 1)
+        method, path, headers = self.server.requests[-1]
+        self.assertEqual((method, path), ("GET", "/api/platform/library"))
+        self.assertNotIn("Cookie", headers)
+        self.assertNotIn("Authorization", headers)
+        self.assertEqual(headers["Accept"], "application/json")
+        self.assertEqual(origin["path"], "/api/platform/library")
+        with self.assertRaises(ValueError):
+            self.source.get("state")
+        with self.assertRaises(ValueError):
+            self.source.get("experiment", "not-an-id")
+        self.assertEqual(len(self.server.requests), 1)
+
+    def test_redirect_html_array_and_oversize_are_rejected_without_leaking_body(self):
+        path = "/api/platform/library"
+        for status, content_type, body, marker in (
+            (302, "application/json", b'{"secret":"redirect body"}', "重定向"),
+            (200, "text/html", b"<html>secret login</html>", "非 JSON"),
+            (200, "application/json", b'[{"secret":"array"}]', "顶层必须是对象"),
+            (200, "application/json", b" " * (LIMIT + 1), "超过 16 MiB"),
+        ):
+            with self.subTest(status=status, content_type=content_type, size=len(body)):
+                self.respond(path, body, content_type, status)
+                with self.assertRaises(Unavailable) as caught:
+                    self.source.get("library")
+                self.assertIn(marker, str(caught.exception))
+                self.assertNotIn("secret", str(caught.exception))
+
+    def test_safe_markdown_and_rejected_document_targets(self):
+        self.respond("/docs/guide.md", "# Guide\nBody", "text/markdown; charset=utf-8")
+        body, _ = self.source.read_markdown("/docs/guide.md")
+        self.assertIn("Body", body)
+        before = len(self.server.requests)
+        for target in (
+            "https://example.invalid/docs/guide.md", "/docs/../secret.md",
+            "/docs/%2e%2e/secret.md", "/docs/guide.pdf", "/docs/guide.md?x=1",
+        ):
+            with self.subTest(target=target):
+                with self.assertRaises(Unavailable):
+                    self.source.read_markdown(target)
+        self.assertEqual(len(self.server.requests), before)
+        self.respond("/docs/guide.md", "<html>not markdown</html>", "text/plain")
+        with self.assertRaises(Unavailable):
+            self.source.read_markdown("/docs/guide.md")
+
+    def test_loopback_origin_and_markdown_path_validation(self):
+        for origin in (
+            "https://127.0.0.1:8765", "http://example.org:8765", "http://user@127.0.0.1:8765",
+            "http://127.0.0.1:8765/path", "http://127.0.0.1:8765?x=1", "http://127.0.0.1",
+        ):
+            with self.subTest(origin=origin):
+                with self.assertRaises(ValueError):
+                    loopback(origin)
+        self.assertEqual(loopback(self.origin + "/"), self.origin)
+        self.assertEqual(markdown_path("/docs/团队/guide.md"), "/docs/%E5%9B%A2%E9%98%9F/guide.md")
+
+
+if __name__ == "__main__":
+    unittest.main()

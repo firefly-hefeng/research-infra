@@ -5,6 +5,7 @@
 | 我要做什么 | 从哪里开始 |
 | --- | --- |
 | 让 Agent 接手、核对当前建设情况 | [Agent 使用手册](research-data-center-next/docs/agent-guide.md) · [建设现状](research-data-center-next/docs/agent-status.md) |
+| 在服务器或 SSH 隧道中使用只读 MCP | [回环统一 MCP](research-data-center-next/docs/platform-mcp.md) · [设计合同](research-data-center-next/docs/mcp-loopback-design.md) |
 | 找数据、特征、模型和飞书台账 | [数据与模型](research-data-center-next/docs/data/README.md) |
 | 看方向和成员进展，提交日报或周报 | [科研进度](research-progress-next/README.md) |
 | 查论文、原文依据和整理方式 | [文献管理](paper-library-next/README.md) |

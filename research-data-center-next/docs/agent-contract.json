@@ -22,9 +22,8 @@
     "gateway": "feishu_browser_session",
     "personal_agent_token_self_service": false,
     "backend_bearer": "optional_administrator_configured_catalog_token_only; not a gateway bypass or MCP credential",
-    "mcp_oauth_bearer": "OAuth access token for https://rmp.wuwangwo.top/mcp with progress.read; separate from the catalog administrator bearer token",
     "supported_agent_modes": [
-      "remote_oauth_mcp",
+      "server_loopback_mcp",
       "authorized_signed_in_browser",
       "authorized_server_or_ssh",
       "offline_context_snapshot"
@@ -32,21 +31,25 @@
     "credentials_in_exports": false
   },
   "mcp": {
-    "guide": "/docs/progress-mcp.md",
-    "remote_url": "https://rmp.wuwangwo.top/mcp",
-    "resource": "https://rmp.wuwangwo.top/mcp",
-    "issuer": "https://rmp.wuwangwo.top/mcp/oauth",
-    "discovery": {
-      "resource": "https://rmp.wuwangwo.top/.well-known/oauth-protected-resource/mcp",
-      "authorization_server": "https://rmp.wuwangwo.top/.well-known/oauth-authorization-server/mcp/oauth"
-    },
-    "transports": ["streamable_http", "stdio"],
-    "stdio_entrypoint": "tools/progress_mcp.py",
-    "oauth": {"scope": "progress.read", "pkce": "S256", "callback": "desktop_loopback_http"},
-    "tools": ["team_progress", "member_progress", "direction_progress", "direction_methods"],
+    "url": "http://127.0.0.1:8772/mcp",
+    "bind": "127.0.0.1:8772",
+    "authentication": "none; authorized server or SSH-forwarded loopback only",
+    "transport": "streamable_http",
+    "tools": [
+      "team_progress",
+      "member_progress",
+      "direction_progress",
+      "direction_methods",
+      "data_storage",
+      "compute_resources",
+      "workspace_documents",
+      "paper_catalog",
+      "paper_graph",
+      "research_experiments"
+    ],
     "read_only": true,
-    "team_shared_not_per_member_rbac": true,
-    "boundary": "Only team-shared progress records, method comparisons and evidence references; no writes, original-file downloads or experiment execution."
+    "boundary": "Team-shared read-only progress, data/storage, compute, documents, papers and experiment records through fixed loopback APIs; no writes, original-file downloads or experiment execution.",
+    "guide": "/docs/platform-mcp.md"
   },
   "shared_lab_review": {
     "method": "GET",
