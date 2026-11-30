@@ -1,0 +1,23 @@
+[Unit]
+Description=Import verified observation snapshots into the team's experiment notebooks
+After=local-fs.target network-online.target
+RequiresMountsFor=/data/rmp/research-progress /data/share/public/rmp/.notebook-observations
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+EnvironmentFile=/etc/research-notebook-observe.env
+ExecStart=/usr/bin/env ${OBS_PYTHON} -m research_weekly.experiment_collector import --config ${OBS_CONFIG} --registry ${OBS_REGISTRY} --snapshot ${OBS_LOCAL_SNAPSHOT} --snapshot ${OBS_PEER_SNAPSHOT}
+ExecStartPost=/usr/bin/env ${OBS_PYTHON} -m research_weekly.auto_notebook --config ${OBS_CONFIG}
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=rmp-experiment-collector
+StateDirectoryMode=0700
+ReadWritePaths=/data/rmp/research-progress/data/.state /var/lib/rmp-experiment-collector
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=25min

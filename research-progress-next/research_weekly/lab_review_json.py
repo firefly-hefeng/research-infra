@@ -150,9 +150,11 @@ def project(doc, version, companion):
     topics=[]
     for group, links in zip(doc['topics'], topic_links):
         direction=group.get('direction_id')
-        if direction is not None and (not isinstance(direction,str) or not re.fullmatch(r'[a-z0-9_-]{1,100}',direction)):
+        if direction is not None and (not isinstance(direction,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',direction)):
             raise ValueError('复盘方向标识无效')
         item={'title':public_text(group.get('title')),'direction_id':direction,**links,**fields(group)}
+        if 'framework_revision' in doc:
+            item.update(level=public_text(group.get('level')), section=public_text(group.get('section')))
         if group.get('direction_evidence'):
             item['direction_evidence']=reference(group['direction_evidence'])
         topics.append(item)
@@ -164,6 +166,8 @@ def project(doc, version, companion):
             'lab':fields(doc['lab']),'topics':topics,
             'members':[{'id':m['id'],'name':public_text(m.get('name')),**fields(m)} for m in doc['members']],
             'project_records':fields(doc.get('project_records') or {}),'sources':list(sources.values())}
+    if doc.get('framework_revision'):
+        result['framework_revision'] = doc['framework_revision']
     for field in FIELDS:
         for claim, keys in zip(result['lab'][field], lab_links[field]):
             claim['related_topic_keys'] = keys

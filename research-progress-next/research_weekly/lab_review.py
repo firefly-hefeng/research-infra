@@ -21,7 +21,7 @@ SKIP_DIRS = {'.git', '.ssh', '.env', 'node_modules', '__pycache__', 'site-packag
 NOTE = re.compile(r'readme|progress|experiment|result|weekly|daily|milestone|handoff|实验|进展|周报|日报|交接|结果', re.I)
 FIELDS = ('progress', 'result', 'limit', 'next')
 LIMIT = 32000
-REVIEW_RULE_VERSION = 6
+REVIEW_RULE_VERSION = 7
 
 # These phrases appeared in a source reviewed against the registered project.
 # Dataset names alone (e.g. DAIC or MMPsy) do not identify a research task.
@@ -101,7 +101,7 @@ def excluded(value):
 
 
 def server_reports(config):
-    from . import daily_reports, directions, reports
+    from . import daily_reports, reports, team_framework
     from .core import child, load_config, locked, read_text, validate_week, week_id
     from .members import registered_members
     cfg = load_config(config)
@@ -138,8 +138,9 @@ def server_reports(config):
                 rows.append(dict(id=f'weekly:{uid}:{week}',kind='weekly',member_id=uid,title=f'{name} · {week} 周报',
                                  date=week,content=text,sha256=hashlib.sha256(text.encode()).hexdigest(),
                                  url=f'https://rmp.wuwangwo.top/progress/#team?week={week}&member={uid}&report=weekly'))
-        items, unavailable = directions.load_directions(cfg)
-    return dict(members=people,directions=items,sources=rows,unavailable_directions=unavailable,
+        framework = team_framework.read(cfg)
+    return dict(members=people,directions=team_framework.categories(framework),sources=rows,unavailable_directions=[],
+                framework_revision=framework['revision'],
                 source_window={'from':min(dates).isoformat(),'to':max(dates).isoformat()} if dates else {})
 
 
@@ -426,7 +427,8 @@ def generate(inputs, bundle, settings):
     direction_anchors = {direction['id']:{key:ref for key,ref in evidence.items() if ref['id'] in cited_ids
                          and direction_evidence(direction,[ref])} for direction in bundle['directions']}
     brief_data = dict(members=brief_members, project_records=project_rows, evidence=cited,
-                      directions=[{'id':d['id'],'title':d['title'],'named_in':direction_anchors[d['id']]} for d in bundle['directions']])
+                      directions=[{'id':d['id'],'title':d['title'],'level':d.get('level'),'section':d.get('section'),
+                                   'named_in':direction_anchors[d['id']]} for d in bundle['directions']])
     def rollup(row):
         return {f:expand(row[f], cited, f) for f in FIELDS}
     known = {d['id']: d for d in bundle['directions']}
@@ -450,6 +452,20 @@ def generate(inputs, bundle, settings):
                 topics[-1]['direction_evidence'] = proof
         if not topics:
             raise ValueError('研究问题汇总为空')
+        if 'framework_revision' in bundle:
+            # Reconcile multiple model topics and unassigned material into the human-authored outline.
+            grouped = {}
+            for topic in topics:
+                key = topic['direction_id']
+                category = known.get(key, {})
+                entry = grouped.setdefault(key, {'title': category.get('title', '待归类'),
+                    'direction_id': key, 'level': category.get('level'), 'section': category.get('section'),
+                    **{f: [] for f in FIELDS}})
+                if 'direction_evidence' in topic:
+                    entry.setdefault('direction_evidence', topic['direction_evidence'])
+                for field in FIELDS:
+                    entry[field].extend(item for item in topic[field] if item not in entry[field])
+            topics = [grouped[key] for key in [*known, None] if key in grouped]
         summary = dict(members=list(people.values()), topics=topics, lab=rollup(result['lab']))
         if any(project[field] for field in FIELDS):
             summary['project_records'] = {field:project[field] for field in FIELDS}
@@ -458,7 +474,9 @@ def generate(inputs, bundle, settings):
                                   'provider_token_subtotals':{key:sum(row.get(key, 0) for row in usage_rows)
                                                              for key in sorted(set().union(*usage_rows))}}
         return summary
-    return checked('依据成员摘录，按研究问题做第二级和第三级提炼。返回 {"lab":{"progress":[],"result":[],"limit":[],"next":[]},"topics":[{"title":"研究问题","direction_id":null,"direction_anchor":null,"progress":[],"result":[],"limit":[],"next":[]}]}。每条判断用1–3个 evidence 中的键。仅在同一任务明确时填正式方向 ID，另填该方向 named_in 中与本主题同一原件的命名摘录键 direction_anchor。作对照、借用数据或同一份报告提及其他工作，均不构成同题证据；其余主题填 null。覆盖主要实际工作；每方向通常2–4项判断。lab给出本轮能支持的整体判断及周会要决定什么。',brief_data,validate_lab)
+    classification = ('仅用 directions 提供的人工项目 ID、名称及层级。没有同题证据的记录集中放入一个待归类主题。'
+                      if 'framework_revision' in bundle else '')
+    return checked(classification + '依据成员摘录，按研究问题做第二级和第三级提炼。返回 {"lab":{"progress":[],"result":[],"limit":[],"next":[]},"topics":[{"title":"研究问题","direction_id":null,"direction_anchor":null,"progress":[],"result":[],"limit":[],"next":[]}]}。每条判断用1–3个 evidence 中的键。仅在同一任务明确时填正式方向 ID，另填该方向 named_in 中与本主题同一原件的命名摘录键 direction_anchor。作对照、借用数据或同一份报告提及其他工作，均不构成同题证据；其余主题填 null。覆盖主要实际工作；每方向通常2–4项判断。lab给出本轮能支持的整体判断及周会要决定什么。',brief_data,validate_lab)
 
 
 def save(path, value):
@@ -479,6 +497,7 @@ def material(bundle, inputs, scope):
     plan = {'source_characters':sum(len(row['content']) for row in inputs.values()),'extraction_batches':stages,
             'requests_first_pass':stages + 1 if stages else 0, 'requests_with_all_validation_retries':3*(stages + 1) if stages else 0}
     return dict(schema_version=1, audience='internal' if internal else 'team', processing_plan=plan,
+                framework_revision=bundle.get('framework_revision'),
                 source_window=bundle.get('source_window'), prior_revision=bundle.get('previous_revision'),
                 scope=scope, sources=[{k:v for k,v in row.items() if k != 'content'} for row in inputs.values()])
 
@@ -500,7 +519,7 @@ def source_revision(document):
 
 def evidence_basis(document, bundle):
     """Track changes to research inputs separately from worker settings and rules."""
-    return revision([source_revision(document),
+    return revision([source_revision(document), bundle.get('framework_revision'),
                      sorted((m['id'],m.get('name','')) for m in bundle['members']),
                      sorted((d['id'],d['title']) for d in bundle['directions'])])
 
@@ -537,7 +556,8 @@ def weekly_review(cfg):
         if human:
             roster = sorted((m['id'],m.get('name','')) for m in bundle['members'])
             previous_roster = sorted((m['id'],m.get('name','')) for m in reviewed.get('members', []))
-            if roster == previous_roster and source_revision(document) == source_revision(reviewed):
+            if (roster == previous_roster and source_revision(document) == source_revision(reviewed)
+                    and reviewed.get('framework_revision') == bundle.get('framework_revision')):
                 return 'reviewed_unchanged'
             document['based_on_review'] = revision(reviewed)
             fingerprint = revision([fingerprint,document['based_on_review']])

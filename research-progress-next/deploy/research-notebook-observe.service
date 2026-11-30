@@ -1,0 +1,22 @@
+[Unit]
+Description=Observe registered training outputs for project notebooks
+After=local-fs.target network-online.target
+RequiresMountsFor=/data/share/public/rmp/.notebook-observations
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+EnvironmentFile=/etc/research-notebook-observe.env
+ExecStart=/usr/bin/env ${OBS_PYTHON} -m research_weekly.experiment_collector scan --registry ${OBS_REGISTRY} --node ${OBS_NODE} --cache /var/lib/rmp-experiment-collector/files.sqlite3 --out ${OBS_SNAPSHOT}
+StateDirectory=rmp-experiment-collector
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/data/share/public/rmp/.notebook-observations
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=25min

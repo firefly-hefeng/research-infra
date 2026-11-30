@@ -76,6 +76,24 @@ async function main(){
       await page.goto(base+'/progress/#team?week=2026-W45');
       const he=()=>page.locator('#daily-feed [data-member="he"]');
       await he().locator('dd').getByText(fields.done,{exact:true}).waitFor();
+      const originalAddress=page.url(), contents=page.locator('#team-contents');
+      await contents.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      const weeklyJump=contents.getByRole('link',{name:'成员周报'});
+      assert.equal(new URL(await weeklyJump.evaluate(a=>a.href)).hash.includes('week=2026-W45'),true);
+      await weeklyJump.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.activeElement.id==='weekly-heading');
+      assert.equal(await contents.evaluate(el=>el.open),false);
+      assert.match(await page.locator('#activity-week').innerText(),/2026-W45/);
+      await page.goBack();
+      assert.equal(page.url(),originalAddress);
+      await contents.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      await contents.getByRole('link',{name:'成员日报'}).focus();
+      await page.keyboard.press('Escape');
+      assert.equal(await contents.evaluate(el=>el.open),false);
+      assert.equal(await contents.locator('summary').evaluate(el=>document.activeElement===el),true);
       assert.equal(await he().getAttribute('open'),'');
       assert.equal(await he().locator('dl > div').count(),4);
       assert.equal(await he().locator('a[download]').count(),3);
@@ -133,7 +151,9 @@ async function main(){
       await dailyLink.click();
       await page.locator('#view-daily').waitFor();
       assert.equal(await dailyLink.getAttribute('aria-current'), 'page');
+      if (await menu.isVisible()) await menu.click();
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
+      if (await menu.isVisible()) await menu.press('Escape');
       assert.ok(await sidebar.evaluate(element => element.isConnected), 'subpage navigation retains the same sidebar');
       await sidebar.dispose();
       await page.locator('#daily-member').selectOption('he');
@@ -167,6 +187,7 @@ async function main(){
       for(const id of ['empty-a','empty-b']) {
         await page.locator('#daily-member-filter').selectOption(id);
         await page.waitForFunction(id=>document.querySelector('#daily-member-filter').value===id,id);
+        await page.locator('#daily-feed').getByRole('heading',{name:/尚无日报记录/}).waitFor();
         assert.equal(await page.locator('#daily-feed [data-member]').count(),0);
       }
       await page.locator('#daily-member-filter').selectOption('he');await he().waitFor();

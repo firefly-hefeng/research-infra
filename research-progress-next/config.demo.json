@@ -1,6 +1,11 @@
 {
   "team_name": "科研团队演示",
   "demo": true,
+  "notebooks": {
+    "projects": [
+      {"id": "demo-audio", "name": "演示项目 · 语音基线复现", "members": ["lin", "chen"]}
+    ]
+  },
   "timezone": "Asia/Shanghai",
   "paths": {
     "members": "var/demo/members",

@@ -16,7 +16,7 @@ ssh -N -L 18772:127.0.0.1:8772 成员账号@101.132.97.146
 
 | 需求 | 工具与参数 |
 | --- | --- |
-| 团队成果、阻塞和下一步 | `team_progress(limit=2)` |
+| 人工分类、团队成果、阻塞和下一步 | `team_progress(limit=2)` |
 | 成员列表或某人进展 | `member_progress(member="", limit=2)` |
 | 方向基线与近期推进 | `direction_progress(direction="", limit=2)` |
 | 方法、指标、对照与证据 | `direction_methods(direction="")` |
@@ -28,6 +28,8 @@ ssh -N -L 18772:127.0.0.1:8772 成员账号@101.132.97.146
 | 已有实验记录 | `research_experiments(experiment_id="")` |
 
 所有结果使用统一信封：`schema_version`、`mode`、`status`、`data`、`reads`、`issues`。`partial` 表示部分来源失败，先看 `issues` 和已有数据的日期，不能把缺失来源当作空结果。`found:false` 才是成功读取后无匹配。
+
+Agent 整理团队进展时先读 `data.framework`。这份分类由进度服务读取实验室指定飞书视图的已验证快照，保留人工层级、板块及每层项目的顺序。用项目稳定 ID 归并证据，按项目的 `section_id` 找板块名称；空值沿用原表的未指定状态。历史摘要和复盘分别在 `data.digest`、`data.review`。尚无报告时仍可查阅分类；快照未同步时，`issues` 会指出缺失来源，此时保留待归类状态。分类摘要提供快照时间和版本，`limit` 只控制进展证据条数。
 
 ## 阅读边界
 

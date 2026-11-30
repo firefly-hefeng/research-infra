@@ -1,6 +1,35 @@
 {
   "schema_version": "1.0",
-  "checked_at": "2026-11-27",
+  "checked_at": "2026-11-30",
+  "team_workspace": {
+    "home": "/progress/#team",
+    "framework": "GET /progress/api/team/framework",
+    "framework_mcp": "team_progress -> data.framework",
+    "classification": "Read the published Feishu view in levels[].projects[] order. Preserve project id, record_id, level and section. Cite source_url, observed_at and revision. Keep unsupported assignments unassigned.",
+    "digest": "GET /progress/api/progress-digest",
+    "evidence": "Join document.directions[].id to project id only when document.framework_revision equals framework.revision. Resolve evidence[].source_id against document.sources[].id and retain the cited excerpt, date or week, source URL and fingerprint.",
+    "notebooks": {
+      "home": "/progress/#notebooks?project={project_id}",
+      "index": "GET /progress/api/notebooks",
+      "identity": "Use projects[].id and projects[].members[].id from the index. Each member row has observation_count. Only an approved project ID links an inventoried folder owner to a Feishu project.",
+      "recent": "GET /progress/api/notebooks/observed?limit=6",
+      "recent_response": "limit is 1..30. items contains project_id, member_id, observation_id, title, updated_at and observed_at. capture_summary reports counts and the latest observation time; collectors summarizes node coverage. Counts describe indexed directory observations and books.",
+      "book": "GET /progress/api/notebooks/{project_id}/{member_id}",
+      "observations": "Page observations with observation_offset=next_observation_offset from the preceding response. observation_total includes retained history. Use ?observation={observation_id} on the same endpoint for selected_observation. Inspect collectors[].status, stale, observed_at and counts when assessing coverage.",
+      "observed_evidence": "A directory observation records source aggregates with metrics, history, conditions, dataset, environment, sources and revision. Preserve node, directory, source name, SHA-256, digest_scope and time; a tail digest covers only the bytes read. Keep step, epoch and index axes distinct. truncated indicates bounded data; present=false retains a record absent from the latest complete scan.",
+      "reported_progress": "reported_progress contains revision, period and items with field, quote, source_id, title, url and date. These are excerpts assigned by the current taxonomy to this project and authored by this member. Cite them as reported progress.",
+      "run_pagination": "Use next_page_token as page_token for MLflow runs. Distinguish run_id from observation_id; cite capture, params, datasets, environment and Git fields when available.",
+      "download": "GET /progress/api/notebooks/{project_id}/{member_id}/notebook.ipynb",
+      "download_scope": "Default is the member notebook index. Follow its directory pages with ?page={positive_integer}, or choose a single ?observation={observation_id} or ?run={run_id} for a detailed notebook. These selectors are mutually exclusive. X-Notebook-Snapshot: last-success identifies a cached index served during a tracking outage.",
+      "append": "POST /progress/api/notebooks/{project_id}/{member_id}/entries",
+      "entry": "JSON with request_id (UUID), title, at least one of question/method/result/next_step, and optional run_id in this book. Use X-Requested-With: ResearchWeekly. Keep the same UUID and content on retry.",
+      "history": "GET /progress/api/notebooks/{project_id}/{member_id}/runs/{run_id}/history?metric={metric}",
+      "artifacts": "GET /progress/api/notebooks/{project_id}/{member_id}/runs/{run_id}/artifacts?path={relative_path}",
+      "training_helper": "GET /progress/api/notebooks/tracking.py",
+      "training": "Registered directories on nodes 101 and 47 are observed independently of training changes. For instrumented MLflow runs use the book's tracking.py launcher with project and member IDs and MLFLOW_TRACKING_URI. Supported frameworks supply metrics; notebook_run supports explicit scientific measurements."
+    },
+    "access": "Online team workspace uses the existing signed-in Feishu session and team sharing. The MCP exposes a read-only framework summary. The portal offline context export excludes live framework records, directory observations, member notebooks and MLflow runs. Jupyter files use the dedicated notebook download."
+  },
   "research_experiments": {
     "workspace": "/progress/research-agent",
     "create_or_retry": "POST /progress/api/research-experiments",

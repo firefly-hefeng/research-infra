@@ -119,6 +119,16 @@ const progressDigest = (() => {
     return item;
   }
 
+  function projectNotes(doc, id) {
+    const entry = doc.directions.find(row => row.id === id);
+    if (!entry || !Object.keys(labels).some(key => entry[key]?.length)) return null;
+    const sources = new Map(doc.sources.map(source => [source.id, source]));
+    const item = disclosure('manual:' + id, '近期报告进展与依据', 'digest-baseline');
+    if (doc.generated_at) item.append(element('p','汇总时间 · ' + dateLabel(doc.generated_at),'muted'));
+    item.append(fields(entry,sources,'manual:' + id));
+    return item;
+  }
+
   function preview(entry) {
     for (const [field, label] of Object.entries(labels)) {
       const text = entry[field]?.[0]?.text;

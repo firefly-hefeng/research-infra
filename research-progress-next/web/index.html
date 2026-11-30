@@ -150,6 +150,21 @@
       <div id="notebook-workspace"></div>
     </section>
 
+    <section id="view-notebooks" class="view" aria-labelledby="notebooks-heading" hidden>
+      <header class="page-heading"><div><h1 id="notebooks-heading">实验记录本</h1></div>
+        <div class="project-actions">
+          <a class="primary" id="notebook-download" download hidden>下载实验本 .ipynb</a>
+          <button class="secondary" type="button" id="notebook-refresh">刷新记录本</button>
+        </div>
+      </header>
+      <div class="panel notebook-selectors">
+        <label>项目<select aria-label="项目" id="notebook-project"></select></label>
+        <label>成员<select aria-label="成员" id="notebook-member"></select></label>
+      </div>
+      <p id="notebook-status" class="workspace-status" role="status"></p>
+      <div id="notebook-workspace"></div>
+    </section>
+
     <section id="view-directions" class="view" aria-labelledby="directions-heading" hidden>
       <header class="page-heading">
         <div><h1 id="directions-heading">研究方向</h1><p>查阅各方向的研究问题、最近一次核对的结果和下一步实验。</p></div>
