@@ -80,7 +80,7 @@ async function main() {
       page.on('pageerror',error => errors.push(error.message));
       await page.clock.install();
       await page.goto(base + '/progress/#team');
-      await page.locator('#digest-status').getByText(/首次进展等待整理/).waitFor();
+      await page.locator('#digest-status[data-state="pending"]').getByText(/正在等待首次汇总/).waitFor();
       assert.equal(await page.locator('#activity-records').getAttribute('open'),'');
       assert.deepEqual(await page.locator('#view-team > .progress-section').evaluateAll(nodes=>nodes.map(node=>node.id)),['team-hierarchy','weekly-progress','activity-records','progress-digest','research-context']);
       assert.equal(await page.locator('#activity-grid a[href*="report=weekly"]').count(),0);
