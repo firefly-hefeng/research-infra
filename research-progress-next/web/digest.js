@@ -161,7 +161,7 @@ const progressDigest = (() => {
     if (excerpt) summary.append(element('span', excerpt, 'digest-preview'));
     const body = element('div', undefined, 'digest-entity-content');
     if (count || excerpt) body.append(fields(entry, sources, key));
-    else body.append(element('p', '当前展示范围内没有可归纳的报告，可从下方查阅历史日报与周报。', 'muted'));
+    else body.append(element('p', '这个时段尚无可归纳的报告。可在成员日报或周报中选择其他日期。', 'muted'));
     if (kind === 'direction') {
       const previous = baseline(entry);
       if (previous) body.append(previous);
@@ -184,8 +184,8 @@ const progressDigest = (() => {
     for (const [index,[key,label]] of Object.entries(briefLabels).entries()) {
       const items = hasBrief ? asItems(doc.research_brief[key]) : asItems(doc.team?.[Object.keys(labels)[index]]);
       const block = element('section', undefined, 'digest-brief-field');
-      block.append(element('h3', label));
-      if (!items.length) block.append(element('p', '现有记录不足以支持判断。', 'muted'));
+      block.append(element('h3', hasBrief ? label : Object.values(labels)[index]));
+      if (!items.length) block.append(element('p', '本期报告没有说明这一项。', 'muted'));
       items.forEach((item,itemIndex) => {
         block.append(element('p', item.text, 'digest-statement'));
         const evidence = itemSources(item, sources, `brief:${key}:${itemIndex}`);
@@ -193,7 +193,6 @@ const progressDigest = (() => {
       });
       root.append(block);
     }
-    if (!hasBrief) root.append(element('p', '当前按已有报告摘要展示；研究主线与优先级判断将随新整理补充。', 'digest-brief-note muted'));
     return root;
   }
 
@@ -277,7 +276,7 @@ const progressDigest = (() => {
     const messages = {
       ready:'依据报告与方向文书整理；展开条目可查阅来源。',
       running:hasDocument ? '新记录正在整理，当前保留上次结果。' : '正在整理首次研究全景，请稍后查看。',
-      pending:hasDocument ? '新记录等待整理，当前保留上次结果。' : '首次进展等待整理；原始报告可在下方查阅。',
+      pending:hasDocument ? '新报告等待整理，当前显示上次汇总。' : '正在等待首次汇总。可先查阅成员日报或周报。',
       failed:hasDocument ? '本次整理失败，当前保留上次结果。稍后会自动重试。' : '本次整理失败，稍后会自动重试。原始报告仍可查阅。',
       stale:'有新记录尚未整理，当前保留上次结果。',
       disabled:'自动整理尚未启用。原始日报、周报和方向文书仍可查阅。',
@@ -303,7 +302,7 @@ const progressDigest = (() => {
         }
       } else if (hasDocument) {
         teamHierarchy.updateDigest(null);
-        $('digest-content').replaceChildren(element('p', '原始日报、周报和方向文书可在下方查阅。', 'muted'));
+        $('digest-content').replaceChildren(element('p', '可在成员日报、周报和研究方向中查阅原始记录。', 'muted'));
         $('digest-directions').replaceChildren();
         $('digest-period').textContent = '';
         snapshot = null;
@@ -314,12 +313,12 @@ const progressDigest = (() => {
       if (!active || request !== epoch) return;
       const root = $('digest-status');
       root.dataset.state = 'failed';
-      root.textContent = hasDocument ? '进展读取失败，保留上次结果。稍后会自动重试。' : '进展暂未读取成功。可先查阅下方原始报告，稍后会自动重试。';
+      root.textContent = hasDocument ? '进展读取失败，保留上次结果。稍后会自动重试。' : '进展暂未读取成功。可先查阅成员日报或周报，稍后会自动重试。';
     }
   }
 
   function start() { active = true; return refresh(); }
   function stop() { active = false; epoch++; }
   $('digest-refresh').onclick = refresh;
-  return {start, stop, refresh, projectNotes};
+  return {start, stop, refresh, projectNotes, sourceUrl};
 })();

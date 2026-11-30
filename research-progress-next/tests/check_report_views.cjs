@@ -53,7 +53,7 @@ const server=http.createServer((request,response)=>{
     const filename=url.pathname.endsWith('/1')?'evidence.txt':url.pathname.endsWith('/2')?'results.pdf':'2026-11-14.md';
     response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'});return response.end('synthetic source bytes');
   }
-  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|team-reading\.css|notebook-reading\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
   if(url.pathname==='/platform-theme.css')filename='../../research-data-center-next/static/platform-theme.css';
   if(url.pathname==='/astronomy/hubble-1024.webp')filename='../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if(!filename){response.writeHead(404);return response.end();}
@@ -73,6 +73,24 @@ async function main(){
       await page.goto(base+'/progress/#team?week=2026-W45');
       const he=()=>page.locator('#daily-feed [data-member="he"]');
       await he().locator('dd').getByText(fields.done,{exact:true}).waitFor();
+      const originalAddress=page.url(), contents=page.locator('#team-contents');
+      await contents.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      const weeklyJump=contents.getByRole('link',{name:'成员周报'});
+      assert.equal(new URL(await weeklyJump.evaluate(a=>a.href)).hash.includes('week=2026-W45'),true);
+      await weeklyJump.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.activeElement.id==='weekly-heading');
+      assert.equal(await contents.evaluate(el=>el.open),false);
+      assert.match(await page.locator('#activity-week').innerText(),/2026-W45/);
+      await page.goBack();
+      assert.equal(page.url(),originalAddress);
+      await contents.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      await contents.getByRole('link',{name:'成员日报'}).focus();
+      await page.keyboard.press('Escape');
+      assert.equal(await contents.evaluate(el=>el.open),false);
+      assert.equal(await contents.locator('summary').evaluate(el=>document.activeElement===el),true);
       assert.equal(await he().getAttribute('open'),'');
       assert.equal(await he().locator('dl > div').count(),4);
       assert.equal(await he().locator('a[download]').count(),3);

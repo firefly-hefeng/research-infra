@@ -2,6 +2,8 @@
 .digest-panel > .text-link { min-width: 0; white-space: normal; overflow-wrap: anywhere; justify-content: start; text-align: left; }
 .digest-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; }
 .digest-heading p { margin-top: 5px; font-size: .86rem; }
+.digest-related {display:flex;align-items:center;flex-wrap:wrap;gap:.2rem 1.5rem}
+.digest-related .text-link {white-space:normal;text-align:start}
 .digest-status { color: var(--muted); font-size: .84rem; overflow-wrap: anywhere; }
 .digest-status[data-state="failed"], .digest-status[data-state="stale"] { color: var(--rp-warning, #875518); }
 .digest-statement { font-size: 1rem; line-height: 1.95; max-width: 76ch; overflow-wrap: anywhere; }

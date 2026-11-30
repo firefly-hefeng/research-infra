@@ -127,3 +127,31 @@
  .observation-heading {flex-wrap:wrap}
 }
 @media(max-width:370px) { .stage-bars,.hub-recent ul,.manual-filters {grid-template-columns:1fr} }
+
+#team-contents {position:relative;z-index:4}
+#team-contents > summary {
+ display:flex;align-items:center;gap:.48rem;min-height:40px;padding:.4rem .75rem;
+ border:1px solid #d6dbe2;border-radius:7px;color:var(--ink);font-size:.9rem;list-style:none
+}
+#team-contents > summary::-webkit-details-marker {display:none}
+#team-contents > summary::after {
+ content:"";width:.45rem;height:.45rem;margin-top:-.22rem;
+ border:solid #657185;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)
+}
+#team-contents[open] > summary::after {transform:rotate(225deg);margin-top:.22rem}
+#team-contents > nav {
+ position:absolute;inset:calc(100% + .3rem) auto auto 0;
+ min-width:100%;width:max-content;max-width:min(17rem,83vw);display:grid;padding:.32rem;
+ background:white;border:1px solid #d6dbe2;border-radius:8px;box-shadow:0 6px 20px #17243918
+}
+#team-contents > nav a {
+ padding:.55rem .8rem;display:flex;align-items:center;min-height:40px;
+ color:#303a49;text-decoration:none;font-size:.92rem;border-radius:5px
+}
+#team-contents > nav a:is(:hover,:focus-visible) {background:#f2f4f7}
+#view-team h2[tabindex="-1"] {scroll-margin-block-start:1rem}
+@media(max-width:620px) {
+ #team-hierarchy .hub-page-title {gap:.55rem;padding-bottom:.65rem;margin-bottom:.75rem}
+ #team-hierarchy .hub-page-title .project-actions {gap:.35rem .7rem}
+ #team-contents > summary,#team-hierarchy #hierarchy-refresh {min-height:38px;padding:.36rem .65rem}
+}

@@ -1,18 +1,28 @@
 /* Browser regression for the linked human taxonomy and project/member notebooks. */
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium} = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
 const web = path.resolve(__dirname, '../web');
 const members = [{id:'m1',name:'成员甲'},{id:'m2',name:'成员乙'}];
-const project = {id:'S20',name:'声音项目',section:'板块甲',stage:'试验中',route:'转入比较',members:['成员甲'],result:'一个初步结果'};
+const project = {id:'S20',name:'声音项目',section:'板块甲',stage:'试验中',route:'转入比较',members:['成员甲'],result:'一个初步结果',next:'完成跨设备验证'};
 const other = {id:'Q2',name:'记忆项目',section:'板块乙',stage:'待评估',members:['成员乙']};
-const framework = {state:'ready',view_name:'人工全景',observed_at:'2026-11-30',sections:[{id:'s1',label:'板块甲'},{id:'s2',label:'板块乙'}],
+const framework = {state:'ready',revision:'framework-current',view_name:'人工全景',observed_at:'2026-11-30',sections:[{id:'s1',label:'板块甲'},{id:'s2',label:'板块乙'}],
   levels:[{id:'first',label:'一级落地',projects:[project]},{id:'second',label:'二级落地',projects:[other]}]};
+const evidence = '已在保留验证集记录五折结果。';
+const sourceLink = '#team?week=2026-W48&member=m1&report=weekly';
+const source = {id:'weekly-one',kind:'weekly',title:'成员甲 · 2026-W48',member_id:'m1',member_name:'成员甲',date:'2026-11-27',week:'2026-W48',url:'/progress/'+sourceLink};
+const secondSource = {id:'daily-two',kind:'daily',title:'成员乙 · 11 月 13 日',member_id:'m2',member_name:'成员乙',date:'2026-11-13',url:'#team?week=2026-W46&member=m2&date=2026-11-13'};
+const unsigned = {id:'x',kind:'daily',title:'外部材料',date:'2026-11-30',url:'https://outside.invalid/#team?report=weekly'};
+const cited = (source,text)=>({text,source_ids:[source.id],evidence:[{source_id:source.id,quote:text}]});
+const digest = {revision:4,framework_revision:framework.revision,generated_at:'2026-11-30T10:00:00Z',period:{from:'2026-11-03',to:'2026-11-30',days:28},
+  directions:[{id:project.id,title:project.name,level:'一级落地',report_count:1,results:[cited(source,evidence)]},
+    {id:other.id,title:other.name,level:'二级落地',report_count:1,done:[cited(unsigned,'外部链接无权归入项目。'),cited(secondSource,'完成记忆评测。')]}],
+  sources:[source,secondSource,unsigned],members:[]};
 const makeRun = n => ({id:String(n).repeat(32),name:'训练 '+n,status:'FINISHED',params:{seed:40+n},metrics:{loss:n/10},
   git_commit:'a'.repeat(40),git_dirty:false,start_time:1700000000000,end_time:1700000005000,data_version:'v1'});
 const observed={id:'auto-1',title:'交叉验证',state:'finished',node:'101',directory:'run/fold1',metrics:{macro_f1:.78},
-  history:{train_loss:[{step:0,value:1.1,axis:'epoch'},{step:1,value:.8,axis:'epoch'}]},
+  truncated:true,history:{train_loss:[{step:2,value:.8,axis:'epoch'},{step:0,value:1.1,axis:'epoch'},
+    {step:1,value:.9,axis:'epoch'},{step:40,value:.432198765,axis:'step'}]},
   conditions:{seed:42},environment:{python:'3.10'},dataset:{split:'fold1'},sources:[{name:'metrics.json',sha256:'4'.repeat(64)}]};
 async function check(browser,width) {
   const page=await browser.newPage({viewport:{width,height:900}}),errors=[],entries=[];
@@ -26,7 +36,7 @@ async function check(browser,width) {
     };
   });
   page.setDefaultTimeout(5000);
-  let frameworkAvailable=true, latestF1=.78, runValue=.3;
+  let frameworkAvailable=true, latestF1=.78, runValue=.3, digestRevision=framework.revision;
   const prefix='https://lab.test/progress/';
   await page.route('https://lab.test/**',async route=>{
     const url=new URL(route.request().url()), key=url.pathname.replace('/progress/','');
@@ -45,7 +55,7 @@ async function check(browser,width) {
     if (key==='api/public') return json({team_name:'测试',timezone:'Asia/Shanghai',date:'2026-11-30',week:'2026-W49',members,
       max_daily_attachment_bytes:100000,max_report_bytes:100000,max_upload_bytes:100000});
     if (key==='api/team'||key==='api/directions') return json({items:[]});
-    if (key==='api/progress-digest') return json({document:null,status:{state:'pending'}});
+    if (key==='api/progress-digest') return json({document:{...digest,framework_revision:digestRevision},status:{state:'ready'}});
     if (key.startsWith('api/')) return json({error:'测试范围外'},404);
     const asset=key===''?'index.html':key.startsWith('assets/')?key.slice(7):null;
     if (!asset || !/^[\w.-]+$/.test(asset)) return route.fulfill({status:404,body:''});
@@ -53,6 +63,44 @@ async function check(browser,width) {
   });
   await page.goto(prefix+'#team');
   const board=page.locator('#team-hierarchy');
+  const brief=board.locator('.reading-brief'), story=brief.locator('.reading-story').filter({hasText:project.name});
+  await story.locator('.reading-statement').filter({hasText:evidence}).waitFor();
+  const period=await brief.locator('.reading-period').innerText();
+  assert.ok(period.includes(digest.period.from) && period.includes(digest.period.to));
+  assert.equal(new URL(await story.locator('.reading-sources a').first().evaluate(a=>a.href)).hash,sourceLink);
+  assert.ok(await brief.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.manual-results')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  const nextStory=brief.getByRole('button',{name:'下一条项目进展'});
+  await nextStory.focus();
+  await page.keyboard.press('Enter');
+  await brief.locator('.reading-statement').filter({hasText:'完成记忆评测。'}).waitFor();
+  assert.equal(await nextStory.evaluate(b=>document.activeElement===b),true);
+  await page.keyboard.press('Enter');
+  await story.locator('.reading-statement').filter({hasText:evidence}).waitFor();
+  await brief.getByLabel('按项目选择进展').selectOption(other.id);
+  await brief.locator('.reading-story h3').filter({hasText:other.name}).waitFor();
+  await brief.getByLabel('按项目选择进展').selectOption(project.id);
+  const excerpt=story.locator('.reading-context');
+  await excerpt.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await excerpt.locator('blockquote p').filter({hasText:evidence}).waitFor();
+  assert.equal(await excerpt.locator('cite').innerText(),source.title);
+  digestRevision='superseded-framework';
+  await page.locator('#digest-refresh').click();
+  await story.locator('.reading-statement').filter({hasText:evidence}).waitFor({state:'detached'});
+  await brief.getByText(project.next,{exact:true}).waitFor();
+  assert.equal(await brief.locator('a').filter({hasText:source.title}).count(),0);
+  const fallbackTable=await brief.getByRole('link',{name:/飞书项目表/}).getAttribute('href');
+  assert.equal(new URL(fallbackTable).hostname,'wcn5kauqqbj1.feishu.cn');
+  digestRevision=framework.revision;
+  await page.locator('#digest-refresh').click();
+  await story.locator('.reading-statement').filter({hasText:evidence}).waitFor();
+  const firstCard=board.locator('.manual-project').first();
+  assert.equal(await firstCard.evaluate(d=>d.open),false);
+  await firstCard.locator('summary .project-preview-value').filter({hasText:project.result}).waitFor();
+  await story.getByRole('button',{name:'查看项目详情 · '+project.name}).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await firstCard.evaluate(d=>d.open && document.activeElement===d.firstElementChild),true);
+  await page.keyboard.press('Enter');
   await board.locator('.hub-filter-details summary').waitFor();
   if (!await board.locator('.hub-filter-details').evaluate(d=>d.open)) await board.locator('.hub-filter-details summary').click();
   await board.getByRole('button',{name:'一级落地',exact:true}).waitFor();
@@ -65,10 +113,14 @@ async function check(browser,width) {
   await board.getByRole('link',{name:'清除搜索「记忆」'}).click();
   await board.getByLabel('所属板块').selectOption('板块乙');
   assert.equal(await board.locator('.manual-project').count(),1);
+  assert.equal(await brief.locator('.reading-story h3').innerText(),other.name);
+  assert.equal(await board.locator('.stage-scope strong').innerText(),'1');
   await board.getByLabel('所属板块').selectOption('');
   await board.getByRole('button',{name:'一级落地',exact:true}).click();
-  await board.locator('.manual-project summary').click();
-  await board.getByText('一个初步结果').waitFor();
+  await firstCard.locator(':scope > summary').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await firstCard.evaluate(d=>d.open),true);
+  await firstCard.getByRole('link',{name:'打开项目实验记录本'}).waitFor();
   frameworkAvailable=false; await board.getByRole('button',{name:'刷新总览'}).click();
   await board.getByText(/仍显示上次读取的快照/).waitFor();
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) await board.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'team-'+width+'.png')});
@@ -76,10 +128,26 @@ async function check(browser,width) {
   const book=page.locator('#view-notebooks'); await book.locator('svg[aria-label="loss 随训练步数的变化"]').waitFor();
   assert.equal(await book.getByLabel('项目',{exact:true}).inputValue(),'S20');
   await book.getByRole('img',{name:'train_loss 随训练轮次的变化'}).waitFor();
+  const curve=book.locator('.observation-card .curve-reading');
+  const checkReadings=async()=>{
+    assert.equal(await curve.locator('.curve-first').getAttribute('title'),'1.1');
+    assert.equal(await curve.locator('.curve-last').getAttribute('title'),'0.8');
+    assert.match(await curve.locator('.curve-range').innerText(),/0.*2.*3/);
+  };
+  await checkReadings();
+  await book.locator('.capture-limit').waitFor();
   const rawValues = book.locator('.observation-card .run-values');
   const metricSelect = book.getByLabel('训练过程指标');
   await rawValues.locator('summary').click();
+  await rawValues.locator('tbody tr').first().waitFor();
+  assert.deepEqual(await rawValues.locator('tbody tr').evaluateAll(rows=>rows.map(r=>[r.cells[1].textContent,r.cells[2].textContent])),[['0','1.1'],['1','0.9'],['2','0.8']]);
   const selectedMetric = await metricSelect.inputValue();
+  await metricSelect.selectOption({label:'train_loss · 训练步数'});
+  assert.equal(await curve.locator('.curve-first').getAttribute('title'),'0.432198765');
+  assert.equal(await curve.locator('.curve-last').count(),0);
+  await metricSelect.selectOption(selectedMetric);
+  await checkReadings();
+  await rawValues.locator('summary').click();
   await metricSelect.focus();
   for (const viewportWidth of [width < 500 ? 1440 : 390, width]) {
     await page.setViewportSize({width:viewportWidth,height:900});
