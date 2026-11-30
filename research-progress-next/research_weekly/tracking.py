@@ -44,85 +44,30 @@ def git_tags(repository):
     return tags
 
 
-STANDARD_TAG_FIELDS = (
-    "experiment_id", "owner", "research_direction", "hypothesis", "data_version", "code_version",
-    "environment", "eln_path", "conclusion", "evaluation_protocol", "data_split", "backfill",
-)
-
-
-def research_tags(project_id, member_id, **fields):
-    """Build the shared provenance schema, omitting facts the caller did not supply."""
-    tags = {"research.project_id": str(project_id), "research.member_id": str(member_id)}
-    for field in STANDARD_TAG_FIELDS:
-        value = fields.get(field)
-        if value is None:
-            continue
-        if isinstance(value, bool):
-            value = "true" if value else "false"
-        elif isinstance(value, (dict, list)):
-            value = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        else:
-            value = str(value)
-        if value:
-            tags["research." + field] = value
-    return tags
-
-
-def record_failure(mlflow, exc):
-    """Retain the exception class without copying potentially sensitive exception text."""
-    tags = {"research.error.type": type(exc).__name__[:120],
-            "research.error.summary": type(exc).__name__[:120] + " during experiment execution"}
-    try:
-        mlflow.set_tags(tags)
-    except Exception:
-        print("MLflow 未能记录安全失败摘要（" + type(exc).__name__ + "）。", file=sys.stderr)
-
-
 @contextmanager
-def notebook_run(project_id, member_id, *, repository=".", name=None, data_version=None,
-                 experiment_id=None, owner=None, research_direction=None, hypothesis=None,
-                 eln_path=None, conclusion=None, evaluation_protocol=None, data_split=None,
-                 code_version=None, environment=None, backfill=None):
+def notebook_run(project_id, member_id, *, repository=".", name=None, data_version=None):
     """Use inside a training script with MLFLOW_TRACKING_URI set to the team's server."""
     import mlflow
 
     if not os.environ.get("MLFLOW_TRACKING_URI"):
         raise ValueError("请将 MLFLOW_TRACKING_URI 设为实验室的 MLflow Tracking 地址")
     experiment_path = experiment_name(project_id, member_id)
-    fields = dict(experiment_id=experiment_id, owner=owner, research_direction=research_direction,
-                  hypothesis=hypothesis, data_version=data_version, code_version=code_version,
-                  environment=environment, eln_path=eln_path, conclusion=conclusion,
-                  evaluation_protocol=evaluation_protocol, data_split=data_split, backfill=backfill)
     active = mlflow.active_run()
     if active and active.data.tags.get("research.capture") == "autolog":
         if (active.data.tags.get("research.project_id"), active.data.tags.get("research.member_id")) != (project_id, member_id):
             raise ValueError("训练启动器与脚本指定的项目或成员不一致")
-        supplied = research_tags(project_id, member_id, **fields)
-        supplied.pop("research.project_id", None)
-        supplied.pop("research.member_id", None)
-        if supplied:
-            mlflow.set_tags(supplied)
-        try:
-            yield active
-        except BaseException as exc:
-            record_failure(mlflow, exc)
-            raise
+        if data_version:
+            mlflow.set_tag("research.data_version", str(data_version))
+        yield active
         return
     experiment = mlflow.set_experiment(experiment_path)
-    provenance = git_tags(repository)
-    if fields["code_version"] is None:
-        fields["code_version"] = provenance.get("mlflow.source.git.commit")
-    if fields["environment"] is None:
-        fields["environment"] = capture_environment()
-    tags = {**provenance, **research_tags(project_id, member_id, **fields)}
+    tags = {**git_tags(repository), "research.project_id": project_id, "research.member_id": member_id}
     # MLflow may infer a different checkout from the process cwd when the requested repository is unreadable.
     tags["research.git.commit"] = tags.get("mlflow.source.git.commit", "")
+    if data_version:
+        tags["research.data_version"] = str(data_version)
     with mlflow.start_run(experiment_id=experiment.experiment_id, run_name=name, tags=tags) as run:
-        try:
-            yield run
-        except BaseException as exc:
-            record_failure(mlflow, exc)
-            raise
+        yield run
 
 
 PACKAGES = ("mlflow", "torch", "torchvision", "lightning", "pytorch-lightning", "tensorflow",
@@ -308,7 +253,7 @@ def enable_training_autolog(mlflow):
         register_post_import_hook(configure, library)
 
 
-def start_capture(project, member, repository, command, metadata=None):
+def start_capture(project, member, repository, command):
     import mlflow
 
     if not os.getenv("MLFLOW_TRACKING_URI"):
@@ -317,14 +262,9 @@ def start_capture(project, member, repository, command, metadata=None):
     is_module = command[0] == "-m"
     entry = command[1] if is_module else Path(command[0]).name
     params, datasets = launch_inputs(command[2:] if is_module else command[1:])
-    fields = dict(metadata or {})
-    provenance = git_tags(repository)
-    if fields.get("code_version") is None:
-        fields["code_version"] = provenance.get("mlflow.source.git.commit")
-    if fields.get("environment") is None:
-        fields["environment"] = capture_environment()
-    tags = {**provenance, **research_tags(project, member, **fields),
-            "research.capture": "autolog", "research.training.entry": entry}
+    tags = {**git_tags(repository), "research.project_id": project, "research.member_id": member,
+            "research.capture": "autolog", "research.training.entry": entry,
+            "research.environment": json.dumps(capture_environment(), ensure_ascii=False, separators=(",", ":"))}
     tags["research.git.commit"] = tags.get("mlflow.source.git.commit", "")
     # One declaration per tag keeps independent locators within MLflow's tag size limit.
     for i, row in enumerate(datasets):
@@ -365,14 +305,6 @@ def main(arguments=None):
     parser.add_argument("--project", default=os.getenv("RESEARCH_PROJECT_ID"))
     parser.add_argument("--member", default=os.getenv("RESEARCH_MEMBER_ID"))
     parser.add_argument("--repository", default=".", help="记录 Git 提交的工作目录")
-    for field in STANDARD_TAG_FIELDS:
-        if field == "environment":
-            continue
-        if field == "backfill":
-            parser.add_argument("--backfill", action="store_true", default=None)
-        else:
-            # Optional scientific facts are explicit CLI declarations, never inherited guesses.
-            parser.add_argument("--" + field.replace("_", "-"))
     separator = args.index("--") if "--" in args else len(args)
     options = parser.parse_args(args[:separator])
     command = args[separator + 1:]
@@ -397,16 +329,9 @@ def main(arguments=None):
         experiment_name(options.project, options.member)
     except ValueError as exc:
         parser.error(str(exc))
-    metadata = {field: getattr(options, field) for field in STANDARD_TAG_FIELDS
-                if field != "environment" and getattr(options, field) is not None}
     try:
         with initialization_environment():
-            if metadata:
-                mlflow, run_id = start_capture(options.project, options.member, options.repository, command,
-                                               metadata=metadata)
-            else:
-                # Keep the original four-argument extension point for existing launch wrappers.
-                mlflow, run_id = start_capture(options.project, options.member, options.repository, command)
+            mlflow, run_id = start_capture(options.project, options.member, options.repository, command)
     except Exception as exc:
         # A tracker outage must not retry training or suppress the original program's exit status.
         print("未连接到实验跟踪服务（" + type(exc).__name__ + "）。原训练将照常执行一次；本次自动运行记录不可用。",
@@ -414,7 +339,6 @@ def main(arguments=None):
         return run_target(command)
     print("实验运行 " + run_id, file=sys.stderr)
     status = "FINISHED"
-    failure = None
     owner = os.getpid()
     terminated = False
     original_term = signal.getsignal(signal.SIGTERM)
@@ -428,26 +352,22 @@ def main(arguments=None):
         signal.signal(signal.SIGTERM, terminate)
     try:
         return run_target(command)
-    except KeyboardInterrupt as exc:
-        status, failure = "KILLED", exc
+    except KeyboardInterrupt:
+        status = "KILLED"
         raise
     except SystemExit as exc:
         status = "FINISHED" if exc.code is None or exc.code == 0 else "FAILED"
-        if status != "FINISHED":
-            failure = exc
         if terminated:
             status = "KILLED"
         raise
-    except BaseException as exc:
-        status, failure = "FAILED", exc
+    except BaseException:
+        status = "FAILED"
         raise
     finally:
         if signal.getsignal(signal.SIGTERM) is terminate:
             signal.signal(signal.SIGTERM, original_term)
         try:
             if os.getpid() == owner and mlflow.active_run() and mlflow.active_run().info.run_id == run_id:
-                if failure is not None:
-                    record_failure(mlflow, failure)
                 mlflow.end_run(status=status)
         except Exception as exc:
             print("MLflow 未确认最终运行状态（" + type(exc).__name__ + "）。请以训练退出状态复核。",

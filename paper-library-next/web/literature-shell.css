@@ -1,0 +1,83 @@
+/* The workbench owns the page shell. Paper cards and reading tools share a local palette. */
+:where(.paper-module .recommendations, .paper-module #categories, .paper-module #library-view,
+       #detail, #pc-dialog, .paper-upload-dialog) {
+  --background: #f7f7f6;
+  --foreground: #22252a;
+  --card: #fff;
+  --primary: #27292e;
+  --primary-foreground: #fff;
+  --secondary: #f0f1f2;
+  --secondary-foreground: #33363b;
+  --muted-foreground: #62676d;
+  --border: #dedfe1;
+  --link: #285676;
+  --success: #13795b;
+  --literature-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", SimSun, serif;
+  --paper: var(--card);
+  --ink: var(--foreground);
+  --muted: var(--muted-foreground);
+  --line: var(--border);
+  --bg: var(--background);
+  --accent: var(--primary);
+  --accent-dark: var(--primary);
+  --accent-hover: #111318;
+  --soft: var(--secondary);
+  --surface-subtle: #f6f6f5;
+  --rp-accent: var(--primary);
+  --rp-accent-soft: var(--secondary);
+  --rp-accent-hover: var(--accent-hover);
+  --rp-accent-border: #aeafb3;
+  --rp-ink: var(--foreground);
+  --rp-muted: var(--muted-foreground);
+  --rp-surface: var(--card);
+  --rp-surface-subtle: var(--surface-subtle);
+  --rp-line: var(--border);
+}
+/* Six official team direction gradients identify the same topic everywhere it appears. */
+[data-topic-tone="psych"] { --topic-start:#0ea5e9; --topic-end:#2563eb; --topic-ink:#164785; }
+[data-topic-tone="neuro_speech"] { --topic-start:#10b981; --topic-end:#059669; --topic-ink:#075e45; }
+[data-topic-tone="representation"] { --topic-start:#6366f1; --topic-end:#9333ea; --topic-ink:#55318e; }
+[data-topic-tone="audio_llm"] { --topic-start:#f59e0b; --topic-end:#ea580c; --topic-ink:#833708; }
+[data-topic-tone="intervention"] { --topic-start:#ec4899; --topic-end:#f43f5e; --topic-ink:#942246; }
+[data-topic-tone="data_review"] { --topic-start:#14b8a6; --topic-end:#0284c7; --topic-ink:#0a566a; }
+[data-topic-tone=""] { --topic-start:#91a2b5; --topic-end:#687a91; --topic-ink:#455569; }
+[data-topic-tone] {
+  --topic-stripe:linear-gradient(90deg,var(--topic-start),var(--topic-end));
+  --topic-wash:color-mix(in srgb,var(--topic-start) 15%,white);
+  --topic-chip:color-mix(in srgb,var(--topic-start) 23%,white);
+  --topic-edge:color-mix(in srgb,var(--topic-start) 42%,white);
+  --topic-card:var(--topic-stripe) top / 100% 4px no-repeat,
+    linear-gradient(var(--topic-wash),transparent) top / 100% 112px no-repeat, var(--paper);
+}
+:is(.pc-head-folders, #detail .reader-kicker) a.pc-membership[data-topic-tone] {
+  display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%;
+  padding:3px 9px; border-radius:999px; border:1px solid var(--topic-edge);
+  background:white; color:var(--topic-ink); font-size:12px; font-weight:600; line-height:1.5;
+}
+:is(.pc-head-folders, #detail .reader-kicker) a.pc-primary-folder[data-topic-tone] {
+  background:var(--topic-chip); border-color:transparent;
+}
+.pc-membership.pc-primary-folder[data-topic-tone]::before {
+  content:""; flex:0 0 8px; height:8px; border-radius:50%; background:var(--topic-stripe);
+}
+:is(.pc-head-folders, #detail .reader-kicker) a.pc-membership:hover {
+  color:var(--topic-ink); border-color:var(--topic-ink); text-decoration:underline; text-underline-offset:2px;
+}
+:is(.dr-votes,.pc-head-tools) .pc-action[data-community="star"] {
+  border:1px solid #e7cb94; color:#83500c; background:#fffaf0; border-radius:999px;
+}
+:is(.dr-votes,.pc-head-tools) .pc-action[data-community="star"]:hover { background:#ffedbd; color:#6d4005; }
+:is(.dr-votes,.pc-head-tools) .pc-action[data-community="star"][aria-pressed="true"] {
+  color:#693c00; background:#ffd36b; border-color:#c88a19;
+}
+:is(.dr-votes,.pc-head-tools) .pc-action[data-community="tags"] {
+  border-radius:50%; border:1px solid #d9c9f2; color:#64428c; background:#f7f1ff;
+}
+:is(.dr-votes,.pc-head-tools) .pc-action[data-community="tags"]:hover { background:#eadcff; color:#512c80; }
+.pc-head-tools .pc-action[data-community] { min-height:28px; height:28px; padding-inline:7px; }
+.pc-head-tools .pc-action[data-community="tags"] { width:28px; padding:0; }
+.paper-module .module-summary a { color: inherit; }
+.paper-module .module-summary a:hover { text-decoration: underline; }
+.paper-upload-dialog { margin: auto; border: 1px solid var(--border); border-radius: 16px; color: var(--foreground); background: var(--card); }
+.paper-upload-dialog h2 { font-family: var(--literature-serif); }
+.paper-upload-dialog :is(.secondary,.primary,select,input,textarea) { border-radius: 8px; }

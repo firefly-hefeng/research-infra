@@ -21,10 +21,16 @@ for (const [id, tag] of Object.entries({'provider-settings': 'dialog', managemen
 check(/\bdisabled\b/.test(byId.get('provider-fields').attributes), 'Settings fields start disabled until loading succeeds');
 const fieldsetStart = html.indexOf('<fieldset id="provider-fields"');
 check(html.indexOf('id="retry-settings"') < fieldsetStart, 'Retry remains outside the fieldset disabled on a load failure');
-for (const [name, route] of Object.entries({discover: '#discover', catalog: '#catalog', favorites: '#favorites', workspace: '#workspace'})) {
+for (const [name, route] of Object.entries({discover: '#discover', graph: '#graph', catalog: '#catalog', favorites: '#favorites', workspace: '#workspace'})) {
   const node = byId.get('nav-' + name);
   check(node?.tag === 'a' && node.attributes.includes(`href="${route}"`), `${name} navigation must be a deep link`);
 }
+for (const name of ['sidebar', 'workspace', 'topbar', 'module-header', 'library-tabs']) {
+  check(html.includes(`class="${name}"`), `The platform shell must include ${name}`);
+}
+check(byId.get('detail')?.tag === 'dialog', 'Paper details must open over the originating view');
+check(!byId.has('nav-backfill') && !byId.has('nav-reader'), 'Creating a topic and reading a paper are contextual actions');
+check(/class="discovery-toolbar">\s*<form id="discovery-search-form"/.test(html), 'Discovery search must remain visible in the toolbar');
 for (const id of ['nav-all-count', 'nav-favorite-count', 'nav-pending-count', 'stat-categories', 'catalog-categories', 'catalog-search', 'papers-pagination']) {
   check(byId.has(id), `New module node ${id} must exist`);
 }
@@ -32,7 +38,7 @@ check(/class="[^"]*\bagent-state\b/.test(html), 'Agent state selector must resol
 check(/<input\b[^>]*id="api-key"[^>]*type="password"/.test(html), 'API key input must remain masked');
 check(!html.includes('onclick='), 'Page events remain in the CSP-compatible external script');
 check(/<footer>.*<a href="\/auth\/account">飞书账号<\/a>.*<\/footer>/.test(html), 'Feishu account footer remains available');
-for (const file of ['app.js', 'graph.js', 'style.css', 'graph.css']) {
+for (const file of [...html.matchAll(/(?:src|href)="\.\/([^?"#]+\.(?:css|js))(?:\?[^"]*)?"/g)].map(match => match[1])) {
   const version = crypto.createHash('sha256').update(fs.readFileSync('web/' + file)).digest('hex').slice(0, 12);
   check(html.includes(`./${file}?v=${version}`), `${file} cache version must match its current SHA-256 prefix`);
 }

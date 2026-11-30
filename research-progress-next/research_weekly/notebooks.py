@@ -11,7 +11,7 @@ from flask import Blueprint, abort, current_app, jsonify, request, send_file
 
 from .core import child, now
 from .daily_reports import team_sharing_enabled
-from .experiment_observations import observation_counts, observation_detail, observations_page, recent_observations
+from .experiment_observations import observation_counts, observation_detail, observations_page, preview_snapshot, recent_observations
 from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_uri
 from .notebook_projects import project_memberships
 
@@ -73,7 +73,11 @@ def index():
             member['observation_count'] = counts.get((project['id'], member['id']), 0)
     with database(cfg) as db:
         ensure_books(db, ((p["id"], m["id"]) for p in projects for m in p["members"]), now(cfg).isoformat())
-    return jsonify(projects=projects, mlflow_configured=bool(tracking_uri(cfg)))
+    payload = {"projects": projects, "mlflow_configured": bool(tracking_uri(cfg))}
+    snapshot = preview_snapshot(cfg)
+    if snapshot:
+        payload["capture_snapshot"] = snapshot
+    return jsonify(payload)
 
 
 @blueprint.get('/observed')

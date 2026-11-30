@@ -109,21 +109,14 @@ const progressDigest = (() => {
     return group;
   }
 
-  function baseline(entry) {
-    const source = entry.baseline;
-    if (!source || ![source.question, source.progress, source.next].some(Boolean)) return null;
-    const details = disclosure('baseline:' + entry.id, entry.level ? '人工分类中的项目基线' : '已有研究脉络与方向文书', 'digest-baseline');
-    details.append(element('p', source.updated_at ? `原文核对于 ${source.updated_at}，与近期报告分开呈现。` : '原文核对日期待补充，与近期报告分开呈现。'));
-    for (const [field, title] of [['question','研究问题'], ['progress','已有基础'], ['next','原定下一步']]) {
-      if (source[field]) details.append(element('p', `${title} · ${source[field]}`));
-    }
-    const href = sourceUrl(source.url || '#directions?' + new URLSearchParams({item:entry.id}));
-    if (href) {
-      const link = element('a', entry.level ? '打开项目实验记录本' : '阅读方向文书 ↗');
-      link.href = href;
-      details.append(link);
-    }
-    return details;
+  function projectNotes(doc, id) {
+    const entry = doc.directions.find(row => row.id === id);
+    if (!entry || !Object.keys(labels).some(key => entry[key]?.length)) return null;
+    const sources = new Map(doc.sources.map(source => [source.id, source]));
+    const item = disclosure('manual:' + id, '近期报告进展与依据', 'digest-baseline');
+    if (doc.generated_at) item.append(element('p','汇总时间 · ' + dateLabel(doc.generated_at),'muted'));
+    item.append(fields(entry,sources,'manual:' + id));
+    return item;
   }
 
   function projectNotes(doc, id) {
@@ -144,28 +137,21 @@ const progressDigest = (() => {
     return null;
   }
 
-  function entity(entry, kind, sources) {
-    const key = kind + ':' + entry.id;
+  function memberProgress(entry, sources) {
+    const key = 'member:' + entry.id;
     const details = disclosure(key, undefined, 'digest-entity');
     const summary = details.firstElementChild;
-    summary.append(element('strong', kind === 'member' ? entry.name : entry.title));
+    summary.append(element('strong', entry.name));
     const count = Number(entry.report_count) || 0;
-    let meta = count ? `${count} 份关联报告` : '近 28 天暂无关联记录';
-    if (kind === 'member') {
-      meta = count ? `${count} 份报告` : '近 28 天暂无报告';
-      const last = dateLabel(entry.last_report_at);
-      if (count && last) meta += ` · 最近 ${last}`;
-    }
+    let meta = count ? `${count} 份报告` : '近 28 天暂无报告';
+    const last = dateLabel(entry.last_report_at);
+    if (count && last) meta += ` · 最近 ${last}`;
     summary.append(element('span', meta));
     const excerpt = preview(entry);
     if (excerpt) summary.append(element('span', excerpt, 'digest-preview'));
     const body = element('div', undefined, 'digest-entity-content');
     if (count || excerpt) body.append(fields(entry, sources, key));
     else body.append(element('p', '这个时段尚无可归纳的报告。可在成员日报或周报中选择其他日期。', 'muted'));
-    if (kind === 'direction') {
-      const previous = baseline(entry);
-      if (previous) body.append(previous);
-    }
     details.append(body);
     return details;
   }
@@ -198,10 +184,8 @@ const progressDigest = (() => {
 
   function render(doc) {
     const root = $('digest-content');
-    const directionRoot = $('digest-directions');
-    const roots = [root,directionRoot];
-    const expanded = new Set(roots.flatMap(scope => [...scope.querySelectorAll('details[open][data-digest-key]')].map(item => item.dataset.digestKey)));
-    const focused = roots.some(scope => scope.contains(document.activeElement)) ? {
+    const expanded = new Set([...root.querySelectorAll('details[open][data-digest-key]')].map(item => item.dataset.digestKey));
+    const focused = root.contains(document.activeElement) ? {
       key:document.activeElement.closest('[data-digest-key]')?.dataset.digestKey,
       href:document.activeElement.getAttribute('href'),
       summary:document.activeElement.tagName === 'SUMMARY',
@@ -227,38 +211,23 @@ const progressDigest = (() => {
       if (rhythm.open) window.renderReportRhythm?.(rhythmBody,doc,{progressBase:'.'});
     });
     fragment.append(rhythm);
-    const directionGrid = element('div', undefined, 'digest-grid');
-    if (doc.framework_revision) {
-      const groups = new Map();
-      for (const entry of doc.directions || []) {
-        if (!groups.has(entry.level)) {
-          const group = section(entry.level);
-          groups.set(entry.level,group);directionGrid.append(group);
-        }
-        groups.get(entry.level).append(entity(entry,'direction',sources));
-      }
-    } else {
-      for (const entry of doc.directions || []) directionGrid.append(entity(entry, 'direction', sources));
-    }
-    if (!directionGrid.children.length) directionGrid.append(element('p', '暂未读取到研究方向文书。', 'muted'));
-    directionRoot.replaceChildren(directionGrid);
     if (Object.keys(labels).some(key => doc.unassigned?.[key]?.length)) {
       const pending = disclosure('unassigned', '待归类工作', 'digest-more');
       pending.append(element('p', '这些记录暂未关联到已有研究方向，保留原始归属与依据。', 'muted'), fields(doc.unassigned, sources, 'unassigned'));
-      directionRoot.append(pending);
+      fragment.append(pending);
     }
     const members = section('全员进展');
     const memberGrid = element('div', undefined, 'digest-grid');
-    for (const entry of doc.members || []) memberGrid.append(entity(entry, 'member', sources));
+    for (const entry of doc.members || []) memberGrid.append(memberProgress(entry, sources));
     if (!memberGrid.children.length) memberGrid.append(element('p', '暂未读取到成员名单。', 'muted'));
     members.append(memberGrid);
     fragment.append(members);
     root.replaceChildren(fragment);
-    for (const item of roots.flatMap(scope => [...scope.querySelectorAll('details[data-digest-key]')])) {
+    for (const item of root.querySelectorAll('details[data-digest-key]')) {
       if (expanded.has(item.dataset.digestKey)) item.open = true;
     }
     if (focused) {
-      const scope = roots.flatMap(scope => [...scope.querySelectorAll('[data-digest-key]')]).find(item => item.dataset.digestKey === focused.key);
+      const scope = [...root.querySelectorAll('[data-digest-key]')].find(item => item.dataset.digestKey === focused.key);
       const target = focused.summary ? scope?.firstElementChild : [...(scope || root).querySelectorAll('a')].find(link => link.getAttribute('href') === focused.href);
       target?.focus({preventScroll:true});
     }
@@ -303,7 +272,6 @@ const progressDigest = (() => {
       } else if (hasDocument) {
         teamHierarchy.updateDigest(null);
         $('digest-content').replaceChildren(element('p', '可在成员日报、周报和研究方向中查阅原始记录。', 'muted'));
-        $('digest-directions').replaceChildren();
         $('digest-period').textContent = '';
         snapshot = null;
         hasDocument = false;

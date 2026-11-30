@@ -7,13 +7,67 @@ const projectNotebooks = (() => {
   const projectSelect = byId('notebook-project'), memberSelect = byId('notebook-member');
   const drafts = new Map();
   const chartLayouts = new WeakMap();
-  let projects, version = 0, preferredBook, pollTimer;
+  let indexRequest, version = 0, pollTimer;
 
   function resizeVisibleCharts() {
     for (const svg of workspace.querySelectorAll('.run-plot svg')) chartLayouts.get(svg)?.();
   }
   if (window.ResizeObserver) new ResizeObserver(resizeVisibleCharts).observe(workspace);
   else window.addEventListener('resize', resizeVisibleCharts);
+
+  function index(refresh = false) {
+    if (!indexRequest || refresh) {
+      const next = api('/api/notebooks').then(reply => {
+        if (indexRequest === next) {
+          const notice = byId('notebook-snapshot');
+          const through = readableTime(reply.capture_snapshot?.last_observed_at);
+          notice.hidden = !through;
+          notice.querySelector('span').textContent = through ? '采集快照 · 记录截至 ' + through : '';
+        }
+        return new Map(reply.projects.map(p => [p.id, p]));
+      }).catch(error => {
+        if (indexRequest === next) indexRequest = null;
+        throw error;
+      });
+      indexRequest = next;
+    }
+    return indexRequest;
+  }
+
+  function sourceLinks(projectId, inventory, books) {
+    const records = inventory?.projects?.[projectId] || [];
+    const list = node('ul', undefined, 'notebook-source-links');
+    const seen = new Set();
+    for (const record of records) {
+      if (record.id === projectId || seen.has(record.id)) continue;
+      seen.add(record.id);
+      const source = books?.get(record.id);
+      for (const member of source?.members || []) {
+        if (!(member.observation_count > 0)) continue;
+        const text = '来源记录本 ' + source.id + ' · ' + member.observation_count.toLocaleString('zh-CN') + ' 个输出目录';
+        const link = node('a', text, 'text-link');
+        link.href = '#notebooks?' + new URLSearchParams({project:source.id, member:member.id});
+        const item = node('li');
+        item.append(link, node('small', [member.name, record.match].filter(Boolean).join(' · ')));
+        list.append(item);
+      }
+    }
+    return list.childElementCount ? list : null;
+  }
+
+  async function addSourceLinks(projectId, books, revision) {
+    try {
+      const inventory = await window.teamInventory.manifest();
+      if (revision !== version) return;
+      const links = sourceLinks(projectId, inventory, books);
+      if (!links) return;
+      const panel = section('关联来源记录本');
+      panel.append(links);
+      workspace.prepend(panel);
+    } catch {
+      // Workbook availability is independent of the opened notebook and its notes.
+    }
+  }
 
   function route(project, member) {
     const params = new URLSearchParams({project});
@@ -232,16 +286,22 @@ const projectNotebooks = (() => {
     const count=Object.keys(values || {}).length;
     return count ? count+' 个字段' : '未记录';
   }
-  function observationCard(path, record, previousMetric, data) {
+  function outputName(record) {
+    const parts = (record.directory || '').split('/').filter(Boolean);
+    const leaf = parts.at(-1);
+    if (parts.length > 1 && leaf === record.title) return parts.slice(-2).join(' / ');
+    return record.title || leaf || record.id;
+  }
+  function observationCard(path, record, previousMetric) {
     const wrap = node('article',undefined,'observation-card');
     const header = node('header',undefined,'observation-heading'), name = node('div');
-    const context=[data.project?.name || data.project?.id,data.member?.name || data.member?.id];
     const details=[record.node && '服务器 '+record.node,
       record.updated_at ? '文件更新于 '+readableTime(record.updated_at) : record.observed_at && '采集于 '+readableTime(record.observed_at)];
-    name.append(node('p',context.filter(Boolean).join(' / '),'observation-context'),
-      node('h3',record.title || record.directory || record.id),node('p',details.filter(Boolean).join(' · '),'observation-dateline'));
+    name.append(node('h3',outputName(record)),node('p',details.filter(Boolean).join(' · '),'observation-dateline'));
     const state=observedStates[record.state] || observedStates.unknown;
-    header.append(name,node('span',record.state && record.state!=='unknown' ? '日志状态 · '+state : state,'hub-tag'));
+    const badge=node('span',state,'hub-tag observation-state');
+    badge.dataset.state=record.state || 'unknown';
+    header.append(name,badge);
     wrap.append(header);
     if (record.present===false) wrap.append(node('p','最近一次完整扫描未找到这个目录。以下读数来自保留的历史记录。','capture-limit'));
     const readings=node('div',undefined,'observation-readings');
@@ -283,8 +343,7 @@ const projectNotebooks = (() => {
     if (!chartData.length) {
       measured.append(node('p',record.truncated ? '仅采集了部分日志，已读取范围内没有带坐标的数据点。' : '日志中没有带坐标的数据点可供绘图。','metric-note'));
     }
-    const rail=node('div',undefined,'observation-reference');
-    readings.append(rail);rail.append(measured);wrap.append(readings);
+    readings.prepend(measured);wrap.append(readings);
     const evidence=node('section',undefined,'observation-evidence');
     const condition=factPreview(record.conditions,{seed:'随机种子',random_seed:'随机种子',epochs:'轮次',num_train_epochs:'轮次',
       batch_size:'批大小',per_device_train_batch_size:'单设备批大小',learning_rate:'学习率',optimizer:'优化器'});
@@ -307,7 +366,7 @@ const projectNotebooks = (() => {
       files.append(item);
     }
     source.append(files); evidence.append(source);
-    rail.append(evidence,notebookDownload(path,'下载这次实验 .ipynb',{observation:record.id}));return wrap;
+    wrap.append(evidence,notebookDownload(path,'下载这次实验 .ipynb',{observation:record.id}));return wrap;
   }
   function observationPanel(path,data,asked,previousMetric) {
     const panel=section('服务器实验记录'); panel.classList.add('notebook-auto');
@@ -319,7 +378,11 @@ const projectNotebooks = (() => {
     }
     const label=node('label','输出目录'), select=node('select'); label.append(select);
     const toolbar=node('div',undefined,'notebook-selectors capture-selectors'); toolbar.append(label);
-    const body=node('div');
+    const browser=node('div',undefined,'output-browser'), directory=node('div',undefined,'output-directory');
+    const list=node('ul',undefined,'output-list');
+    const count=node('span',undefined,'output-count');
+    list.setAttribute('aria-label','输出目录列表');
+    const body=node('div',undefined,'output-reader');
     function updateOptions() {
       const labels = records.map(r=>{
         const leaf=r.directory?.split('/').filter(Boolean).slice(-2).join('/');
@@ -328,7 +391,34 @@ const projectNotebooks = (() => {
       const counts=new Map();
       for (const label of labels) counts.set(label,(counts.get(label)||0)+1);
       select.replaceChildren();
-      records.forEach((r,i)=>select.append(new Option(counts.get(labels[i])>1 ? labels[i]+' · '+r.id : labels[i],r.id)));
+      const items=document.createDocumentFragment();
+      for (const [i,r] of records.entries()) {
+        const label=counts.get(labels[i])>1 ? labels[i]+' · '+r.id : labels[i];
+        select.append(new Option(label,r.id));
+        const row=node('li'), button=node('button',undefined,'output-file');
+        button.type='button'; button.dataset.id=r.id; button.title=label;
+        button.append(node('span',outputName(r)),node('small',[
+          r.node && '服务器 '+r.node, readableTime(r.updated_at || r.observed_at).split(' ')[0],
+        ].filter(Boolean).join(' · ')));
+        row.append(button);items.append(row);
+      }
+      list.replaceChildren(items);
+      const total=data.observation_total ?? records.length;
+      count.textContent=records.length.toLocaleString('zh-CN')+' / '+total.toLocaleString('zh-CN');
+      count.title='已载入 '+records.length+' 个输出目录，共 '+total+' 个';
+      count.setAttribute('aria-label',count.title);
+    }
+    function markSelected() {
+      const previous=list.querySelector('[aria-current]');
+      previous?.removeAttribute('aria-current');
+      const buttons=Array.from(list.querySelectorAll('button'));
+      const current=buttons.find(button=>button.dataset.id===select.value);
+      for (const button of buttons) button.tabIndex=button===(current || buttons[0]) ? 0 : -1;
+      current?.setAttribute('aria-current','true');
+      if (current && list.clientHeight) {
+        const top=current.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        if (top<0 || top+current.offsetHeight>list.clientHeight) list.scrollTop+=top;
+      }
     }
     updateOptions();
     const selected = asked && records.some(r=>r.id===asked) ? asked : !asked ? records[0].id : '';
@@ -336,13 +426,29 @@ const projectNotebooks = (() => {
     select.value=selected;
     function show() {
       const r=records.find(r=>r.id===select.value); body.replaceChildren();
-      if (r) body.append(observationCard(path,r,previousMetric,data));
+      markSelected();
+      if (r) body.append(observationCard(path,r,previousMetric));
       else body.append(node('p','此链接指定的实验未在本记录本中找到。','muted'));
     }
     select.onchange=()=>{
       const url=new URLSearchParams({project:data.project.id,member:data.member.id,observation:select.value});
       history.replaceState(null,'','#notebooks?'+url); show();
     };
+    list.addEventListener('click',event=>{
+      const button=event.target.closest('.output-file');
+      if (button && button.dataset.id!==select.value) {
+        select.value=button.dataset.id;select.onchange();
+      }
+    });
+    list.addEventListener('keydown',event=>{
+      const row=event.target.closest('li');
+      if (!row) return;
+      const target={ArrowDown:row.nextElementSibling,ArrowUp:row.previousElementSibling,
+        Home:list.firstElementChild,End:list.lastElementChild}[event.key];
+      if (!target) return;
+      event.preventDefault();
+      target.querySelector('button').focus();
+    });
     let offset=data.next_observation_offset;
     const more=node('button','加载更早的输出目录','secondary'); more.type='button'; more.hidden=offset==null;
     const note=node('span','','workspace-status'); note.setAttribute('role','status');
@@ -354,14 +460,17 @@ const projectNotebooks = (() => {
         for (const r of page.observations || []) if (!records.some(known=>known.id===r.id)) records.push(r);
         updateOptions();
         if (!selected) select.prepend(new Option('所选记录暂不可用',''));
-        select.value=selected;
+        select.value=selected;markSelected();
         offset=page.next_observation_offset;more.hidden=offset==null;
         note.textContent='已载入 '+records.length+' 个输出目录。'; panel.dataset.paged='true';
       } catch (e) {note.textContent=e.message;} finally {more.disabled=false;}
     };
     const panelHead=node('div',undefined,'capture-header');
-    panelHead.append(panel.firstElementChild,toolbar);
-    panel.append(panelHead,body,more,note,collectorDetails(data.collectors)); show(); return panel;
+    panelHead.append(panel.firstElementChild,count,toolbar);
+    directory.append(list,more,note);browser.append(directory,body);
+    panel.append(panelHead,browser,collectorDetails(data.collectors)); show();
+    if (asked) queueMicrotask(markSelected);
+    return panel;
   }
   function compareTable(runs) {
     const table = node('table', undefined, 'run-table');
@@ -647,13 +756,15 @@ const projectNotebooks = (() => {
         const replaceable=panel=>{
           if (!panel || panel.dataset.paged || panel.querySelector('details[open]')) return false;
           const active=document.activeElement;
-          if (!panel.contains(active)) return true;
+          if (!panel.contains(active) || active.classList.contains('output-file')) return true;
           return active.tagName==='SELECT' && !(CSS.supports('selector(select:open)') && active.matches(':open'));
         };
         const replace=(panel,next)=>{
           const focused=[...panel.querySelectorAll('select')].indexOf(document.activeElement);
+          const outputId=panel.contains(document.activeElement) ? document.activeElement.dataset.id : null;
           panel.replaceWith(next);
           if (focused>=0) next.querySelectorAll('select')[focused]?.focus({preventScroll:true});
+          if (outputId) Array.from(next.querySelectorAll('.output-file')).find(row=>row.dataset.id===outputId)?.focus({preventScroll:true});
         };
         const obs=JSON.stringify([data.observations,data.collectors,data.selected_observation]);
         const runState=JSON.stringify([data.runs,data.tracking_status]);
@@ -688,12 +799,10 @@ const projectNotebooks = (() => {
     workspace.replaceChildren();
     const download = byId('notebook-download'); download.hidden=true;
     try {
-      if (!projects || refresh) {
-        const index = await api('/api/notebooks');
-        if (current !== version) return;
-        projects = index.projects;
-        preferredBook=projects.find(p=>p.members.some(m=>m.observation_count>0));
-      }
+      const books = await index(refresh);
+      if (current !== version) return;
+      const projects = [...books.values()];
+      const preferredBook = projects.find(p=>p.members.some(m=>m.observation_count>0));
       const askedProject = params.get('project'), askedMember = params.get('member');
       const project = askedProject ? projects.find(p => p.id === askedProject) : preferredBook || projects[0];
       options(projectSelect, projects, project?.id, project ? '' : '选择项目');
@@ -702,6 +811,7 @@ const projectNotebooks = (() => {
       options(memberSelect, members, member?.id, member ? '' : '选择成员');
       if (!project || !member) {
         status.textContent = !project ? (askedProject?'指定项目不在可用列表中。':'还没有可查看的项目。') : (askedMember?'所选成员不在该项目中。':'此项目尚未登记成员。');
+        if (project && !members.length) addSourceLinks(project.id, books, current);
         return;
       }
       const path = '/api/notebooks/' + encodeURIComponent(project.id) + '/' + encodeURIComponent(member.id);
@@ -717,8 +827,9 @@ const projectNotebooks = (() => {
         data.reported_progress?.items?.length ? [reported,auto,runs] : [auto,runs,reported];
       workspace.replaceChildren(...readingOrder,
         entryEditor(path,data,()=>open(new URLSearchParams(location.hash.split('?')[1]))),noteList(data.entries));
+      if (!hasOutputs && !data.runs.length) addSourceLinks(project.id, books, current);
       liveRefresh(path,project,member,data,current);
     } catch (error) { if (current === version) status.textContent = '读取失败。' + error.message; }
   }
-  return {open};
+  return {open, index, sourceLinks};
 })();

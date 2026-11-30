@@ -5,10 +5,21 @@ const MANAGE_URL = `${API_BASE}/manage#workspace`;
 const canManage = () => MANAGEMENT_VIEW && state.access?.can_manage !== false;
 const FAVORITES_KEY = 'research-papers:favorites:v1';
 let localFavorites = new Set();
-try {
-  const saved = JSON.parse(window.localStorage?.getItem(FAVORITES_KEY) || '[]');
-  if (Array.isArray(saved)) localFavorites = new Set(saved.filter(id => /^[a-f0-9]{64}$/.test(id)));
-} catch { /* Browsing remains available when storage is disabled. */ }
+let activeFavoritesKey = FAVORITES_KEY;
+function favoritesStorageKey() {
+  const key = window.PaperCommunity?.member?.()?.key;
+  return key ? `${FAVORITES_KEY}:${key}` : FAVORITES_KEY;
+}
+function loadLocalFavorites(key = favoritesStorageKey()) {
+  activeFavoritesKey = key;
+  let items = new Set();
+  try {
+    const saved = JSON.parse(window.localStorage?.getItem(key) || '[]');
+    if (Array.isArray(saved)) items = new Set(saved.filter(id => /^[a-f0-9]{64}$/.test(id)));
+  } catch { /* Browsing remains available when storage is disabled. */ }
+  localFavorites = items;
+}
+loadLocalFavorites(FAVORITES_KEY);
 const loadLibrary = async () => {
   const response = await api(MANAGEMENT_VIEW ? '/api/state' : '/api/catalog');
   if (!Array.isArray(response.papers) || !Array.isArray(response.jobs) || !response.agent) throw new Error('论文目录暂时无法读取。');
@@ -18,6 +29,7 @@ const loadLibrary = async () => {
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state = {papers: [], jobs: [], agent: {}}, category = '', tag = '', selected = null;
+let folder = '', privateTag = '';
 let pageView = 'discover', recommendationIds = [], routeInitialized = false;
 const RECOMMENDATION_LIMIT = 3;
 const PAGE_SIZE = 12;
@@ -85,11 +97,17 @@ function showSessionRecovery() {
       try {
         rememberNote();
         state = await loadLibrary();
+        await window.PaperCommunity?.load();
+        const recoveredFavKey = favoritesStorageKey();
+        if (recoveredFavKey !== activeFavoritesKey) {
+          loadLocalFavorites(recoveredFavKey);
+          if (!MANAGEMENT_VIEW) state.papers = state.papers.map(p => ({...p, favorite: localFavorites.has(p.id)}));
+        }
         libraryLoaded = true;
         renderLibraryNotice();
         sessionRecovery.hidden = true;
         if (routeInitialized) render(); else applyRoute();
-        if ($('detail').open && selected && cardVersion(state.papers.find(p => p.id === selected)) !== renderedCardVersion) openPaper(selected, true);
+        refreshOpenReader();
         toast('登录已恢复，可以继续阅读和保存。');
       } catch (error) {
         message.textContent = error.feishuLoginRequired
@@ -114,7 +132,8 @@ function placeSessionRecovery() {
 }
 async function api(path, options = {}) {
   const loginRequest = path === '/api/login' && options.method === 'POST';
-  if (!MANAGEMENT_VIEW && !loginRequest && ((options.method || 'GET') !== 'GET' || !['/api/catalog', '/api/graph'].includes(path))) {
+  const communityRequest = /^\/api\/community(?:$|\/[a-z-]+(?:\?|$))/.test(path);
+  if (!MANAGEMENT_VIEW && !loginRequest && !communityRequest && ((options.method || 'GET') !== 'GET' || !['/api/catalog', '/api/graph'].includes(path))) {
     throw new Error('请从管理入口使用此功能');
   }
   const response = await fetch(API_BASE + path, {...options, headers: {'Content-Type': 'application/json', 'X-Paper-Library': '1', ...(options.headers || {})}});
@@ -147,10 +166,16 @@ async function refresh(silent = false) {
   $('papers').setAttribute('aria-busy', String(!libraryLoaded));
   try {
     state = await loadLibrary();
+    await window.PaperCommunity?.load();
+    const nextFavKey = favoritesStorageKey();
+    if (nextFavKey !== activeFavoritesKey) {
+      loadLocalFavorites(nextFavKey);
+      if (!MANAGEMENT_VIEW) state.papers = state.papers.map(p => ({...p, favorite: localFavorites.has(p.id)}));
+    }
     libraryLoaded = true;
     renderLibraryNotice();
     if (routeInitialized) render(); else applyRoute();
-    if ($('detail').open && selected && cardVersion(state.papers.find(p => p.id === selected)) !== renderedCardVersion) openPaper(selected, true);
+    refreshOpenReader();
     if (!silent) toast('论文库已刷新');
   } catch (error) {
     if ($('login').open || error.feishuLoginRequired) renderLibraryNotice('登录后可读取文献库。');
@@ -162,9 +187,22 @@ async function refresh(silent = false) {
 }
 const ready = () => state.papers.filter(p => p.card);
 const pending = () => state.papers.filter(p => !p.card);
-const topicTags = p => (p.insight?.keywords?.length ? p.insight.keywords : p.card?.tags || []).filter(word => word !== p.card?.category);
+const topicTags = p => [...new Set(
+  (p.insight?.keywords?.length ? p.insight.keywords : p.card?.tags || []).filter(word => word && word !== p.card?.category)
+)];
 const authorKeywords = p => p.insight?.author_keywords?.terms || [];
-const paperTags = p => [...new Set([...(p.card?.tags || []), ...(p.insight?.keywords || [])])];
+const paperTags = p => [...new Set([
+  ...(p.card?.tags || []).filter(word => word && word !== p.card?.category),
+  ...(p.insight?.keywords || []),
+  ...authorKeywords(p),
+])];
+const matchesTag = (p, activeTag) => {
+  if (!activeTag) return true;
+  if (paperTags(p).includes(activeTag)) return true;
+  const q = activeTag.toLowerCase();
+  const hay = [p.card.title, p.card.summary, ...(p.insight?.summary ? Object.values(p.insight.summary) : []), ...paperTags(p)].join(' ').toLowerCase();
+  return hay.includes(q);
+};
 const countBy = (items, fn) => {
   const counts = new Map();
   items.forEach(p => new Set(fn(p)).forEach(x => counts.set(x, (counts.get(x) || 0) + 1)));
@@ -172,6 +210,12 @@ const countBy = (items, fn) => {
 };
 function readRoute(hash = window.location.hash || '') {
   const [path, query = ''] = hash.replace(/^#/, '').split('?');
+  if (path === 'backfill') return {view: 'discover', backfill: true};
+  if (path === 'reader') {
+    const params = new URLSearchParams(query);
+    return {view: 'discover', reader: true, paperId: params.get('paper') || '', folderId: params.get('folder') || ''};
+  }
+  if (path === 'categories') return {view: 'discover', section: 'categories', previewFolder: new URLSearchParams(query).get('folder') || ''};
   if (path === 'graph') return {view: 'graph'};
   if (path === 'workspace') return {view: MANAGEMENT_VIEW ? 'workspace' : 'discover'};
   if (!['catalog', 'library-view', 'favorites'].includes(path)) return {view: 'discover'};
@@ -179,22 +223,23 @@ function readRoute(hash = window.location.hash || '') {
   const page = Number(params.get('page'));
   return {view: 'catalog', filters: {
     category: params.get('category') || '', tag: params.get('tag') || '', query: params.get('q') || '',
+    folder: params.get('folder') || '', privateTag: params.get('privateTag') || '',
     year: params.get('year') || '', favorites: path === 'favorites' || params.get('favorites') === '1',
-    sort: ['year', 'title'].includes(params.get('sort')) ? params.get('sort') : 'newest',
+    sort: ['hot', 'stars', 'year', 'title'].includes(params.get('sort')) ? params.get('sort') : 'newest',
     page: Number.isSafeInteger(page) && page > 0 ? page : 1
   }};
 }
 function catalogHash(filters = {}) {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries({category: filters.category, tag: filters.tag, q: filters.query,
-    year: filters.year, favorites: filters.favorites ? '1' : '', sort: filters.sort === 'newest' ? '' : filters.sort,
+    folder: filters.folder, privateTag: filters.privateTag, year: filters.year, favorites: filters.favorites ? '1' : '', sort: filters.sort === 'newest' ? '' : filters.sort,
     page: Number.isSafeInteger(filters.page) && filters.page > 1 ? filters.page : ''})) {
     if (value) params.set(name, value);
   }
   return '#catalog' + (params.size ? '?' + params.toString() : '');
 }
 function currentFilters() {
-  return {category, tag, query: $('search').value, year: $('year').value,
+  return {category, tag, folder, privateTag, query: $('search').value, year: $('year').value,
     favorites: $('favorites-only').checked, sort: $('sort').value || 'newest', page: currentPage};
 }
 function navigateCatalog(filters = {}, replace = false, scroll = true) {
@@ -206,12 +251,29 @@ function applyRoute(scroll = false) {
   clearTimeout(searchTimer);
   const route = readRoute();
   routeInitialized = true;
+  if ($('detail').open && !route.reader) leaveReaderPage();
   pageView = route.view;
-  if ($('detail').open) { rememberNote(); $('detail').close(); }
   category = route.filters?.category || '';
   tag = route.filters?.tag || '';
+  folder = route.filters?.folder || '';
+  privateTag = route.filters?.privateTag || '';
   currentPage = route.filters?.page || 1;
   render(route.filters || {query: '', year: '', favorites: false, sort: 'newest'});
+  if (route.reader) {
+    showReaderPage(route.paperId, route.folderId);
+    return;
+  }
+  if (route.backfill) {
+    window.PaperCommunity?.showBackfillPage();
+    return;
+  }
+  if (route.section === 'categories') {
+    const section = (route.previewFolder && document.getElementById('folder-preview')) || $('categories');
+    section.setAttribute('tabindex', '-1');
+    section.focus({preventScroll: true});
+    section.scrollIntoView({block: 'start', behavior: 'instant'});
+    return;
+  }
   if (scroll) {
     if (pageView === 'graph') {
       $('graph-title').focus({preventScroll: true});
@@ -221,7 +283,8 @@ function applyRoute(scroll = false) {
     const target = $(pageView === 'discover' ? 'discovery-view' : pageView === 'workspace' ? 'management' : 'section-title');
     target.setAttribute('tabindex', '-1');
     target.focus({preventScroll: true});
-    $(pageView === 'discover' ? 'discovery-view' : pageView === 'workspace' ? 'management' : 'library-view').scrollIntoView({block: 'start', behavior: 'instant'});
+    if (pageView === 'discover') window.scrollTo?.(0, 0);
+    else $(pageView === 'workspace' ? 'management' : 'library-view').scrollIntoView({block: 'start', behavior: 'instant'});
   }
 }
 function recommendedPapers(reshuffle = false) {
@@ -280,6 +343,7 @@ function categoryDescription(name) {
     `收录与“${name}”相关的研究文献，可结合论文摘要、原文与阅读笔记，了解具体方法和适用范围。`;
 }
 function renderDiscovery() {
+  if (window.PaperCommunity) return window.PaperCommunity.renderDiscovery(ready());
   const papers = ready(), recommendations = recommendedPapers();
   const topics = countBy(papers, p => [p.card.category]);
   $('recommendation-count').textContent = recommendations.length;
@@ -302,13 +366,14 @@ function render(routeFilters = null) {
   $('favorites-note').hidden = canManage() || !(pageView === 'catalog' && (routeFilters?.favorites ?? $('favorites-only').checked));
   const papers = ready(), tags = countBy(papers, paperTags), topics = countBy(papers, p => [p.card.category]);
   $('stat-ready').innerHTML = `${papers.length}<small>条</small>`;
-  $('stat-categories').innerHTML = `${topics.length}<small>个</small>`;
+  const folderCount = window.PaperCommunity?.folders().filter(f => !f.archived).length ?? topics.length;
+  $('stat-categories').innerHTML = `${folderCount}<small>个</small>`;
   $('stat-tags').innerHTML = `${tags.length}<small>个</small>`;
   $('stat-pending').innerHTML = `${pending().length}<small>篇</small>`;
   $('inbox-count').textContent = pending().length;
   $('management-count').textContent = `${pending().length} 篇待处理`;
   $('nav-all-count').textContent = papers.length;
-  $('nav-favorite-count').textContent = papers.filter(p => p.favorite).length;
+  $('nav-favorite-count').textContent = papers.filter(inPersonalLibrary).length;
   $('nav-pending-count').textContent = pending().length;
   document.querySelector('.agent-state').classList.toggle('is-running', state.running);
   $('agent-label').textContent = state.running ? '正在整理' : !state.agent.configured ? '整理通道未配置' : state.agent.mode === 'api' ? '自定义 API' : state.agent.mode === 'agent' ? 'Agent' : state.agent.api_configured ? 'Agent 优先 · API 备用' : 'Agent · API 未配置';
@@ -338,7 +403,11 @@ function render(routeFilters = null) {
   });
   $('catalog-categories').innerHTML = [['', papers.length], ...topics].map(([name, count]) =>
     `<a href="${esc(catalogHash({...currentFilters(), category: name, page: 1}))}"${category === name ? ' aria-current="page"' : ''}><span>${esc(name || '全部分类')}</span><span>${count}</span></a>`).join('');
-  $('tag-cloud').innerHTML = tags.slice(0, 10).map(([name]) => `<button class="chip ${tag === name ? 'active' : ''}" data-tag="${esc(name)}">${esc(name)}</button>`).join('');
+  const dynamicTags = window.PaperCommunity?.hotTags?.(folder);
+  $('tag-cloud-title').textContent = folder ? '本专题热门标签' : (dynamicTags?.length ? '研究方向热门标签' : '热门主题标签');
+  $('tag-cloud').innerHTML = dynamicTags?.length
+    ? dynamicTags.map(item => `<button class="chip ${tag === item.tag ? 'active' : ''}" data-tag="${esc(item.tag)}">${esc(item.tag)}<small>${item.count}</small></button>`).join('')
+    : tags.slice(0, 10).map(([name]) => `<button class="chip ${tag === name ? 'active' : ''}" data-tag="${esc(name)}">${esc(name)}</button>`).join('');
   $('inbox-path').textContent = $('guide-path').textContent = state.inbox || '';
   $('run').disabled = !state.agent.configured || state.running;
   $('run').textContent = state.running ? '正在整理…' : state.agent.configured ? '开始整理' : '请先配置整理方式';
@@ -352,22 +421,39 @@ function normalizePaperQuery(query) {
   }
   return /^10\.\d+\/\S+$/.test(candidate) ? candidate : query;
 }
+function inPersonalLibrary(paper) {
+  return paper.favorite || Boolean(window.PaperCommunity?.paperMetadata(paper.id)?.tags?.length);
+}
 function renderPapers() {
   const query = normalizePaperQuery($('search').value.trim()).toLowerCase();
   const year = $('year').value;
-  let papers = ready().filter(p => (!$('favorites-only').checked || p.favorite) && (!category || p.card.category === category) && (!tag || paperTags(p).includes(tag)) && (!year || (year === 'unknown' ? !p.card.year : String(p.card.year) === year)));
+  $('catalog-search-clear').hidden = !$('search').value.trim();
+  let papers = ready().filter(p => (!$('favorites-only').checked || inPersonalLibrary(p)) && (!category || p.card.category === category) && (!tag || matchesTag(p, tag)) && (!year || (year === 'unknown' ? !p.card.year : String(p.card.year) === year)) && (!window.PaperCommunity || window.PaperCommunity.filter(p)));
   const terms = query.split(/\s+/).filter(Boolean);
   papers = papers.filter(p => {
     const haystack = [p.card.title, ...p.card.authors, p.card.doi, p.card.summary, ...p.card.contributions, ...authorKeywords(p), ...paperTags(p), p.card.venue, ...readingSections.map(([key]) => p.card.reading?.[key] || ''), p.insight?.abstract?.text, ...Object.values(p.insight?.summary || {}), p.notes].join(' ').toLowerCase();
-    return terms.every(q => haystack.includes(q));
+    return terms.every(q => haystack.includes(q) || (p.card.category || '').toLowerCase().includes(q));
   });
-  if ($('sort').value === 'year') papers.sort((a,b) => (b.card.year || 0) - (a.card.year || 0));
-  if ($('sort').value === 'title') papers.sort((a,b) => a.card.title.localeCompare(b.card.title));
+  const sortBy = $('sort').value;
+  const communityMeta = id => window.PaperCommunity?.paperMetadata(id) || {score: 0, stars: 0};
+  if (sortBy === 'hot') papers.sort((a,b) => (communityMeta(b.id).score - communityMeta(a.id).score) || (communityMeta(b.id).stars - communityMeta(a.id).stars) || ((b.card.year || 0) - (a.card.year || 0)));
+  else if (sortBy === 'stars') papers.sort((a,b) => (communityMeta(b.id).stars - communityMeta(a.id).stars) || (communityMeta(b.id).score - communityMeta(a.id).score) || ((b.card.year || 0) - (a.card.year || 0)));
+  else if (sortBy === 'year') papers.sort((a,b) => (b.card.year || 0) - (a.card.year || 0));
+  else if (sortBy === 'title') papers.sort((a,b) => a.card.title.localeCompare(b.card.title));
   $('section-title').innerHTML = `${$('favorites-only').checked ? '我的收藏' : category ? esc(category) : '全部论文'} <span>${papers.length}</span>`;
   $('category-breadcrumb').textContent = category || '全部论文';
   $('catalog-description').textContent = category ? categoryDescription(category) : '可搜索作者关键词，或按主题标签筛选。';
-  $('clear-filters').hidden = !tag && !year && !query && !$('favorites-only').checked;
-  const summary = [$('favorites-only').checked && '仅看收藏', category, tag, year && (year === 'unknown' ? '年份待核对' : year + ' 年')].filter(Boolean);
+  $('clear-filters').hidden = !tag && !privateTag && !year && !query && !$('favorites-only').checked;
+  const activeFolderObj = folder ? window.PaperCommunity?.folders?.().find(f => f.id === folder) : null;
+  const summary = [
+    $('favorites-only').checked && '仅看收藏',
+    activeFolderObj?.name || folder,
+    !folder && category,
+    privateTag && `私签 #${privateTag}`,
+    tag && `标签 ${tag}`,
+    query && `关键词「${$('search').value.trim()}」`,
+    year && (year === 'unknown' ? '年份待核对' : year + ' 年')
+  ].filter(Boolean);
   $('filter-summary').hidden = !summary.length;
   $('filter-summary').textContent = `当前筛选：${summary.join(' / ')} · ${papers.length} 篇论文`;
   pageCount = Math.max(1, Math.ceil(papers.length / PAGE_SIZE));
@@ -383,6 +469,7 @@ function renderPapers() {
   $('page-summary').textContent = papers.length ? `显示 ${offset + 1}–${Math.min(offset + PAGE_SIZE, papers.length)} 条，共 ${papers.length} 条文献` : '共 0 条文献';
   $('papers-pagination').hidden = !papers.length;
   $('papers').innerHTML = papers.slice(offset, offset + PAGE_SIZE).map(p => paperCard(p)).join('') || `<div class="empty"><div class="empty-symbol">⌕</div><h3>${ready().length ? '没有找到匹配的论文' : '暂无论文'}</h3><p>${ready().length ? '试试其他关键词，或清除方向、主题标签与年份筛选。' : '论文收录后将在这里展示。'}</p></div>`;
+  window.PaperCommunity?.renderCatalog(ready(), pageView);
 }
 function relatedPapers(paper) {
   const terms = item => new Set([...topicTags(item), ...authorKeywords(item)]
@@ -417,7 +504,8 @@ function paperSource(p) {
 function paperCard(p, recommended = false) {
   const c = p.card, source = paperSource(p);
   const tags = topicTags(p).slice(0, 3);
-  return `<article class="paper-card ${recommended ? 'recommended-card' : ''}">${recommended ? '<span class="sr-only">随机推荐</span>' : ''}<div class="card-top"><span class="category-label">${recommended || !category ? esc(c.category) : ''}</span><span class="card-year">${c.year || '年份未注明'}</span><button class="favorite ${p.favorite ? 'on' : ''}" data-favorite="${p.id}" aria-label="${p.favorite ? '取消收藏' : '收藏'}：${esc(c.title)}" aria-pressed="${p.favorite}"><svg class="icon" aria-hidden="true"><use href="#icon-star"/></svg></button></div><button class="card-title" data-open="${p.id}">${esc(c.title)}</button><div class="authors" title="${esc(c.authors.join(' · '))}">${esc(c.authors.join(' · ') || '作者未注明')}</div><p class="summary">${esc(p.insight?.summary?.overview || c.reading?.takeaway || c.summary)}</p>${tags.length ? `<div class="card-tags"><span class="card-tag-label">主题标签</span>${tags.map(t => `<button class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}<div class="card-bottom"><span class="journal" title="${esc(c.venue)}">${esc(c.venue || '')}</span><div class="card-links">${p.bibliography?.fulltext_policy === 'restricted' ? '<span class="source-unavailable">原件限阅</span>' : ''}<button data-open="${p.id}">详情</button>${source ? `<a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${source.local ? '阅读原文' : '论文来源'}</a>` : p.bibliography?.fulltext_policy === 'restricted' ? '' : '<span class="source-unavailable">暂无原文</span>'}</div></div></article>`;
+  const header = window.PaperCommunity?.cardHeader(p) || `<div class="card-top"><span class="category-label">${recommended || !category ? esc(c.category) : ''}</span><span class="card-year">${c.year || '年份未注明'}</span><button class="favorite ${p.favorite ? 'on' : ''}" data-favorite="${p.id}" aria-label="${p.favorite ? '取消收藏' : '收藏'}：${esc(c.title)}" aria-pressed="${p.favorite}"><svg class="icon" aria-hidden="true"><use href="#icon-bookmark"/></svg></button></div>`;
+  return `<article class="paper-card ${recommended ? 'recommended-card' : ''}">${recommended ? (window.PaperCommunity ? '' : '<span class="sr-only">随机推荐</span>') : ''}${header}<button class="card-title" title="${esc(c.title)}" data-open="${p.id}">${esc(c.title)}</button><div class="authors" title="${esc(c.authors.join(' · '))}">${esc(c.authors.join(' · ') || '作者未注明')}</div><p class="summary">${esc(p.insight?.summary?.overview || c.reading?.takeaway || c.summary)}</p>${tags.length ? `<div class="card-tags"><span class="card-tag-label">主题标签</span>${tags.map(t => `<button class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}<div class="card-bottom"><span class="journal" title="${esc(c.venue)}">${esc(c.venue || '')}</span><div class="card-links">${p.bibliography?.fulltext_policy === 'restricted' ? '<span class="source-unavailable">原件限阅</span>' : ''}<button data-open="${p.id}">详情</button>${source ? `<a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${source.local ? '阅读原文' : '论文来源'}</a>` : p.bibliography?.fulltext_policy === 'restricted' ? '' : '<span class="source-unavailable">暂无原文</span>'}</div></div>${window.PaperCommunity?.cardExtras(p) || ''}</article>`;
 }
 
 function renderInbox() {
@@ -444,12 +532,81 @@ function abstractTextForDisplay(abstract) {
 }
 
 const cardVersion = p => p?.card ? `${p.id}:${p.card.updated_at || p.updated}:${p.insight?.updated_at || ""}` : null;
-function openPaper(id, keepPosition = false) {
+let renderedReaderFolder = '';
+let readerTrigger = null;
+let readerOrigin = '';
+function readerHash(paperId, folderId = '') {
+  const params = new URLSearchParams();
+  if (paperId) params.set('paper', paperId);
+  if (folderId) params.set('folder', folderId);
+  return '#reader' + (params.size ? '?' + params.toString() : '');
+}
+function rememberReaderOrigin() {
+  if (!$('detail').open) {
+    readerTrigger = document.activeElement;
+    readerOrigin = window.location.hash || '';
+  }
+}
+function leaveReaderPage() {
+  if ($('detail').open) $('detail').close();
+}
+function handleReaderClose() {
+  if ($('detail').open) return;
+  rememberNote();
+  window.PaperLens?.stop();
+  const paperId = selected;
+  selected = null;
+  renderedReaderFolder = '';
+  renderedCardVersion = null;
+  if (readRoute().reader) {
+    window.history.replaceState(null, '', '#discover');
+  } else if (readerOrigin === (window.location.hash || '') && readerTrigger && !readerTrigger.isConnected && paperId) {
+    // A refresh can replace the card while the native dialog is open.
+    const cards = document.querySelectorAll('[data-open]');
+    Array.from(cards).find(card => card.dataset.open === paperId && !card.closest('dialog') && card.getClientRects().length)?.focus({preventScroll: true});
+  }
+  readerTrigger = null;
+  readerOrigin = '';
+}
+function refreshOpenReader() {
+  if (!$('detail').open) return;
+  const route = readRoute();
+  if (route.reader) showReaderPage(route.paperId, route.folderId);
+  else if (selected && cardVersion(state.papers.find(p => p.id === selected)) !== renderedCardVersion) openPaper(selected, true);
+}
+function showReaderPage(paperId, folderId = '') {
+  const papers = ready();
+  const paper = paperId ? papers.find(item => item.id === paperId) : papers[0];
+  if (!paper) {
+    rememberReaderOrigin();
+    rememberNote();
+    window.PaperLens?.stop();
+    selected = null;
+    renderedCardVersion = null;
+    renderedReaderFolder = '';
+    $('detail-content').innerHTML = '<h2 class="reader-empty" id="detail-title">' +
+      (paperId ? '这篇论文不在当前文献库中。' : '文献库暂时没有可阅读的论文。') + '</h2>';
+    if (!$('detail').open) $('detail').showModal();
+    return;
+  }
+  if (!paperId) window.history.replaceState(window.history.state, '', readerHash(paper.id, folderId));
+  if (selected !== paper.id || renderedReaderFolder !== folderId || renderedCardVersion !== cardVersion(paper) || !$('detail').open) {
+    openPaper(paper.id, selected === paper.id, folderId);
+  }
+}
+function openPaper(id, keepPosition = false, preferredFolderId = null) {
   const p = state.papers.find(p => p.id === id);
   if (!p?.card) return;
+  rememberReaderOrigin();
   rememberNote();
   const scroll = keepPosition && selected === id ? $('detail').scrollTop : 0;
+  const route = readRoute();
+  const retainedFolder = keepPosition && selected === id ? renderedReaderFolder : '';
+  renderedReaderFolder = preferredFolderId ?? (retainedFolder || folder || route.previewFolder || '');
   selected = id;
+  if (route.reader && (route.paperId !== id || route.folderId !== renderedReaderFolder)) {
+    window.history.replaceState(window.history.state, '', readerHash(id, renderedReaderFolder));
+  }
   renderedCardVersion = cardVersion(p);
   const c = p.card, r = c.reading || {}, insight = p.insight, pdf = `${API_BASE}/api/papers/${id}/pdf`, source = paperSource(p), sections = [];
   const fieldNames = {title: '标题', authors: '作者', year: '年份', venue: '会议 / 期刊', summary: '核心摘要', contributions: '主要贡献', limitations: '适用范围与局限', doi: 'DOI', 'reading.takeaway': '研究速览', 'reading.result_table': '实验对照', 'reading.resources': '研究资源', ...Object.fromEntries(readingSections.map(([key, title]) => ['reading.' + key, title]))};
@@ -521,6 +678,139 @@ function openPaper(id, keepPosition = false) {
     <div class="reader-columns"><main class="reader-article">${!insight && r.takeaway ? `<div class="reading-takeaway"><p>${esc(r.takeaway)}</p>${citations('reading.takeaway')}</div>` : ''}<div class="reading-update" ${!canManage() || p.bibliography_only ? 'hidden' : ''}><p id="reading-status" role="status"></p><button class="secondary" id="generate-reading" ${!canManage() || p.bibliography_only ? 'hidden' : ''} ${state.running || !state.agent.configured || !p.available ? 'disabled' : ''}>${hasReading(c) ? '更新详细解读' : '生成详细解读'}</button></div>${article}</main>
     <aside class="reader-aside"><div class="reader-aside-inner"><nav class="reader-toc" aria-label="本篇阅读目录"><p>目录</p>${sections.map(([key, title]) => `<button data-section="reader-${key}">${esc(title)}</button>`).join('')}</nav><div class="reader-facts"><h3>文献信息</h3><dl><dt>发表年份</dt><dd>${c.year || '未注明'}</dd>${c.doi ? `<dt>DOI</dt><dd><a href="https://doi.org/${esc(encodeURIComponent(c.doi))}" target="_blank" rel="noopener noreferrer">${esc(c.doi)}</a></dd>` : ''}<dt>更新时间</dt><dd>${date(insight?.updated_at || c.updated_at || p.updated)}</dd></dl><details><summary>文件信息</summary><p>${esc(p.filename)}</p>${canManage() && p.pdf ? `<p>位置：${esc(p.pdf)}</p>` : ''}<p>SHA-256：${id}</p></details></div></div></aside></div>`;
   if (!$('detail').open) $('detail').showModal();
+  if (window.PaperLens && window.PaperCommunity) {
+    $('detail').classList.add('pi-reader');
+    $('close-detail').textContent = '‹ 返回';
+    const content = $('detail-content');
+    const header = content.querySelector('.reader-header');
+
+    header.querySelector('.eyebrow')?.remove();
+    header.querySelector('.reader-byline')?.remove();
+    header.querySelector('.review-note')?.remove();
+    header.insertAdjacentHTML('beforeend', window.PaperCommunity.cardExtras(p, true));
+
+    const membershipsRow = header.querySelector('.pc-memberships:not(.pc-private-tags)');
+    const badges = document.createElement('div');
+    badges.className = 'pi-badges';
+    const venueLabel = [c.year, c.venue].filter(Boolean).join(' · ');
+    if (venueLabel) {
+      const vb = document.createElement('span');
+      vb.className = 'pi-badge pi-badge-venue';
+      vb.textContent = venueLabel;
+      badges.append(vb);
+    }
+    if (membershipsRow) {
+      membershipsRow.querySelectorAll('.pc-membership').forEach(link => {
+        link.textContent = link.textContent.replace(/^＋/, '');
+        badges.append(link);
+      });
+      membershipsRow.remove();
+    }
+    const codeResource = r.resources?.find(item => item.kind === 'code' && externalURL(item.url));
+    if (codeResource) {
+      const cb = document.createElement('a');
+      cb.className = 'pi-badge pi-badge-code';
+      cb.href = externalURL(codeResource.url);
+      cb.target = '_blank';
+      cb.rel = 'noopener noreferrer';
+      cb.textContent = '</> Code available ↗';
+      badges.append(cb);
+    }
+    const kwSeen = new Set();
+    [...topicTags(p), ...authorKeywords(p)].forEach(kw => {
+      const trimmed = String(kw || '').trim();
+      const key = trimmed.toLowerCase();
+      if (!trimmed || kwSeen.has(key) || kwSeen.size >= 6) return;
+      const idx = kwSeen.size;
+      kwSeen.add(key);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'pi-badge ' + (idx % 2 === 0 ? 'pi-kw-warm' : 'pi-kw-violet');
+      chip.dataset.detailTag = trimmed;
+      chip.textContent = trimmed;
+      badges.append(chip);
+    });
+    const authorsNode = header.querySelector('.detail-authors');
+    authorsNode?.after(badges);
+
+    const hasOriginalAbstract = insight?.abstract?.status === 'available' && Boolean(insight.abstract.text?.trim());
+    const abstractText = hasOriginalAbstract ? abstractTextForDisplay(insight.abstract) : (c.summary || '');
+    const actionsNode = header.querySelector('.detail-actions');
+    if (abstractText.trim()) {
+      const absBlock = document.createElement('div');
+      absBlock.className = 'pi-abstract-block';
+      const absLabel = document.createElement('h3');
+      absLabel.className = 'pi-abstract-label';
+      absLabel.textContent = hasOriginalAbstract ? 'ABSTRACT' : 'SUMMARY';
+      const absBody = document.createElement('div');
+      absBody.className = 'pi-abstract-body';
+      if (hasOriginalAbstract && ['en', 'zh'].includes(insight.abstract.language)) absBody.lang = insight.abstract.language;
+      absBody.innerHTML = paragraphs(abstractText);
+      absBlock.append(absLabel, absBody);
+      if (abstractText.length > 1000) {
+        absBody.classList.add('is-collapsed');
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'pi-abstract-toggle';
+        toggle.textContent = '展开完整摘要';
+        toggle.addEventListener('click', () => {
+          const collapsed = absBody.classList.toggle('is-collapsed');
+          toggle.textContent = collapsed ? '展开完整摘要' : '收起摘要';
+        });
+        absBlock.append(toggle);
+      }
+      badges.after(absBlock);
+    }
+
+    const tools = header.querySelector('.pc-extra .pc-card-buttons');
+    if (tools && actionsNode) {
+      tools.querySelectorAll('.pc-action').forEach(btn => actionsNode.append(btn));
+      tools.remove();
+    }
+    const privateTags = header.querySelector('.pc-private-tags');
+    if (privateTags) {
+      privateTags.className = 'pi-private-tags';
+      const prefix = document.createElement('span');
+      prefix.textContent = '我的私签';
+      privateTags.prepend(prefix);
+      header.append(privateTags);
+    }
+    const recQuote = header.querySelector('.pc-quote');
+    if (recQuote) {
+      recQuote.className = 'pi-rec-quote';
+      header.append(recQuote);
+    }
+    header.querySelector('.pc-extra')?.remove();
+
+    header.insertAdjacentHTML('afterend', '<section id="paper-lens" tabindex="-1" aria-label="AI 精读分析"></section>');
+    const articleNode = content.querySelector('.reader-article');
+    if (articleNode) {
+      ['reader-author-keywords', 'reader-topic-tags', 'reader-abstract', 'reader-summary', 'reader-index-summary', 'reader-chinese-summary']
+        .forEach(secId => articleNode.querySelector('#' + secId)?.remove());
+      articleNode.querySelector('.reading-takeaway')?.remove();
+      const notesSec = articleNode.querySelector('#reader-notes');
+      const remaining = [...articleNode.querySelectorAll('section.detail-section')].filter(sec => sec !== notesSec);
+      if (notesSec) {
+        notesSec.classList.add('pi-notes-card');
+        articleNode.prepend(notesSec);
+      }
+      if (remaining.length) {
+        const more = document.createElement('details');
+        more.className = 'pi-more-details';
+        const moreSum = document.createElement('summary');
+        moreSum.textContent = '更多文献线索与档案信息';
+        more.append(moreSum);
+        remaining.forEach(sec => more.append(sec));
+        articleNode.append(more);
+      } else if (!notesSec) {
+        content.querySelector('.reader-columns')?.remove();
+      }
+    }
+
+    window.PaperLens.open(p);
+  } else {
+    $('detail').classList?.remove('pi-reader');
+  }
   $('detail').scrollTop = scroll;
   updateReadingStatus();
   if (state.running) startReadingPoll();
@@ -556,7 +846,9 @@ document.addEventListener('click', async event => {
   try {
     if (b.dataset.tag) navigateCatalog({... (pageView === 'catalog' ? currentFilters() : {}), tag: tag === b.dataset.tag ? '' : b.dataset.tag, page: 1});
     if (b.dataset.detailTag) navigateCatalog({tag: b.dataset.detailTag});
-    if (b.dataset.open) openPaper(b.dataset.open);
+    if (b.dataset.open) {
+      openPaper(b.dataset.open);
+    }
     if (b.dataset.section || b.dataset.evidence) {
       if (b.dataset.evidence) $('evidence-details').open = true;
       const target = $(b.dataset.section || 'evidence-' + b.dataset.evidence);
@@ -584,7 +876,7 @@ document.addEventListener('click', async event => {
       } else {
         if (p.favorite) localFavorites.delete(p.id); else localFavorites.add(p.id);
         p.favorite = localFavorites.has(p.id);
-        try { window.localStorage?.setItem(FAVORITES_KEY, JSON.stringify([...localFavorites])); }
+        try { window.localStorage?.setItem(activeFavoritesKey, JSON.stringify([...localFavorites])); }
         catch { toast('收藏仅在本次浏览中保留'); }
         render();
       }
@@ -602,21 +894,25 @@ document.addEventListener('click', async event => {
     }
   } catch (e) { toast(e.message); b.disabled = false; }
 });
-$('detail').addEventListener('close', () => { rememberNote(); });
 $('detail').addEventListener('input', e => { if (e.target.id === 'notes') { noteDrafts.set(selected, e.target.value); $('notes-status').textContent = '有未保存的修改'; } });
-$('search').addEventListener('input', () => {clearTimeout(searchTimer); searchTimer = setTimeout(() => navigateCatalog({...currentFilters(), page: 1}, true, false), 120);});
+$('search').addEventListener('input', () => {clearTimeout(searchTimer); $('catalog-search-clear').hidden = !$('search').value.trim(); searchTimer = setTimeout(() => navigateCatalog({...currentFilters(), page: 1}, true, false), 120);});
+$('search').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); clearTimeout(searchTimer); navigateCatalog({...currentFilters(), page: 1}, false, false); } });
+$('catalog-search-submit').onclick = () => { clearTimeout(searchTimer); navigateCatalog({...currentFilters(), page: 1}, false, false); };
+$('catalog-search-clear').onclick = () => { clearTimeout(searchTimer); $('search').value = ''; navigateCatalog({...currentFilters(), query: '', page: 1}, false, false); };
 $('year').onchange = $('sort').onchange = $('favorites-only').onchange = () => navigateCatalog({...currentFilters(), page: 1}, false, false);
 $('category').onchange = () => navigateCatalog({...currentFilters(), category: $('category').value, page: 1}, false, false);
-$('clear-filters').onclick = () => navigateCatalog({category}, false, false);
+$('clear-filters').onclick = () => navigateCatalog({category: folder ? '' : category, folder, sort: $('sort').value}, false, false);
 $('discovery-search-form').onsubmit = event => { event.preventDefault(); navigateCatalog({query: $('discovery-search').value.trim()}); };
-$('shuffle-recommendations').onclick = () => { recommendedPapers(true); renderDiscovery(); };
+if (!window.PaperCommunity) $('shuffle-recommendations').onclick = () => { recommendedPapers(true); renderDiscovery(); };
 $('papers-prev').onclick = () => { if (currentPage > 1) navigateCatalog({...currentFilters(), page: currentPage - 1}); };
 $('papers-next').onclick = () => { if (currentPage < pageCount) navigateCatalog({...currentFilters(), page: currentPage + 1}); };
 window.addEventListener('hashchange', () => applyRoute(true));
 $('grid-view').onclick = () => {$('papers').classList.remove('list'); $('grid-view').classList.add('selected'); $('list-view').classList.remove('selected'); $('grid-view').setAttribute('aria-pressed', 'true'); $('list-view').setAttribute('aria-pressed', 'false');};
 $('list-view').onclick = () => {$('papers').classList.add('list'); $('list-view').classList.add('selected'); $('grid-view').classList.remove('selected'); $('grid-view').setAttribute('aria-pressed', 'false'); $('list-view').setAttribute('aria-pressed', 'true');};
 $('guide-button').onclick = () => { if (canManage()) $('guide').showModal(); };
-$('close-guide').onclick = () => $('guide').close(); $('close-detail').onclick = () => $('detail').close();
+$('guide-open-upload').onclick = () => { $('guide').close(); window.PaperUpload?.open(); };
+$('close-guide').onclick = () => $('guide').close(); $('close-detail').onclick = leaveReaderPage;
+$('detail').addEventListener('close', handleReaderClose);
 $('refresh').onclick = () => refresh();
 if ($('retry-papers')) $('retry-papers').onclick = () => refresh();
 $('copy-path').onclick = async () => {try {await navigator.clipboard.writeText(state.inbox); toast('路径已复制');} catch {toast('请手动复制上方路径');}};
@@ -624,8 +920,19 @@ $('scan').onclick = async () => { $('scan').disabled = true; try {const r = awai
 $('run').onclick = async () => {try {await api('/api/run', {method:'POST',body:'{}'}); toast('整理任务已启动'); await refresh(true);} catch(e){toast(e.message);}};
 $('login-form').onsubmit = async e => {e.preventDefault(); try {await api('/api/login', {method:'POST',body:JSON.stringify({password:$('password').value})}); $('password').value=''; $('login').close(); await refresh(true);} catch(error){$('login-error').textContent=error.message;}};
 $('login').addEventListener('cancel', e => e.preventDefault());
-document.addEventListener('keydown', e => {if (e.key === '/' && pageView !== 'workspace' && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName) && !document.activeElement.isContentEditable && !$('detail').open && !$('guide').open && !$('login').open && !$('provider-settings').open) {e.preventDefault(); $(pageView === 'graph' ? 'graph-query' : pageView === 'discover' ? 'discovery-search' : 'search').focus();}});
-setInterval(() => {if (!$('login').open && !$('detail').open && !document.hidden) refresh(true);}, 30000);
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || !['discover','catalog','graph'].includes(pageView) ||
+      ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName) ||
+      document.activeElement.isContentEditable || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  $(pageView === 'graph' ? 'graph-query' : pageView === 'discover' ? 'discovery-search' : 'search').focus();
+});
+window.PaperCommunity?.init({api, refresh, openPaper, navigateCatalog, paperCard, paperSource, toast, currentFilters, getPapers: ready, onChange: () => {
+  render();
+  if ($('detail').open && selected) openPaper(selected, true);
+}});
+window.PaperUpload?.init({api, refresh, getPapers: ready, folders: () => window.PaperCommunity?.folders() || [], navigateCatalog, currentFilters});
+setInterval(() => {if (!document.querySelector('dialog[open]') && !document.hidden) refresh(true);}, 30000);
 refresh(true);
 
 function describeProvider() {

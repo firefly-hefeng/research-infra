@@ -1,6 +1,7 @@
 /* Reproduce independent reading filters with synthetic reports; no model or report writes. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const {assets, browserOptions, teamFixture} = require('./browser_fixture.cjs');
 const path = require('node:path');
 const http = require('node:http');
 const {chromium} = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
@@ -53,7 +54,9 @@ const server=http.createServer((request,response)=>{
     const filename=url.pathname.endsWith('/1')?'evidence.txt':url.pathname.endsWith('/2')?'results.pdf':'2026-11-14.md';
     response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'});return response.end('synthetic source bytes');
   }
-  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|team-reading\.css|notebook-reading\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  const extra = teamFixture(url.pathname);
+  if (extra) return json(extra);
+  let filename=url.pathname==='/progress/'?'index.html':assets.get(url.pathname);
   if(url.pathname==='/platform-theme.css')filename='../../research-data-center-next/static/platform-theme.css';
   if(url.pathname==='/astronomy/hubble-1024.webp')filename='../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if(!filename){response.writeHead(404);return response.end();}
@@ -63,7 +66,7 @@ const server=http.createServer((request,response)=>{
 
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const base='http://127.0.0.1:'+server.address().port, browser=await chromium.launch({headless:true});
+  const base='http://127.0.0.1:'+server.address().port, browser=await chromium.launch(browserOptions);
   try {
     for(const width of [1440,592,390,320]) {
       revision=1;failDaily=false;deferred=false;stress=false;slowWeekly=slowDaily=false;
@@ -119,25 +122,31 @@ async function main(){
       assert.equal(await page.locator('#activity-weekly-status').innerText(),'');
       assert.equal(await page.locator('#weekly-archive').getAttribute('open'),null);
 
-      const primary = page.getByRole('navigation', { name: '科研工作区' });
+      const primary = page.getByRole('navigation', { name: '科研工作区', includeHidden:true });
+      const menu = page.getByRole('button', {name:'工作区菜单'});
+      const compactNav = await menu.isVisible();
+      if (compactNav) await menu.click();
       const navigation = page.getByRole('navigation', { name: '科研进度导航' });
-      const teamLink = primary.getByRole('link', { name: '团队进度' });
-      const menu=page.getByRole('button',{name:'工作区菜单'});
-      if (await menu.isVisible()) await menu.click();
+      const teamLink = primary.getByRole('link', { name: '团队进度', includeHidden:true });
       assert.deepEqual(await primary.getByRole('link').allTextContents(),
         ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '原点文档']);
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
       assert.equal(await navigation.getByRole('link', { name: '进度总览' }).getAttribute('aria-current'), 'page');
-      const rail = await primary.boundingBox();
+      assert.ok(await teamLink.isVisible());
+      if (compactNav) {
+        assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+        await menu.click();
+        assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+        assert.ok(await primary.isHidden());
+      }
+      const tabs = await navigation.boundingBox();
       const workspace = await page.locator('.progress-workspace').boundingBox();
-      assert.ok(rail.width>0 && workspace.x<=1 && workspace.width>=width-1,'content uses the full viewport below the Hub header');
-      if (await menu.isVisible()) { await menu.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false'); }
-      else assert.ok(rail.y+rail.height<=workspace.y+1,'global navigation precedes the workspace');
+      assert.ok(tabs.y + tabs.height <= workspace.y + 1, 'progress navigation sits above the workspace');
       const sidebar = await page.locator('progress-sidebar').elementHandle();
-      const directionsLink = navigation.getByRole('link', { name: '研究方向' });
-      await directionsLink.click();
-      await page.locator('#view-directions').waitFor();
-      assert.equal(await directionsLink.getAttribute('aria-current'), 'page');
+      const resultsLink = navigation.getByRole('link', { name: '成果管理' });
+      await resultsLink.click();
+      await page.locator('#view-research').waitFor();
+      assert.equal(await resultsLink.getAttribute('aria-current'), 'page');
       const dailyLink = navigation.getByRole('link', { name: '提交日报' });
       await dailyLink.click();
       await page.locator('#view-daily').waitFor();

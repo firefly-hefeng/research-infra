@@ -1,0 +1,3 @@
+# index.html versions browser assets by the SHA-256 of their served bytes.
+*.css text eol=lf
+*.js text eol=lf

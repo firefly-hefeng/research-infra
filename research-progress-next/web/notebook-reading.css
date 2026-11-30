@@ -1,90 +1,150 @@
-/* The output is the unit of observation. Keep its measurements and provenance together. */
+/* Notebook scopes are selected once. The directory and reader share the same selected output. */
+#view-notebooks {
+  --book-border:#dde1e8;
+  --book-muted:#556071;
+  --book-accent:#504b8a;
+  --book-inset:clamp(.8rem,1.5vw,1.4rem);
+}
+#view-notebooks .page-heading {margin-bottom:.8rem}
 #view-notebooks > .notebook-selectors {
-  display: grid;
-  grid-template-columns: minmax(0,2fr) minmax(9rem,1fr);
-  max-width: 63rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  display:grid;grid-template-columns:minmax(0,22rem) minmax(7rem,13rem);
+  gap:.6rem 1.4rem;padding:0;border:0;background:none;box-shadow:none;
 }
+#view-notebooks > .notebook-selectors label {
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:.5rem;
+}
+#view-notebooks select {height:2.15rem;font:inherit;text-overflow:ellipsis}
 #view-notebooks > .notebook-selectors select {width:100%}
-#notebook-status {margin:.6rem 0 1.1rem;color:#526073;font-variant-numeric:tabular-nums}
+#notebook-snapshot {font-size:.8rem;margin:0 0 .55rem;color:var(--book-muted)}
+#notebook-status {margin:.55rem 0 .85rem;font-size:.82rem;color:var(--book-muted);font-variant-numeric:tabular-nums}
 #notebook-workspace {gap:.85rem}
-.notebook-auto {background:white}
-.notebook-auto > :first-child,.notebook-auto > .capture-header {margin-top:0}
-.capture-header {
-  display:flex;justify-content:space-between;align-items:center;gap:.6rem 1rem;
-  padding-bottom:.8rem;border-bottom:1px solid #e2e6ec;
+#notebook-workspace .panel {border:1px solid var(--book-border);border-radius:10px;background:white;box-shadow:none}
+#notebook-workspace .notebook-auto:has(.output-browser) {padding:0}
+#notebook-workspace .capture-header {
+  display:flex;align-items:center;gap:.55rem;padding:.62rem var(--book-inset);
+  background:#f7f8fa;border-bottom:1px solid var(--book-border);border-radius:10px 10px 0 0;
 }
-.capture-header h2,.capture-selectors {margin:0}
-.capture-header .capture-selectors {min-width:0;max-width:65%}
-.capture-selectors label {display:flex;align-items:center;gap:.6rem;white-space:nowrap}
-.capture-selectors select {width:min(28rem,100%);text-overflow:ellipsis}
-.observation-heading {padding:1.15rem 0 .9rem;align-items:center}
-.observation-heading h3 {font-size:clamp(1.16rem,2vw,1.6rem);line-height:1.28;letter-spacing:-.025em;margin:.2rem 0}
-.observation-context {font-weight:650;color:#435168;font-size:.82rem}
-.observation-dateline {font-size:.8rem;color:#586577;font-variant-numeric:tabular-nums}
-.observation-heading .hub-tag {padding:.2rem .5rem;line-height:1.4}
-.observation-readings {
-  display:grid;grid-template-columns:minmax(0,2.4fr) minmax(13rem,1fr);
-  align-items:start;gap:clamp(1rem,2.4vw,2rem);
+.capture-header h2 {margin:0;font-size:1rem;line-height:1.4}
+#notebook-workspace .capture-header h2 {margin:0}
+.output-count {
+  color:#525b6b;background:#e9ebf0;border-radius:4px;padding:0 .34rem;
+  font:600 .72rem/1.6 ui-monospace,monospace;
 }
-.observation-readings > :only-child {grid-column:1/-1}
-.observation-readings {margin-bottom:.85rem}
-.observation-readings > * {min-width:0}
-.observation-card h4 {margin:0;color:#253041;font-size:.98rem;line-height:1.5;font-weight:670}
-.observation-card .run-plot {background:white;border-color:#d5dce6;margin:0;padding:clamp(.65rem,1.4vw,1.15rem)}
-.observation-plot-heading {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.45rem .75rem}
-.observation-plot-heading label {display:flex;align-items:center;gap:.5rem;font-size:.78rem}
-.observation-plot-heading select {width:fit-content;max-width:100%;text-overflow:ellipsis}
-.curve-reading {display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem .8rem;padding:.55rem 0}
-.curve-series-name {font-weight:650;color:#394454}
-.curve-range {color:#505d71;font-size:.83rem;font-variant-numeric:tabular-nums}
-.curve-endpoints {display:flex;flex-wrap:wrap;gap:.3rem .85rem;margin:0;font-size:.84rem}
-.curve-endpoints > div {display:inline-flex;align-items:baseline;gap:.3rem}
-.curve-endpoints dt {color:#566477}
-.curve-endpoints dd {color:#263447;margin:0;font-variant-numeric:tabular-nums;font-weight:650}
-.observation-card .run-legend {color:#38465a}
-.observation-card .run-plot svg {max-height: none}
-.observation-card .observation-metrics {padding:.8rem 1rem;background:#f8fafc;border:1px solid #dce2e9;border-radius:8px}
-.observation-metrics .metric-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));margin:.4rem 0 0;gap:0 .8rem}
-.observation-metrics .metric-cards > div {border:0;border-radius:0;border-top:1px solid #dee4eb;background:transparent;padding:.55rem 0}
-.observation-metrics .metric-cards dt {display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;color:#465267;font-size:.8rem}
-.observation-metrics .metric-cards dt code {font-size:.72rem;color:#536275;background:transparent;padding:0}
-.observation-metrics .metric-cards dd {font-size:clamp(1.16rem,1.65vw,1.55rem);line-height:1.25}
-.observation-metrics .run-files,.observation-metrics .metric-note,.capture-limit {font-size:.82rem;color:#546073}
-.capture-limit,.metric-note {line-height:1.5;margin:.45rem 0 0}
-.capture-limit {padding:.35rem 0 .35rem .65rem;border-left:3px solid #d1a243}
-.observation-evidence {margin:1rem 0 .6rem}
-.observation-evidence h4 {margin-bottom:.42rem}
-.observation-evidence .run-files {padding:.48rem 0}
-.observation-evidence summary {font-size:.9rem}
-.fact-preview {margin-left:.65rem;color:#556376;font-size:.8rem;font-weight:400}
-.observation-reference > .secondary {display:inline-block}
+.capture-header .capture-selectors {margin:0 0 0 auto;padding:0;min-width:0;max-width:61%}
+.capture-selectors label {display:flex;align-items:center;gap:.55rem;white-space:nowrap}
+.capture-selectors select {width:min(20rem,100%)}
+.output-browser {display:grid;grid-template-columns:clamp(12rem,19vw,16rem) minmax(0,1fr);align-items:stretch}
+.output-directory {min-width:0;background:#fbfbfd;border-right:1px solid var(--book-border);padding:.4rem}
+.output-list {
+  margin:0;padding:0;list-style:none;max-height:33rem;overflow:auto;
+  scrollbar-width:thin;scrollbar-color:#d1d5df transparent;
+}
+.output-file {
+  width:100%;display:grid;grid-template-columns:.86rem minmax(0,1fr);align-items:baseline;
+  gap:.15rem .48rem;padding:.55rem .45rem;border:1px solid transparent;border-radius:5px;
+  background:transparent;color:#344054;font-size:.8rem;text-align:left;cursor:pointer;line-height:1.4;
+}
+.output-file::before {
+  content:'';grid-column:1;grid-row:1/span 2;align-self:start;margin-top:.22rem;width:.76rem;height:.56rem;
+  border:1px solid #89869c;border-radius:2px;box-shadow:inset 0 2px 0 #d9d8e5;
+}
+.output-file span {overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.output-file small {grid-column:2;font-size:.68rem;color:var(--book-muted)}
+.output-file:hover {background:#f0f1f5}
+.output-file[aria-current] {border-color:#d9d7e9;background:#edecf8;color:#423d76}
+.output-file[aria-current] span {font-weight:650}
+.output-file:focus-visible {outline:2px solid var(--book-accent);outline-offset:-2px}
+.output-directory > .secondary {width:100%;margin:.35rem 0 0;padding:.35rem;font-size:.76rem}
+.output-directory .workspace-status {display:block;padding:0 .3rem;font-size:.75rem}
+.output-directory .workspace-status:empty {display:none}
+.output-reader {min-width:0;padding:var(--book-inset)}
+.observation-heading {display:flex;align-items:baseline;gap:.35rem .8rem;justify-content:space-between;flex-wrap:wrap;padding:0 0 .7rem}
+.observation-heading > div {min-width:0}
+.observation-heading h3 {margin:0;color:#24283b;font-size:clamp(1.05rem,1.6vw,1.46rem);line-height:1.35;letter-spacing:-.02em;overflow-wrap:anywhere}
+.observation-heading .observation-dateline {margin:.18rem 0 0;font-size:.76rem;line-height:1.4;color:var(--book-muted)}
+.observation-heading .observation-state {border:0;background:#f0f1f4;color:#596173;font-size:.71rem;white-space:nowrap}
+.observation-state[data-state=finished] {background:#e9f5ec;color:#216346}
+.observation-state[data-state=running] {background:#e4effd;color:#24548a}
+.observation-state[data-state=failed] {background:#fcecee;color:#9c3446}
+.observation-readings {display:grid;grid-template-columns:minmax(0,1fr);gap:.85rem}
+.observation-card h4 {margin:0;color:#394152;font-size:.86rem;line-height:1.45;font-weight:660}
+.observation-card .observation-metrics {min-width:0;padding:.5rem 0;border-block:1px solid var(--book-border)}
+.observation-metrics .metric-cards {
+  display:flex;align-items:stretch;margin:.2rem 0;gap:0;flex-wrap:wrap;
+}
+.observation-metrics .metric-cards > div {flex:1 1 7rem;border:0;background:none;padding:.28rem .65rem .28rem 0;border-radius:0}
+.observation-metrics .metric-cards dt {display:flex;align-items:baseline;flex-wrap:wrap;gap:0 .3rem;font-size:.73rem;color:#596173;line-height:1.35}
+.observation-metrics .metric-cards dt code {font-size:.66rem;white-space:normal;background:none;padding:0;color:#676e7a}
+.observation-metrics .metric-cards dd {margin:.12rem 0 0;font-size:clamp(1.05rem,1.54vw,1.32rem);line-height:1.25;letter-spacing:-.025em;color:#252a3d}
+.observation-metrics .run-files {border:0;padding:0}
+.observation-metrics .run-files summary,.observation-metrics .muted,.metric-note,.capture-limit {font-size:.76rem;color:var(--book-muted)}
+.metric-note,.capture-limit {line-height:1.5;margin:.4rem 0 0}
+.capture-limit {margin:0 0 .55rem;padding-left:.6rem;border-left:3px solid #d6a543}
+.observation-card .run-plot {background:#fff;border-color:var(--book-border);margin:0;padding:.65rem .8rem;border-radius:7px}
+.observation-plot-heading {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.3rem .55rem}
+.observation-plot-heading label {display:flex;align-items:center;gap:.4rem;font-size:.75rem}
+.observation-plot-heading select {width:fit-content;max-width:100%}
+.curve-reading,.curve-endpoints,.curve-endpoints > div {display:flex;flex-wrap:wrap;align-items:baseline}
+.curve-reading {gap:.15rem .65rem;padding:.4rem 0}
+.curve-series-name {font-weight:650}
+.curve-range,.curve-endpoints {color:var(--book-muted);font-size:.77rem;font-variant-numeric:tabular-nums}
+.curve-endpoints {gap:.15rem .65rem;margin:0}
+.curve-endpoints > div {gap:.24rem}
+.curve-endpoints dd {margin:0;font-weight:650;color:#263447}
+.observation-card .run-plot svg {max-height:none}
+.observation-evidence {margin:.9rem 0 .6rem}
+.observation-evidence h4 {margin-bottom:.3rem}
+.observation-evidence .run-files {border-top:1px solid #eaecf1;padding:.38rem 0}
+.observation-evidence summary {font-size:.83rem}
+.fact-preview {margin-left:.55rem;color:var(--book-muted);font-size:.75rem;font-weight:400}
+.observation-card > .secondary {display:inline-block;padding:.35rem .6rem;font-size:.8rem}
+.notebook-auto:has(.output-browser) > .run-files {margin:0;border-top:1px solid var(--book-border);padding:.6rem var(--book-inset);font-size:.82rem}
 .notebook-section,.notebook-editor {min-width:0}
 .run-files pre {max-width:100%;overflow-x:auto}
-@media(max-width:860px) {
-  .observation-readings {grid-template-columns:minmax(0,1fr)}
-  .observation-metrics .metric-cards {grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
+@media(max-width:900px) {
+  .output-browser {grid-template-columns:minmax(0,1fr)}
+  .output-list {display:none}
+  .output-reader {grid-row:1}
+  .output-directory {border:0;background:none;padding:0 var(--book-inset)}
+  .output-directory > .secondary {width:auto;margin:0 0 .55rem}
 }
-@media(max-width:600px) {
-  #view-notebooks > .notebook-selectors {grid-template-columns:minmax(0,1.65fr) minmax(5.5rem,1fr)}
-  #notebook-status {margin:.4rem 0 .6rem;font-size:.8rem}
-  .capture-header {display:grid;gap:.48rem}
-  .capture-header .capture-selectors {max-width:100%}
-  .capture-selectors select {width:100%;min-width:0}
-  .observation-heading {align-items:start;gap:.45rem;flex-wrap:wrap;padding:.7rem 0}
-  .observation-context,.observation-dateline {line-height:1.4}
-  .observation-heading h3 {font-size:1.18rem}
-  .observation-plot-heading {display:grid;gap:.2rem}
-  .observation-plot-heading label {display:grid;grid-template-columns:auto minmax(0,1fr);font-size:.76rem}
-  .curve-reading {gap:.25rem .65rem}
-  .curve-endpoints {gap:.25rem .7rem}
+@media(max-width:650px) {
+  #view-notebooks > .page-heading {display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;padding:.3rem 0 .55rem;margin:0 0 .5rem}
+  #view-notebooks > .page-heading h1 {font-size:1.35rem}
+  #view-notebooks .page-heading .project-actions {gap:.32rem;margin-left:auto}
+  #view-notebooks .page-heading :is(a,button) {padding:.26rem .4rem;min-height:1.85rem;font-size:.72rem}
+  #view-notebooks > .notebook-selectors {grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:.5rem}
+  #view-notebooks > .notebook-selectors label {gap:.3rem;font-size:.76rem}
+  #view-notebooks select {height:1.95rem;padding:.25rem .35rem}
+  #notebook-snapshot {font-size:.7rem;margin:0 0 .35rem}
+  #notebook-status {margin:.35rem 0 .55rem;font-size:.74rem}
+  #notebook-workspace .capture-header {display:grid;grid-template-columns:auto minmax(0,1fr);gap:.4rem;padding:.46rem .6rem}
+  #notebook-workspace .capture-header h2 {font-size:.83rem}
+  .capture-header .output-count {display:none}
+  .capture-header .capture-selectors {max-width:100%;margin:0}
+  .capture-selectors label {display:grid;grid-template-columns:minmax(0,1fr);gap:0;font-size:0}
+  #view-notebooks .capture-selectors select {width:100%;font-size:.76rem}
+  .output-reader {padding:.7rem}
+  .observation-heading {padding-bottom:.5rem}
+  .observation-heading h3 {font-size:1.02rem}
+  .observation-heading .observation-dateline {font-size:.69rem}
+  .observation-heading .observation-state {font-size:.65rem}
+  .observation-metrics .metric-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,5.2rem),1fr))}
+  .observation-metrics .metric-cards > div {padding:.18rem .28rem .18rem 0}
+  .observation-metrics .metric-cards dt {display:block}
+  .observation-metrics .metric-cards dt code {display:none}
+  .observation-metrics .metric-cards dd {font-size:1.06rem}
+  .observation-card .run-plot {padding:.45rem}
+  .observation-plot-heading label {display:grid;grid-template-columns:minmax(0,1fr);font-size:0}
+  #view-notebooks .observation-plot-heading select {font-size:.75rem}
+  .curve-reading {padding:.25rem 0;line-height:1.35}
+  .curve-range,.curve-endpoints {font-size:.7rem}
   .observation-readings .run-axis,.observation-readings .run-axis-label {font-size:11px}
-  .observation-metrics .metric-cards {grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr))}
-  .fact-preview {margin-left:.4rem}
 }
-@media(max-width:380px) {
-  #view-notebooks > .notebook-selectors {grid-template-columns:minmax(0,1fr)}
-  .observation-plot-heading label {display:grid;grid-template-columns:minmax(0,1fr)}
-}
+
+.project-source-books:empty { display: none; }
+.project-source-books { margin: .65rem 1rem; }
+.notebook-source-links { list-style: none; margin: 0; padding: 0; }
+.notebook-source-links li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .65rem; }
+.notebook-source-links .text-link { white-space: normal; overflow-wrap: anywhere; }
+.notebook-source-links small { color: #526073; overflow-wrap: anywhere; }

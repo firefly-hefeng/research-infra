@@ -6,7 +6,7 @@ const teamActivity = (() => {
   const dailyFields = {done:'今日完成',results:'结果与证据',blockers:'问题与阻塞',next:'明日计划'};
   const weeklyFields = {...dailyFields,done:'本周完成',next:'下周计划'};
   const scopes = {weekly:{state:null,filter:{week:'',member:''},epoch:0,snapshot:null,details:new Map()},daily:{state:null,filter:{week:'',member:'',date:''},epoch:0,snapshot:null,details:new Map()}};
-  let active = false, timer, directionEpoch = 0, directionSnapshot, archive = [], focusKind = null;
+  let active = false, timer, archive = [], focusKind = null;
 
   function hash(query) { return '#team' + (query.size ? '?' + query : ''); }
   function currentQuery() {
@@ -257,14 +257,7 @@ const teamActivity = (() => {
       status.dataset.error='true';status.textContent='暂时无法更新，保留已读取的记录。稍后会自动重试。';
     }
   }
-  async function refreshDirections() {
-    const request=++directionEpoch,payload=await api('/api/directions').catch(()=>null);if(!active||request!==directionEpoch)return;
-    if(!payload){if(!directionSnapshot)$('activity-direction-list').replaceChildren(node('p','研究方向暂未读取成功。','muted'));return;}
-    const fingerprint=JSON.stringify(payload);if(fingerprint===directionSnapshot)return;directionSnapshot=fingerprint;
-    const entries=(payload.items||[]).map(direction=>{const article=node('article',undefined,'activity-direction'),link=node('a',direction.title);link.href='#directions?'+new URLSearchParams({item:direction.id});article.append(link,node('small',direction.updated_at?`核对于 ${direction.updated_at}`:'核对日期待补充','muted'));return article;});
-    $('activity-direction-list').replaceChildren(...(entries.length?entries:[node('p','暂无可读的方向记录。','muted')]));
-  }
-  function stop(){active=false;scopes.weekly.epoch++;scopes.daily.epoch++;directionEpoch++;clearInterval(timer);progressDigest.stop();}
+  function stop(){active=false;scopes.weekly.epoch++;scopes.daily.epoch++;clearInterval(timer);progressDigest.stop();}
   function open(query) {
     stop();active=true;const legacyDaily=query.has('date')&&!query.has('daily_week'),previousDaily=scopes.daily.filter;
     scopes.weekly.filter={week:legacyDaily?(scopes.weekly.state?.week||scopes.weekly.filter.week):query.get('week')||'',member:legacyDaily?scopes.weekly.filter.member:query.get('member')||''};
@@ -273,10 +266,10 @@ const teamActivity = (() => {
     focusKind=query.get('report')==='weekly'?'weekly':query.has('date')?'daily':null;
     if(query.has('date'))$('activity-records').open=true;
     if(query.get('report')==='weekly')$('weekly-archive').open=false;
-    refreshScope('daily');refreshDirections();progressDigest.start();
+    refreshScope('daily');progressDigest.start();
     timer=setInterval(()=>{if(!document.hidden)refreshAll();},30000);return refreshScope('weekly',false);
   }
-  function refreshAll(){return Promise.all([refreshScope('weekly'),refreshScope('daily'),refreshDirections(),progressDigest.refresh()]);}
+  function refreshAll(){return Promise.all([refreshScope('weekly'),refreshScope('daily'),progressDigest.refresh()]);}
   for(const kind of ['weekly','daily']) {
     const prefix=kind==='weekly'?'activity':'daily';$(prefix+'-prev').onclick=()=>adjacent(kind,-1);$(prefix+'-next').onclick=()=>adjacent(kind,1);
     $(prefix+'-current').onclick=()=>{const state=scopes[kind].state;if(state)location.hash=kind==='weekly'?weekRoute(state.current_week):dailyRoute(state.current_week);};

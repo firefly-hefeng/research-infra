@@ -789,3 +789,14 @@ dialog { border-radius: var(--radius); }
 .related-title { display:block; min-height:44px; max-width:100%; border:0; background:transparent; color:var(--blue, #24558e); padding:.35rem 0; font:inherit; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
 .related-title:hover { text-decoration:underline; }
 .related-papers small { display:block; overflow-wrap:anywhere; }
+
+.paper-upload-dialog { width:min(36rem,calc(100% - 2rem)); max-height:85vh; overflow:auto; padding:1.5rem; border:1px solid var(--line,#cbd5e1); border-radius:1rem; color:inherit; }
+.paper-upload-dialog::backdrop { background:rgba(15,23,42,.42); }
+.paper-upload-dialog form { float:right; }
+.paper-upload-dialog h2 { margin:0 0 .6rem; }
+.paper-upload-dialog label { display:grid; gap:.35rem; margin:.85rem 0; font-weight:600; }
+.paper-upload-dialog :is(select,input,textarea) { width:100%; padding:.55rem; border:1px solid var(--line,#cbd5e1); border-radius:.4rem; font:inherit; }
+.upload-pickers { display:flex; gap:.5rem; flex-wrap:wrap; }
+#upload-file-list { list-style:none; padding:0; max-height:15rem; overflow:auto; }
+#upload-file-list li { display:flex; justify-content:space-between; gap:1rem; padding:.5rem 0; border-bottom:1px solid var(--line,#cbd5e1); overflow-wrap:anywhere; }
+#upload-file-list small { flex-shrink:0; max-width:50%; }

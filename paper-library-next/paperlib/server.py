@@ -12,6 +12,7 @@ from .worker import Scheduler, configuration
 from .providers import public_settings, save_settings
 from .insights import public_insight
 from .graph import literature_graph
+from .community_http import CommunityRoutes
 
 WEB = Path(__file__).resolve().parent.parent / 'web'
 
@@ -77,6 +78,7 @@ def serve(library, host='127.0.0.1', port=4186):
     sessions, attempts = {}, {}
     session_lock = threading.Lock()
     scheduler = Scheduler(library)
+    community = CommunityRoutes(library)
     scheduler_thread = threading.Thread(target=scheduler.loop, daemon=True)
 
     class Handler(BaseHTTPRequestHandler):
@@ -90,8 +92,10 @@ def serve(library, host='127.0.0.1', port=4186):
             self.send_header('Content-Type', content_type)
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'same-origin')
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'self'; object-src 'none'; frame-ancestors 'self'")
+            extra_keys = {k.lower() for k in (extra or {})}
+            if 'cache-control' not in extra_keys:
+                self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src 'self'; object-src 'none'; frame-ancestors 'self'")
             if length is not None:
                 self.send_header('Content-Length', str(length))
             for key, value in (extra or {}).items():
@@ -163,7 +167,9 @@ def serve(library, host='127.0.0.1', port=4186):
             if path.startswith('/api/') and not self.authenticated():
                 self.json({'error': '请登录后访问文献库', 'login_required': True}, 401)
                 return
-            if path == '/api/graph' and method == 'GET':
+            if path == '/api/community' or path.startswith('/api/community/'):
+                community.handle(self, method, path, urlsplit(self.path).query)
+            elif path == '/api/graph' and method == 'GET':
                 self.json(literature_graph(library.papers()))
             elif path in ('/api/catalog', '/api/state') and method == 'GET':
                 papers = library.papers()
@@ -219,20 +225,30 @@ def serve(library, host='127.0.0.1', port=4186):
                 self.json({'schema_version': 1, 'papers': library.papers()}, extra={'Content-Disposition': 'attachment; filename="paper-library.json"'})
             elif path == '/api/skill' and method == 'GET':
                 self.send_file(WEB.parent / 'skills/paper-curator/SKILL.md', 'text/plain; charset=utf-8')
-            elif method == 'GET' and path in ('/', '/manage', '/app.js', '/style.css', '/graph.js', '/graph.css'):
+            elif method == 'GET' and path in ('/', '/manage', '/app.js', '/style.css', '/graph.js', '/graph.css',
+                                              '/community.js', '/community.css', '/lens.js', '/lens.css', '/upload.js',
+                                              '/literature-shell.css', '/discovery-design.css', '/catalog-design.css',
+                                              '/vendor/katex/katex.min.js', '/vendor/katex/katex.min.css'):
                 file = WEB / ('index.html' if path in ('/', '/manage') else path[1:])
                 # Use stable types: Windows may associate .js with text/plain.
-                content_types = {'/': 'text/html', '/manage': 'text/html',
-                                 '/app.js': 'text/javascript', '/style.css': 'text/css',
-                                 '/graph.js': 'text/javascript', '/graph.css': 'text/css'}
-                self.send_file(file, content_types[path] + '; charset=utf-8')
+                content_type = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html'}[file.suffix]
+                self.send_file(file, content_type + '; charset=utf-8')
+            elif method == 'GET' and re.fullmatch(r'/vendor/katex/fonts/[A-Za-z0-9_-]+\.woff2', path):
+                font_root = (WEB / 'vendor/katex/fonts').resolve()
+                file = (WEB / path[1:]).resolve()
+                if file.parent != font_root or not file.is_file():
+                    self.json({'error': '文件不存在'}, 404)
+                    return
+                self.send_file(file, 'font/woff2', extra={'Cache-Control': 'public, max-age=31536000, immutable'})
             else:
                 self.json({'error': '接口不存在'}, 404)
 
-        def send_file(self, file, mime, ranges=False):
+        def send_file(self, file, mime, ranges=False, extra=None):
             size = file.stat().st_size
             start, end, status = 0, size - 1, 200
-            extra = {'Accept-Ranges': 'bytes'} if ranges else {}
+            headers = dict(extra or {})
+            if ranges:
+                headers['Accept-Ranges'] = 'bytes'
             requested = self.headers.get('Range') if ranges else None
             if requested:
                 match = re.fullmatch(r'bytes=(\d*)-(\d*)', requested)
@@ -248,8 +264,8 @@ def serve(library, host='127.0.0.1', port=4186):
                     self.send_headers(416, mime, 0, {'Content-Range': f'bytes */{size}'})
                     return
                 status = 206
-                extra['Content-Range'] = f'bytes {start}-{end}/{size}'
-            self.send_headers(status, mime, end - start + 1, extra)
+                headers['Content-Range'] = f'bytes {start}-{end}/{size}'
+            self.send_headers(status, mime, end - start + 1, headers)
             with file.open('rb') as f:
                 f.seek(start)
                 remaining = end - start + 1
@@ -266,6 +282,8 @@ def serve(library, host='127.0.0.1', port=4186):
                 self.dispatch(method)
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 pass
+            except PermissionError as exc:
+                self.json({'error': str(exc)}, 403)
             except (ValueError, KeyError, FileNotFoundError) as exc:
                 self.json({'error': str(exc)}, 400)
             except BlockingIOError:

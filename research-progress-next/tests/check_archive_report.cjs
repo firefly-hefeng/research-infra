@@ -1,6 +1,7 @@
 /* Archived summaries need real member content: padding, reflow, sources and original-report links. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const {assets, browserOptions, teamFixture} = require('./browser_fixture.cjs');
 const path = require('node:path');
 const http = require('node:http');
 const {chromium} = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
@@ -33,7 +34,9 @@ const server=http.createServer((request,response)=>{
     const records=week==='2026-W45'?roster.filter(item=>item.id!=='gamma'&&(!uid||item.id===uid)).map(item=>({member_id:item.id,member_name:item.name,week,fields,original_url:'/progress/api/report-source/weekly/'+item.id+'/'+week,original_label:'下载周报原件',attachments:[]})):[];
     return json({week,current_week:'2026-W46',dates,members:roster.map(item=>({...item,days:[],weekly_status:week==='2026-W45'&&item.id!=='gamma'?'published':'missing',weekly_readable:week==='2026-W45'&&item.id!=='gamma'})),weekly_revision:1,daily_records:[],weekly_reports:records,selected_daily:null,selected_weekly:uid&&url.searchParams.get('report')==='weekly'?{fields}:null,weekly_timetable:{weeks:[week],records:[]}});
   }
-  let filename=url.pathname==='/progress/'?'index.html':/^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|team-reading\.css|notebook-reading\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  const extra = teamFixture(url.pathname);
+  if (extra) return json(extra);
+  let filename=url.pathname==='/progress/'?'index.html':assets.get(url.pathname);
   if(url.pathname==='/platform-theme.css')filename='../../research-data-center-next/static/platform-theme.css';
   if(url.pathname==='/astronomy/hubble-1024.webp')filename='../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if(!filename){response.writeHead(404);return response.end();}
@@ -79,7 +82,7 @@ async function inspect(page,width,scale,empty=false) {
 
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({headless:true});
+  const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch(browserOptions);
   try {
     for(const width of [1440,1057,390,320]) {
       const page=await browser.newPage({viewport:{width,height:1000},hasTouch:width<600});page.setDefaultTimeout(5000);

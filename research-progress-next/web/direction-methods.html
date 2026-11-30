@@ -21,12 +21,12 @@
 <ul class="algorithm-names">{% for m in d.methods %}<li>{{ m.name }}</li>{% endfor %}</ul></li>{% endfor %}</ul>{% else %}<p class="group-empty">当前已发布索引中暂无方向。</p>{% endif %}</div></details>
 {%- endmacro %}
 <a class="skip" href="#content">跳至主要内容</a>
-<progress-sidebar active-view="directions" home="./"><a href="./#team">团队进度</a></progress-sidebar>
+<progress-sidebar active-view="research" home="./"><a href="./#team">团队进度</a></progress-sidebar>
 <div class="progress-workspace">
 <main id="content">
-<div class="direction-toolbar"><nav class="crumb" aria-label="当前位置"><a href="./#team">团队进度</a><span aria-hidden="true">/</span>{% if selected %}<a href="direction-methods">方向与方法</a><span aria-hidden="true">/</span><span>方向详情</span>{% else %}<span>方向与方法</span>{% endif %}</nav><a href="./research-agent">方向实验台</a></div>
+<div class="direction-toolbar"><nav class="crumb" aria-label="当前位置"><a href="./#team">团队进度</a><span aria-hidden="true">/</span><a href="./#research">成果管理</a><span aria-hidden="true">/</span>{% if selected %}<a href="direction-methods">方向与方法</a><span aria-hidden="true">/</span><span>方向详情</span>{% else %}<span>方向与方法</span>{% endif %}</nav><a href="./research-agent">方向实验台</a></div>
 {% if not selected %}
-<header class="intro"><div><h1>方向与方法</h1>{% if doc.status=='published' %}<div class="source-count">{{ counts.methods }} 项方法记录 · {{ counts.cited_originals }} 份原始来源 · {{ counts.cited_passages }} 条引文</div>{% endif %}</div>
+<header class="intro"><div><h1>历史方法索引</h1>{% if doc.status=='published' %}<div class="source-count">{{ counts.methods }} 项方法记录 · {{ counts.cited_originals }} 份原始来源 · {{ counts.cited_passages }} 条引文</div>{% endif %}</div>
 {% if doc.as_of %}<div class="stamp"><span>证据整理日期</span><time datetime="{{ doc.as_of }}">{{ doc.as_of }}</time></div>{% endif %}</header>
 {% if doc.status=='published' %}<section class="algorithm-map" id="algorithm-map" aria-labelledby="algorithm-map-title"><div class="map-heading"><h2 id="algorithm-map-title">算法核心地图 <small>数量仅描述覆盖，不构成跨任务、指标或数据划分的排名</small></h2></div>
 <div class="algorithm-grid">{% for group in core_map.groups %}{{ algorithm_group(group) }}{% endfor %}</div>

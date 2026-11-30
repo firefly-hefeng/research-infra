@@ -35,7 +35,6 @@
     guide: null, ingestion: null, ingestionController: null,
     platform: "home", servers: null, serversController: null,
     computeReportController: null,
-    researchCount: null, researchController: null,
     platformReady: false, serversPollTimer: null,
     literature: null, literatureController: null, literaturePage: 1,
     literatureQuery: { q: "", category: "", domain: "" },
@@ -133,7 +132,6 @@
     const work = [workspaceView?.show(current, value, legacyData, force)];
     if ((current === "home" || legacyData) && (force || !state.summary)) work.push(fetchSummary(signal));
     if ((current === "home" || current === "servers") && (force || !state.servers) && !$("servers-refresh").disabled) work.push(loadServers(signal));
-    if (current === "home" && (force || state.researchCount === null) && !state.researchController) work.push(loadResearch(signal));
     if (current === "literature" && (force || !state.literature)) work.push(loadLiterature(signal));
     if (legacyData) {
       if (force || !state.mapping) work.push(loadMapping());
@@ -345,29 +343,6 @@
     }
   }
 
-  async function loadResearch(signal) {
-    state.researchController?.abort();
-    const controller = new AbortController();
-    state.researchController = controller;
-    const cancel = () => controller.abort();
-    if (signal?.aborted) controller.abort();
-    signal?.addEventListener("abort", cancel, { once: true });
-    try {
-      const data = await api("/api/platform/research", { signal: controller.signal });
-      if (controller.signal.aborted || (state.authEnabled && !state.authenticated)) return;
-      const models = Array.isArray(data?.models) ? data.models.length : 0;
-      const tracks = Array.isArray(data?.research_tracks) ? data.research_tracks.length : 0;
-      state.researchCount = models + tracks;
-      $("research-launcher-status").textContent = `${state.researchCount} 项课题 · 学术汇报版`;
-    } catch (error) {
-      if (error.name === "AbortError" || error.code === "unauthenticated" || controller.signal.aborted) return;
-      state.researchCount = null;
-      $("research-launcher-status").textContent = "研究快照暂不可用";
-    } finally {
-      signal?.removeEventListener("abort", cancel);
-      if (state.researchController === controller) state.researchController = null;
-    }
-  }
 
   function renderLiterature(data) {
     state.literature = data;
@@ -821,7 +796,6 @@
     state.ingestionController?.abort();
     state.serversController?.abort();
     state.computeReportController?.abort();
-    state.researchController?.abort();
     state.literatureController?.abort();
     state.authEnabled = true;
     state.authenticated = false;
@@ -843,8 +817,6 @@
 
   function clearCatalog() {
     stopAnimations();
-    state.researchCount = null;
-    $("research-launcher-status").textContent = "等待访问授权";
     state.servers = null;
     state.literature = null;
     $("servers-grid").replaceChildren();

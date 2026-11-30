@@ -59,6 +59,8 @@ def bootstrap(module):
         os.environ['PAPER_ROOT'] = str(STATE / 'papers')
         os.environ['PAPER_SCHEDULE_ENABLED'] = '0'
         os.environ['PAPER_PASSWORD'] = ''
+        os.environ['PAPER_LOCAL_DEMO'] = '1'
+        os.environ['PAPER_PROGRESS_API_BASE'] = 'http://127.0.0.1:8766'
         os.environ['PAPER_PUBLIC_ORIGIN'] = 'http://127.0.0.1:4186'
         sys.argv = ['manage', '--root', str(STATE / 'papers'), 'serve', '--host', '127.0.0.1', '--port', '4186']
         runpy.run_path(str(PAPERS / 'manage.py'), run_name='__main__')
@@ -84,15 +86,25 @@ class Gateway(BaseHTTPRequestHandler):
             size = int(self.headers.get('Content-Length','0'))
         except ValueError:
             return self.send_error(400)
-        if not 0 <= size <= 2_000_000:
+        upload = port == 4186 and urlsplit(path).path == '/api/community/upload' and self.command == 'POST'
+        if not 0 <= size <= (128 * 1024 * 1024 if upload else 2_000_000):
             return self.send_error(413)
-        body = self.rfile.read(size) if size else None
+        def request_blocks():
+            remaining = size
+            while remaining:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    raise OSError('Request body incomplete')
+                yield chunk
+                remaining -= len(chunk)
         excluded = {'host','origin','connection','content-length','accept-encoding','transfer-encoding'}
         headers = {k:v for k,v in self.headers.items() if k.lower() not in excluded}
         headers.update(Host=f'127.0.0.1:{port}', Origin=f'http://127.0.0.1:{port}')
-        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
+        if size:
+            headers['Content-Length'] = str(size)
+        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=300 if upload else (180 if path.startswith('/api/community/') else 30))
         try:
-            conn.request(self.command, path, body=body, headers=headers)
+            conn.request(self.command, path, body=request_blocks() if size else None, headers=headers)
             response = conn.getresponse()
             self.send_response(response.status)
             for key,value in response.getheaders():

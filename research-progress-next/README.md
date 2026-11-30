@@ -2,77 +2,9 @@
 
 [独立电子实验记录本](experiments/README.md)
 
-进度总览首屏展示成员署名的报告原文和飞书项目阶段分布。点署名可打开具体日期的日报或对应周次的周报。展开「项目归纳、后续工作与依据」可核对跨报告摘要、下一步和其余出处。点项目名跳到目录卡，查看人工登记的进展、主力成员、限制和下一步。筛选会同时更新近期进展、阶段图和目录。
+进度总览按团队登记的落地层级展示项目。卡片可按板块和阶段筛选，展开后查阅限制、下一步、关联成果和实验资料。成员日报、周报和研究全景可从“报告与复盘”进入。
 
-「报告与复盘」可以直达成员周报、日报、研究全景和项目依据，例如 `/progress/#team?section=weekly`。在「最近实验」中选一次输出，可核对曲线横轴、展示点数和首末读数。图旁保留完整数值表、训练条件、环境及来源。手机按阅读顺序排列这些内容。
-
-总览的摘要须与飞书分类版本相符，且每个引用均有报告原文和可打开的来源。缺少符合条件的报告时，可回看标明来源的登记信息。自动整理按研究对象、条件、读数与比较对象组织中文短句。界面、摘要选择和版式分别由 `web/index.html`、`web/team-hierarchy.js` 与 `web/team-reading.css` 维护。实验阅读视图见 `web/notebooks.js` 和 `web/notebook-reading.css`。
-
-### 人工分类与成员实验本
-
-飞书原视图维护层级、板块、项目顺序和归并项目 ID。工作站打开原视图、加载全部记录后，运行下面两步。导出文件在团队私有目录流转。服务从 `paths.state/team-framework.json` 读取已经验证的快照，在页面标注采集日期。再次导入同一内容保留分类版本。人工表发生变化时重新导入。
-
-```sh
-python -m research_weekly.sync_team_framework export --url '<指定飞书视图的完整 URL>' --out team-framework.json
-python -m research_weekly.sync_team_framework install --config /path/to/config.json --file team-framework.json
-```
-
-`/progress/#notebooks` 按项目、成员展示电子实验本。飞书项目采用「归并项目ID」和「主力人员」。不在报告名册的主力人员会获得独立的实验本编号，今后登记同名报告账号仍可找到原笔记。成员文件夹项目可从带负责人的盘点表导入。同一归并 ID 下保留来源文件夹负责人和飞书主力人员。`import-projects` 也接受将「项目总表」页另存的 UTF-8 CSV，直接读取 XLSX 的管理环境需要 openpyxl。
-
-```sh
-python -m research_weekly.cli --config /path/to/config.json import-projects '科研项目与成果盘点（含来源和负责人）.xlsx'
-```
-
-实验条目按当前选中的项目与成员归档，可记录问题、方法、结果、下一步并关联一次运行。成员选择沿用团队共写规则。记录与项目成员的稳定编号保存在私有状态目录，备份时同时保留项目清册、人工分类快照、notebook-member-ids.json 和 experiment-notebooks.sqlite3（通过 SQLite 在线备份或在停写时备份）。
-
-记录一项对照实验时，在「研究问题」写待检验的假设与判据，在「方法与配置」记数据版本、训练与评估划分、对照组和随机种子。在「结果与证据」注明样本量、指标单位、重复次数及已观察到的限制，并关联相应运行或产物。在「下一步」写需要复查的异常或可以区分两种解释的实验。更正既有结论时追加带原条目日期和标题的新记录。
-
-### MLflow 与 Git
-
-已在登记目录保存标准训练日志的作业会自动进入实验本。需要同时保留运行时环境、Git、实际框架输入和参数的新 Python 作业可用项目记录本「接入训练」中的启动命令；保留原脚本和参数，例如 `python tracking.py --project <项目ID> --member <成员ID> -- train.py --config experiment.yaml`，也支持 `-- -m 包名`。支持的训练框架使用 MLflow autolog；可观察到的指标取决于训练框架和实际日志。自定义循环仍可使用下面的显式接口。跟踪服务暂时不可达时启动器会提示，原训练照常运行一次。
-
-在独立的跟踪服务或训练环境安装 MLflow。此次集成以 3.18.0 验证。进度 Web 服务使用 MLflow 官方 Tracking REST API，无需载入训练依赖。维护者在进度配置 `notebooks.tracking_uri` 指定服务地址，训练进程以 `MLFLOW_TRACKING_URI` 指向同一地址。回环示例适用于两者位于同一台机器的情况。跨机训练使用实验室授权的内网地址或 SSH 隧道。
-
-```sh
-python -m pip install 'mlflow==3.18.0'
-mlflow server --host 127.0.0.1 --port 5000 --backend-store-uri sqlite:///tracking.db --artifacts-destination ./artifacts
-export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
-```
-
-正式站的记录本专用跟踪服务在 101 号机回环地址 `http://127.0.0.1:5050`。在 47 或其他工作站训练时，可使用本人有权登录 101 的账号建立 SSH 隧道，例如 `ssh -N -L 15050:127.0.0.1:5050 <账号>@<101主机>`，并将训练进程的 `MLFLOW_TRACKING_URI` 设为 `http://127.0.0.1:15050`。
-
-正式站服务定义在 [deploy/rmp-notebook-mlflow.service](deploy/rmp-notebook-mlflow.service)。101 使用独立账号 `rmp-notebook`、`/opt/rmp-notebook-mlflow/venv` 下的 Python 环境和 `/var/lib/rmp-notebook-mlflow/` 下的数据库与产物。[备份脚本](deploy/backup-notebook-mlflow.sh)在 101 上安装为 `/opt/rmp-notebook-mlflow/backup.sh`，由管理员在维护窗口运行，短暂停止记录服务并在结束时恢复原有运行状态。脚本依赖已建好的 `/var/backups/rmp-notebook-mlflow/` 和安装环境的 `requirements.lock`。备份完整性与恢复步骤见同机 `/opt/rmp-notebook-mlflow/OPERATIONS.md`。当前首份备份与服务数据同盘。
-
-成员可在实验本的「接入训练」下载 tracking.py，放在训练脚本旁并复制带实际项目与成员 ID 的示例，使用 `from tracking import notebook_run`。已安装本模块时可使用下面的包内导入。辅助模块在运行开始时采集 Git 提交与工作树状态。Git 命令不可用时，记录保留未知状态。
-
-```python
-import mlflow
-from research_weekly.tracking import notebook_run
-
-with notebook_run(project_id, member_id, repository=checkout, name=run_name,
-                  data_version=dataset_version):
-    mlflow.log_params(parameters)
-    for step, loss in train():
-        mlflow.log_metric("loss", loss, step=step)
-    mlflow.log_artifact(evaluation_report)
-```
-
-在实验本选中运行即可比较参数、按训练步查看指标曲线和浏览产物目录。工作树有未提交修改时，单凭提交号无法还原这次代码，正式结果还需保存对应差异或冻结提交。MLflow 服务故障期间仍可阅读和追加独立条目。跟踪服务接受标准环境变量 `MLFLOW_TRACKING_TOKEN` 或 `MLFLOW_TRACKING_USERNAME` 与 `MLFLOW_TRACKING_PASSWORD`。跟踪数据库与产物存储应分别备份。[MLflow Tracking](https://mlflow.org/docs/latest/tracking/) · [SwanLab 项目与实验界面参考](https://github.com/SwanHubX/SwanLab)
-
-### 双机采集与自动生成的 Notebook
-
-101、47 的 `research-notebook-observe.timer` 在上次扫描结束约五分钟后只读检查登记目录。采集器识别 Hugging Face Trainer 状态、JSON/JSONL 训练历史、指标和运行清单等结构化文件。每份记录保留来源路径、摘要、观测时间及记录范围。曲线横轴使用文件中的步数、轮次或序号；长曲线最多保留 160 个展示点。普通文件上限为 2 MiB，支持的追加式日志可读取尾部。逐样本预测、原始数据与模型权重不收集。目录输出数表示可定位的产物目录，一项研究可能含多个 fold、seed 或 fit。
-
-101 的 `research-notebook-import.timer` 在上次导入完成约一分钟后再次核对两机快照。数据内容变化才写新版本。项目成员本保留人工条目、真实测量和经飞书分类归属核验的本人报告原文。已消失或未完整读取的来源以相应状态呈现，历史运行没有保留的环境或数据版本显示为未记录。
-
-| 组件 | 维护方式 |
-| --- | --- |
-| 来源及归属 | `python -m research_weekly.notebook_roots --config config.server.json --inventory 项目总表.csv --shared-prefix /data/share --out roots.json` 从带节点完整路径和负责人的盘点表生成私有清单。两机同名的本地目录分别登记；已核验的同一共享挂载去重。可用 `--pinned-aliases aliases.json` 固定已经现场核实的根目录别名。只有经复核的单个根使用 `max_directories` / `max_depth` 调整遍历预算。 |
-| 节点采集 | `experiment_collector.py` 遍历指定根，`experiment_formats.py` 提取允许的字段。两机只在私有共享目录交换节点清单和内容变化的压缩记录。服务与计时器保存在 [deploy](deploy/)；正式配置由 `/etc/research-notebook-observe.env` 指定，无须跨机保存登录口令。 |
-| 中心索引 | `experiment_observations.py` 将结果和历史版本持久化为 `experiment-observations.sqlite3`。101 配置 `notebooks.capture_state=/var/lib/rmp-experiment-collector/workspace`，未配置时沿用工作区的私有状态目录。Web 服务通过 [存储配置](deploy/research-weekly-web.service.d/notebook-storage.conf) 读写此处。备份观测数据库应使用 SQLite 在线备份，同时保留私有登记清单、节点快照以及原有实验条目库。 |
-| 自动实验本 | `auto_notebook.py` 在每轮导入后生成成员索引、每百项的目录页，以及每个输出或 MLflow 运行对应的独立 `.ipynb`。路径为采集状态目录的 `generated-notebooks/`。新部署可运行 `python -m research_weekly.auto_notebook --config config.server.json --drain` 首次全量生成。后续按批更新，打开单条即可即时取得。索引内提供线上下载与相对文件链接，`notebooks.public_base_url` 可配置正式进度站根地址。 |
-
-下载的单次实验本包含条件、输入、可溯源的测量与图表。JupyterLab 可渲染所附 Vega 图，代码单元可用 Matplotlib 重绘。批量文件复制到其他位置时保留对应项目的相对目录结构。已核对的原始条目、历史报告、MLflow 数据库和产物仍使用各自的存储与归档方法。[Hugging Face 模型目录](https://huggingface.co/models) · [Hugging Face Model Cards](https://huggingface.co/docs/hub/model-cards)
+点击“盘点原表”可浏览、搜索和下载工作簿。卡片中的原表行号会跳到对应工作表。顶部导航可切换到实验记录本、成果管理和报告提交。
 
 | 常用入口 | 使用方式 |
 | --- | --- |
@@ -80,8 +12,8 @@ with notebook_run(project_id, member_id, repository=checkout, name=run_name,
 | `/progress/direction-methods` | 六类算法卡片先显示简述和方向/方法数，展开后看稳定方向 ID 与具体算法；方向总索引默认折叠，带 `q` 搜索时自动展开。方向详情的方法条目先显示状态和名称，展开核对结果、指标、对照、范围与证据。 |
 | `/progress/#team` | 首屏按来源查看近期项目进展、阶段分布和目录。用「报告与复盘」跳到原始记录。链接 `#team?week=2026-W42&section=weekly` 可直接分享某周的周报区 |
 | `/progress/#notebooks` | 选择项目与成员，追加实验条目、接入训练或比较两次运行。用 `#notebooks?project=AD-S20` 直接打开项目 |
-| `/progress/#directions` | 各方向的研究问题、已知进展、下一步及证据范围。点击方向标题后可分享完整文档地址 |
-| `/progress/#research` | 进度中心的「成果管理」子页，展示团队课题、指标和依据。成果内容和接口由门户模块维护，旧链接 `/#research` 会跳转到此处。 |
+| `/progress/#research` | 先读整体研究情况，再按核心方向阅读所属项目。每张项目卡可就地展开最优判定、原图、结果表和来源。点击项目名称可取得独立链接。支持按项目、编号、方向和负责人查找。旧入口 `#directions` 与历史引文仍可使用。 |
+| `/progress/api/research-results`、`/progress/api/research-results/report.md`、`/progress/api/research-results/evidence.zip` | 同一审阅版的总览、完整文字报告和可下载的证据索引。压缩包中包含全量 JSON 和报告。由进度服务读取，沿用团队报告的共享权限。 |
 | `/progress/#daily` | 在线填写或上传 Markdown、TXT、CSV、Word、Excel、PowerPoint 或有文本的 PDF，可同时选择多个附件 |
 | `/progress/#upload` | 上传周报文件，扩展名不限。可以下载所选成员和周次对应的 Markdown 模板 |
 
@@ -93,7 +25,21 @@ with notebook_run(project_id, member_id, repository=checkout, name=run_name,
 
 日报和周报正文在演示环境全员可读。正式部署确认统一登录保护 `/progress/` 及接口后，设 `security.team_reports_shared: true`，按同样规则读取新旧日报和已整理周报的正文。尚未整理的周报显示收件状态。附件最多 8 个，上传总量受配置限制且不超过 20 MiB。照片、扫描件可作为附件，原件由个人目录归档。
 
-## 更新研究方向
+## 维护成果总结
+
+当前归属以项目工作簿和人工项目表为起点。每个项目只有一个主要方向，历史目录行保留自己的编号、负责人和归并依据。重复镜像单独标明。研究结论需列出具体来源、比较条件及适用范围。实验日期和文件修改日期分开记录，换数据划分、任务或统计单位须重新判定可比性。
+
+`research_weekly/build_results.py` 接收经审阅的综合稿与现场盘点 JSON，核对主次归属、来源引用及原图内容校验值。`results_report.py` 从同一份数据生成 Markdown。为更新一期，在受控目录运行以下命令，数据和产物均留在团队私有存储。
+
+```bash
+python -m research_weekly.build_results synthesis.json physical-evidence.json /path/to/state/research-results --discovery discovery-index.json
+```
+
+盘点文件旁的 `figures/` 保存经核验的展示图，文件名使用展示文件的 SHA-256。直接引用的 PNG 与原件字节一致。引用 PDF 原页或 HTML 报告中的图时，另记原件的 SHA-256、宿主文件、页码或图表位置。构建完成后生成独立版本目录，最后切换 `current` 指针。网页和下载共用该版本，旧图链接包含版本号。受试者级预测、录音及完整服务器文件名清单保留在原存储。与正式项目表缺乏明确关系的扫描根目录只出现在核查清单。
+
+说明文字按学术审校方式维护。总览中的指标可经 `overview_source_ids` 定位。项目说明写清科学问题、比较对象、实测结果和验证边界。复读实验原件后，在项目的 `evidence_review` 中记录可支持的结论、局限、已查目录和引用。每张摘录表附列名、原值、单位、读表说明和来源编号。若仅有训练日报，说明最近一次可确认的进展及缺少的验证材料。网页和下载版使用同一套项目记录。
+
+## 查阅历史方向文档
 
 周会用[四栏写作说明](deploy/knowledge/02-周报怎么写.md)。阶段复盘由实验室核心结论展开到研究主题、成员证据和原件，顶部三级金字塔在同一容器内桌面三列、移动纵向，显示四栏判断数、主题数、署名覆盖及层间联系数。新增的批量复盘与已有的近期自动整理可以分别运行。[阶段复盘与项目盘核对](experiments/lab-review.md)
 
@@ -175,4 +121,37 @@ python3 -m venv .venv
 
 `research_brief` 另给出研究大局、关键发现、共同瓶颈和验证优先级；建议与报告中已有安排明确区分，均附促成判断的报告来源。D3 记录图将日报按日、周报按周展示，可以回到原件；图中计数仅代表归档报告。
 
-调用远程模型沿用 `summary.allow_remote_progress` 的授权设置。输入采用共享报告正文、方向文书与经审核的项目分类，附件和原始二进制文件保留在原系统。输出写入 `paths.team/progress-digest.json` 和同名 Markdown，旧版留在 `paths.state/progress-digest-history/`。整理失败保留上次成果与更新状态。新框架生效后，历史摘要按旧版保留，当前页面根据快照版本筛选项目结果。维护者可用 `refresh-progress --force` 触发重算。
+本次团队授权使用 DeepSeek 整理共享报告正文和方向文书；日报附件、周报原始二进制文件不进入进展模型。输出写入 `paths.team/progress-digest.json` 和同名 Markdown，旧版留在 `paths.state/progress-digest-history/`。首页和团队页在可见时每 30 秒读取。整理失败保留上一版并显示更新状态，默认 5 分钟后重试。可用 `refresh-progress --force` 手动重跑；源记录和成员归属保持不变。
+
+### 项目与成果盘点表
+
+进度总览的工作表预览、搜索和原件下载共用一份 XLSX。将附件按原名称放入 `paths.state/team-inventory/科研项目与成果盘点（含来源和负责人）.xlsx`，在已由门户保护的部署中开启 `security.team_reports_shared`。工作表由 openpyxl 只读解析。替换原件后，下次访问读取新内容。各工作表前两行依次为表名和说明，第 3 行为表头，后续行保留原 Excel 行号。
+
+`GET /progress/api/team-inventory` 返回表名、列、记录数和卡片所用的成果关联。`/progress/api/team-inventory/sheets/<序号>` 按 0 起算的工作表序号读取，支持 `q`、`offset`、`limit`（1–100）和 `row`（原 Excel 行号）。`/progress/api/team-inventory/workbook` 下载原件。
+
+候选记录的「归并后项目 ID」对应正式项目。对于尚待归并的候选，卡片只展示主机与登记目录完全一致、或主机与已核对成果的直接所在目录完全一致的来源线索。来源相互冲突时留在原表查阅。原表中的来源目录负责人和项目主力成员各自按原来源展示。
+
+「关键成果和文件」与正式项目的已核对关系存放在工作簿同目录的 `material-links.json`，连同原工作簿作为私有运行资料维护。文件格式为 `{"version":1,"links":[{"project_id":"<正式项目 ID>","name":"<项目材料或模型成果>","host":"<主机或来源>","path":"<关键文件或目录>"}]}`，三个来源字段均直接复制原单元格内容。替换工作簿时，旧映射只对成果名、来源和路径全部匹配的记录生效；新增材料或路径变更需核对实际归属后更新对应条目。缺文件、冲突、未登记项目及未获确认的材料均可在工作表中查阅。
+
+### 实验记录本的数据来源
+
+记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本；如果盘点表有明确关联，且来源记录本已有输出目录，项目卡片和空的正式记录本都提供来源入口。
+
+本地预览要复现目录采集结果，需要与共享索引配套的项目清册、成员编号和 `experiment-observations.sqlite3`。仅导入项目卡片或手记库不会带入实验目录。使用时间点快照时，在采集库同目录保存 `preview-capture-snapshot.json`，其中 `last_observed_at` 是最后采集时间，`captured_at` 是导出时间，均使用带时区的 ISO 8601 时间。预览页显示采集时间，并提供线上记录本入口。
+
+### 项目卡片里的图表
+
+在进度服务的 Python 环境中，从可读取的团队共享盘安装图表，然后刷新“团队进度”。下列命令在 `research-progress-next` 下执行。
+
+```sh
+python -m research_weekly.project_figures --config config.server.json --public-root /data/share/public
+```
+
+命令按已核对的项目目录重建当前图表清单，保存在 `paths.state/project-figures/`。目前包括以下材料。
+
+- **S20 认知障碍筛查**。在 `dengjixuan/ad_s20_20261111/` 核对 `manifests/weights_runtime.manifest.json` 的组件体积、文件总数与 `acceptance.json` 中的校验数量，展示不同运行组件的存储需求。
+- **空间音频定位与问答**。从 `liusizhe/rms-aqa-spatial-omni-20261025/runs/moss-w_only-s3407-C/metrics-step-*.json` 读取两个固定验证子集的聚合计数，按训练步数绘制 grounded Stage-2 准确率。分母或指标定义改变时，导入会提示重新核对。
+- **AD 可解释性总包**。在 `dengjixuan/ad_explainability_20261128_v1/verification/` 核对 JUnit 测试记录与验收汇总，按套件统计通过数量。此图描述软件验收。
+- **MOSS 分轨转写**。展示 `yanzicheng/MOSS/assets/Model_Architecture.png` 中 OpenMOSS 发布的基础模型架构，并保留发行包的 Apache-2.0 许可证。换图时须核对新版本及图源。
+
+成功安装的材料随项目卡片展开显示。服务沿用团队进度的共享设置，只提供已收录的图表和绘图数据。重新执行安装命令即可更新。

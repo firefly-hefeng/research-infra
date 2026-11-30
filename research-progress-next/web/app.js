@@ -5,7 +5,6 @@ let config, busy = false, teamEpoch = 0, knowledgeEpoch = 0, directionEpoch = 0;
 let selectedWeek;
 let selectedMember;
 let teamWeeks = [];
-let directionFocusHash;
 let uploadStatusEpoch = 0, uploadStatusTimer;
 let submittedDailySnapshot, submittedWeeklySnapshot;
 let sessionRecoveryBusy = false;
@@ -340,8 +339,8 @@ function renderMissingWeek(requestedWeek) {
   const title = validFormat ? `${requestedWeek} 暂无团队周报` : requestedWeek === null ? '暂无团队周报' : '周次链接无效';
   const hint = latest ? '可从周报归档选择已发布的周次。' : '团队汇总生成后会按周出现在这里。';
   empty.append(node('h2', title), node('p', hint));
-  const link = node('a', latest ? '查看最新周报 ↗' : '查看研究方向 ↗', 'text-link');
-  link.href = latest ? '#team?' + new URLSearchParams({week: latest}) : '#directions';
+  const link = node('a', latest ? '查看最新周报 ↗' : '查看团队成果 ↗', 'text-link');
+  link.href = latest ? '#team?' + new URLSearchParams({week: latest}) : '#research';
   empty.append(link);
   $('team-reader').replaceChildren(empty);
 }
@@ -368,86 +367,31 @@ async function loadTeam(requestedWeek) {
     if (epoch === teamEpoch) reader.removeAttribute('aria-busy');
   }
 }
-async function loadDirections(selectedId, focusHash) {
+async function loadDirectionSource(selectedId) {
   const root = $('direction-list');
   const epoch = ++directionEpoch;
-  const detail = selectedId !== null;
-  const status = node('p', '正在读取研究方向。', 'empty');
-  root.replaceChildren(status);
-  if (detail) {
-    const back = node('a', '← 全部研究方向', 'text-link directions-back');
-    back.href = '#directions';
-    root.prepend(back);
-  }
-  if (detail && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(selectedId)) {
-    status.textContent = '未找到这份研究方向文档。';
+  const back = node('a', '← 返回成果总览', 'text-link');
+  back.href = '#research';
+  const status = node('p', '正在打开历史引文。', 'muted');
+  root.replaceChildren(back, status);
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(selectedId)) {
+    status.textContent = '未找到这份历史引文。';
     return;
   }
   try {
-    const data = await api(detail ? '/api/directions/' + encodeURIComponent(selectedId) : '/api/directions');
+    const doc = await api('/api/directions/' + encodeURIComponent(selectedId));
     if (epoch !== directionEpoch) return;
-    const items = detail ? [data] : data.items;
-    for (const item of items) {
-      const card = node('article', undefined, 'panel direction-card');
-      const header = node('header');
-      const title = node('h2');
-      if (detail) {
-        title.textContent = item.title;
-        title.tabIndex = -1;
-      } else {
-        const link = node('a', item.title);
-        link.href = '#directions?' + new URLSearchParams({item:item.id});
-        title.append(link);
-      }
-      header.append(title);
-      const meta = [item.updated_at && `核对于 ${item.updated_at}`, item.lead && `负责人 ${item.lead}`].filter(Boolean);
-      if (meta.length) header.prepend(node('p', meta.join(' · '), 'record-source'));
-      card.append(header);
-      if (detail) {
-        const body = node('div');
-        const paragraphs = item.markdown.trim().split(/\r?\n/);
-        paragraphs.shift();
-        markdown(body, paragraphs.join('\n').replace(/^((?:核对日期|负责人)[：:].*\r?\n)/gm, ''));
-        card.append(body);
-      } else {
-        if (item.question) {
-          const question = node('div', undefined, 'direction-question');
-          markdown(question, item.question, 3);
-          header.append(question);
-        }
-        for (const [field, label] of [['progress','已记录的进展'], ['next','下一步实验']]) {
-          if (!item[field]) continue;
-          const section = node('section', undefined, 'direction-part direction-' + field);
-          section.append(node('h3', label));
-          const body = node('div');
-          markdown(body, item[field], 3);
-          section.append(body);
-          card.append(section);
-        }
-      }
-      if (!detail && item.evidence) {
-        const details = node('details', undefined, 'direction-detail');
-        details.append(node('summary', '来源与范围'));
-        const body = node('div');
-        markdown(body, item.evidence, 2);
-        details.append(body);
-        card.append(details);
-      }
-      root.append(card);
-    }
-    if (!items.length) root.append(node('p', '暂无研究方向记录。', 'empty'));
-    if (data.unavailable?.length) root.append(node('p', `待核对的方向文档 ${data.unavailable.join('、')}`, 'empty'));
-    status.remove();
-    if (focusHash === location.hash && document.activeElement === document.body) {
-      const title = root.querySelector('.direction-card h2');
-      title?.focus({preventScroll:true});
-      title?.scrollIntoView({block:'start',behavior:'instant'});
-    }
+    const card = node('article', undefined, 'panel direction-card');
+    card.append(node('p', ['历史引文', doc.updated_at, doc.lead].filter(Boolean).join(' · '), 'record-source'),
+      node('h2', doc.title));
+    const body = node('div');
+    markdown(body, doc.markdown.replace(/^#[^\n]*\n/, ''));
+    card.append(body);
+    status.replaceWith(card);
   } catch (error) {
     if (epoch !== directionEpoch) return;
-    const missing = detail && error.status === 404;
-    status.textContent = missing ? '未找到这份研究方向文档。' : '暂时无法读取研究方向。';
-    if (!missing) status.after(button('重试', () => loadDirections(selectedId), 'text-link'));
+    status.textContent = error.status === 404 ? '未找到这份历史引文。' : '暂时无法读取引文。' + error.message;
+    if (error.status !== 404) status.after(button('重新读取', () => loadDirectionSource(selectedId), 'secondary'));
   }
 }
 async function loadKnowledge() {
@@ -479,40 +423,14 @@ async function loadKnowledge() {
   }
   if (!data.items.length) grid.append(node('p', '暂无共读说明。', 'empty'));
 }
-let researchLoading = false;
-let researchLoaded = false;
-async function loadResearchPortfolio() {
-  if (researchLoaded || researchLoading) return;
-  researchLoading = true;
-  const host = $('research-portfolio');
-  const status = $('research-status');
-  status.textContent = '正在读取研究成果…';
-  status.hidden = false;
-  $('research-retry').hidden = true;
-  try {
-    const [module, data] = await Promise.all([
-      import('/research-portfolio.js'),
-      api(new URL('/api/platform/research', location.origin)),
-    ]);
-    await module.mountResearch(host, data);
-    researchLoaded = true;
-    status.hidden = true;
-  } catch (error) {
-    status.textContent = error.status === 401
-      ? '请先登录科研工作台，再重新加载成果。'
-      : '暂时无法读取研究成果，请检查门户连接后重试。';
-    $('research-retry').hidden = false;
-  } finally {
-    researchLoading = false;
-  }
-}
-$('research-retry').addEventListener('click', loadResearchPortfolio);
 const contentsMenu = $('team-contents');
+const inventoryJump = $('inventory-jump');
 const sectionHeadings = new Map([['weekly','weekly-heading'], ['daily','activity-heading'],
-  ['digest','digest-heading'], ['context','context-heading']]);
+  ['digest','digest-heading'], ['inventory','inventory-heading']]);
 function goToSection(key) {
   if (!sectionHeadings.has(key)) return;
   const heading = $(sectionHeadings.get(key));
+  if (!heading) return;
   if (key === 'daily') $('activity-records').open = true;
   heading.focus({preventScroll:true});
   heading.scrollIntoView({block:'start'});
@@ -527,18 +445,20 @@ function updateContentsLinks(params) {
   }
   context.delete('report');
   context.delete('date');
-  for (const link of contentsMenu.querySelectorAll('a')) {
+  for (const link of [...contentsMenu.querySelectorAll('a'), inventoryJump]) {
     const key = new URLSearchParams(link.hash.split('?')[1]).get('section');
     context.set('section',key);
     link.hash = 'team?' + context;
   }
 }
-contentsMenu.addEventListener('click', event => {
+function followSectionLink(event) {
   const link = event.target.closest('a');
   if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   contentsMenu.open = false;
   if (link.hash === location.hash) goToSection(new URLSearchParams(link.hash.split('?')[1]).get('section'));
-});
+}
+contentsMenu.addEventListener('click', followSectionLink);
+inventoryJump.addEventListener('click', followSectionLink);
 contentsMenu.addEventListener('keydown', event => {
   if (event.key === 'Escape' && contentsMenu.open) {
     contentsMenu.open = false;
@@ -552,11 +472,17 @@ contentsMenu.addEventListener('focusout', event => {
   if (!contentsMenu.contains(event.relatedTarget)) contentsMenu.open = false;
 });
 async function renderRoute() {
-  const focusHash = directionFocusHash === location.hash ? directionFocusHash : undefined;
-  directionFocusHash = undefined;
   const [slug, query] = location.hash.slice(1).split('?');
   if (slug === 'main-content') return;
-  const view = ['daily', 'upload', 'directions', 'research', 'knowledge', 'notebooks'].includes(slug) ? slug : 'team';
+  const params = new URLSearchParams(query);
+  const legacy = slug === 'directions' && params.has('item');
+  if (slug === 'directions' && !legacy) history.replaceState(null, '', '#research');
+  const view = slug === 'directions' ? 'research' : ['daily', 'upload', 'research', 'knowledge', 'notebooks'].includes(slug) ? slug : 'team';
+  directionEpoch++;
+  $('direction-list').hidden = !legacy;
+  $('results-download').hidden = legacy;
+  $('research-results').hidden = legacy;
+  $('results-live').hidden = legacy;
   if (view !== 'team') teamActivity.stop();
   document.querySelectorAll('.view').forEach(section => section.hidden = section.id !== 'view-' + view);
   $('progress-sidebar').setAttribute('active-view', view);
@@ -576,19 +502,16 @@ async function renderRoute() {
       if (!params.has('report') && !params.has('date')) goToSection(params.get('section'));
       await archive;
     }
-    if (view === 'directions') await loadDirections(new URLSearchParams(query).get('item'), focusHash);
-    if (view === 'research') await loadResearchPortfolio();
+    if (view === 'research') {
+      if (legacy) await loadDirectionSource(params.get('item'));
+      else await researchResults.open(params);
+    }
     if (view === 'notebooks') await projectNotebooks.open(new URLSearchParams(query));
     if (view === 'knowledge') await loadKnowledge();
   } catch (error) {
     toast(error.message);
   }
 }
-$('direction-list').addEventListener('click', event => {
-  const link = event.target.closest('.direction-card h2 a');
-  if (!link || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  directionFocusHash = link.hash;
-});
 window.addEventListener('hashchange', renderRoute);
 window.addEventListener('hashchange', () => {
   if (!$('session-recovery').hidden) updateSessionLogin();
@@ -743,10 +666,6 @@ async function initializePublic() {
       const portal = new URL(config.portal_url, location.href);
       if (['http:', 'https:'].includes(portal.protocol)) {
         $('registry-link').href = portal.href;
-        if (portal.origin !== location.origin) {
-          $('research-portal-link').href = new URL('/progress/#research', portal).href;
-          $('research-portal-link').hidden = false;
-        }
       }
     }
     $('team-label').textContent = config.team_name;

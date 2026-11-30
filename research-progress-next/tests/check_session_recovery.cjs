@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
+const {assets, browserOptions, teamFixture} = require('./browser_fixture.cjs');
 const path = require('node:path');
 const { chromium } = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
 
@@ -49,11 +50,13 @@ const server = http.createServer((request, response) => {
       json(201, {member_id: 'alice', week: '2026-W46', summary_status: 'ready', status_detail: 'Synthetic weekly accepted'});
       return;
     }
+    const extra = teamFixture(url.pathname);
+    if (extra) return json(200, extra);
     json(404, {error: 'Synthetic endpoint not defined'});
     return;
   }
   const filename = url.pathname === '/progress/' ? 'index.html'
-    : /^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|team-reading\.css|notebook-reading\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+    : assets.get(url.pathname);
   if (!filename) {
     response.writeHead(404);
     response.end();
@@ -67,7 +70,7 @@ const server = http.createServer((request, response) => {
 async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const browser = await chromium.launch({headless: true});
+  const browser = await chromium.launch(browserOptions);
   try {
     for (const width of [1440, 390, 320]) {
       authenticated = false;

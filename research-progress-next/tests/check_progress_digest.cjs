@@ -1,6 +1,7 @@
 /* Browser regression against synthetic sources; does not write reports or call a model. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const {assets, browserOptions, teamFixture} = require('./browser_fixture.cjs');
 const path = require('node:path');
 const http = require('node:http');
 const {chromium} = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
@@ -13,7 +14,7 @@ const empty = () => ({done:[], results:[], blockers:[], next:[]});
 const longQuoteUrl = 'https://example.invalid/evidence/' + 'unbroken'.repeat(32);
 const item = {text:'已建立可复核的数据基线 <img src=x onerror=alert(1)>', source_ids:['daily-1','weekly-1'],
   evidence:[{source_id:'daily-1', quote:'保留原文 <script>window.injected=true</script>\n<' + longQuoteUrl + '>'}]};
-const doc = {schema_version:1, revision:1, engine:'DeepSeek V4 Pro · Max', generated_at:'2026-11-14T02:00:00Z',
+const doc = {schema_version:1, framework_revision:'synthetic-framework', revision:1, engine:'DeepSeek V4 Pro · Max', generated_at:'2026-11-14T02:00:00Z',
   fingerprint:'synthetic', period:{from:'2026-10-18',to:'2026-11-14',days:28},
   team:{...empty(), done:[item], next:[{...item,text:'检验新数据的适用范围'}]},
   members:[{id:'alice',name:'甲同学',report_count:2,last_report_at:'2026-11-14',...empty(),done:[item]},
@@ -57,7 +58,9 @@ const server = http.createServer((request,response) => {
     selected_weekly:{fields:{...fields,done:'已完成原始周报'}}});
   }
   if (url.pathname === '/progress/api/directions') return json({items:[],unavailable:[]});
-  let filename = url.pathname === '/progress/' ? 'index.html' : /^\/progress\/assets\/(progress-shell\.(?:css|js)|app\.js|notebooks\.js|team-hierarchy\.js|progress-projects\.css|team-reading\.css|notebook-reading\.css|activity\.js|digest\.js|rhythm\.js|d3\.v7\.min\.js|style\.css|activity\.css|digest\.css|rhythm\.css)$/.exec(url.pathname)?.[1];
+  const extra = teamFixture(url.pathname);
+  if (extra) return json(extra);
+  let filename = url.pathname === '/progress/' ? 'index.html' : assets.get(url.pathname);
   if (url.pathname === '/platform-theme.css') filename = '../../research-data-center-next/static/platform-theme.css';
   if (url.pathname === '/astronomy/hubble-1024.webp') filename = '../../research-data-center-next/static/astronomy/hubble-1024.webp';
   if (!filename) {response.writeHead(404);return response.end();}
@@ -68,7 +71,7 @@ const server = http.createServer((request,response) => {
 async function main() {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const browser = await chromium.launch({headless:true});
+  const browser = await chromium.launch(browserOptions);
   try {
     for (const width of [1440,390,320]) {
       payload = {document:null,status:{state:'pending'}};
@@ -80,9 +83,9 @@ async function main() {
       page.on('pageerror',error => errors.push(error.message));
       await page.clock.install();
       await page.goto(base + '/progress/#team');
-      await page.locator('#digest-status[data-state="pending"]').getByText(/正在等待首次汇总/).waitFor();
+      await page.locator('#digest-status').getByText(/等待首次汇总/).waitFor();
       assert.equal(await page.locator('#activity-records').getAttribute('open'),'');
-      assert.deepEqual(await page.locator('#view-team > .progress-section').evaluateAll(nodes=>nodes.map(node=>node.id)),['team-hierarchy','weekly-progress','activity-records','progress-digest','research-context']);
+      assert.deepEqual(await page.locator('#view-team > .progress-section').evaluateAll(nodes=>nodes.map(node=>node.id)),['team-hierarchy','team-inventory','weekly-progress','activity-records','progress-digest']);
       assert.equal(await page.locator('#activity-grid a[href*="report=weekly"]').count(),0);
       payload = {document:structuredClone(doc),status:{state:'ready',last_success_at:doc.generated_at}};
       await page.locator('#digest-refresh').click();
@@ -92,10 +95,12 @@ async function main() {
       assert.match(await page.locator('#digest-status').innerText(),/DeepSeek V4 Pro · Max/);
       assert.equal(await page.locator('[data-digest-key="member:bob"] strong').innerText(),'乙同学');
       assert.match(await page.locator('[data-digest-key="member:bob"]').innerText(),/近 28 天暂无报告/);
-      assert.match(await page.locator('[data-digest-key="direction:sleep"]').innerText(),/近 28 天暂无关联记录/);
+      assert.equal(await page.locator('#research-context, #digest-directions').count(),0);
+      const project = page.locator('.manual-project[data-project="voice"]');
+      await project.locator(':scope > summary').click();
+      assert.match(await project.locator('.manual-digest').innerText(),/近期报告进展与依据/);
       assert.equal(await page.locator('#digest-content img, #digest-content script').count(),0);
       assert.equal(await page.locator('#digest-content a[href*="untrusted.invalid"]').count(),0);
-      assert.equal(await page.locator('#research-context').getByText('旧文书中的研究基线',{exact:false}).isVisible(),false);
       assert.equal(await page.locator('#digest-content [data-digest-key^="direction:"]').count(),0);
 
       const member = page.locator('[data-digest-key="member:alice"]');
@@ -200,16 +205,17 @@ async function main() {
       };
       await page.evaluate(() => progressDigest.refresh());
       await page.evaluate(() => {
-        document.querySelectorAll('#digest-content details, #digest-directions details').forEach(element => {element.open = true;});
+        document.querySelectorAll('#digest-content details').forEach(element => {element.open = true;});
       });
       assert.ok(await page.locator('#digest-content blockquote').first().innerText().then(text=>text.includes(longQuoteUrl)), 'long evidence URLs must remain complete');
       for (const fontSize of ['100%','200%']) {
         await page.evaluate(value => {document.documentElement.style.fontSize = value;},fontSize);
-        const overflow = await page.locator('#digest-content, #digest-content *, #digest-directions, #digest-directions *').evaluateAll(elements => elements
+        const overflow = await page.locator('#digest-content, #digest-content *').evaluateAll(elements => elements
           .filter(element => element instanceof HTMLElement && element.checkVisibility() && element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 2)
           .map(element => ({tag:element.tagName, class:element.className, width:element.clientWidth, scroll:element.scrollWidth})));
         assert.deepEqual(overflow,[],`digest content must wrap internally at ${width}px / ${fontSize}`);
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),`page overflow at ${width}px / ${fontSize}`);
+        const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(pageWidth <= width, `page expanded to ${pageWidth}px at ${width}px / ${fontSize}`);
       }
       await page.evaluate(() => {document.documentElement.style.removeProperty('font-size');});
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),`overflow at ${width}px`);

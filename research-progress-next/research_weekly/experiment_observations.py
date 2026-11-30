@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 
+from .core import read_text
 from .experiment_collector import digest, encoded, object_file
 
 DB_NAME = "experiment-observations.sqlite3"
@@ -14,6 +15,17 @@ MAX_OBJECT = 192 * 1024 * 1024
 
 def _database(cfg):
     return Path(cfg.get("notebooks", {}).get("capture_state") or cfg["roots"]["state"]) / DB_NAME
+
+
+def preview_snapshot(cfg):
+    marker = _database(cfg).with_name("preview-capture-snapshot.json")
+    if not marker.is_file():
+        return None
+    try:
+        data = json.loads(read_text(marker, 4096))
+        return {key: _timestamp(data[key]) for key in ("captured_at", "last_observed_at")}
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
 
 
 def _schema(db):
