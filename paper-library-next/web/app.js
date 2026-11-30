@@ -683,10 +683,6 @@ function openPaper(id, keepPosition = false, preferredFolderId = null) {
     $('close-detail').textContent = '‹ 返回';
     const content = $('detail-content');
     const header = content.querySelector('.reader-header');
-    const cMeta = window.PaperCommunity.paperMetadata(id);
-    const allFolders = window.PaperCommunity.folders();
-    const memberships = cMeta?.folders || [];
-    const readingFolders = memberships.map(link => allFolders.find(f => f.id === link.id)).filter(f => f && !f.archived);
 
     header.querySelector('.eyebrow')?.remove();
     header.querySelector('.reader-byline')?.remove();
@@ -811,16 +807,7 @@ function openPaper(id, keepPosition = false, preferredFolderId = null) {
       }
     }
 
-    const preferredLens = renderedReaderFolder || readingFolders[0]?.id;
-    const perspectives = [...readingFolders];
-    const core = allFolders.filter(f => f.kind === 'core' && !f.archived);
-    for (const f of core) {
-      if ((perspectives.length < 3 || f.id === preferredLens) && !perspectives.some(item => item.id === f.id)) perspectives.push(f);
-    }
-    window.PaperLens.open(p, perspectives, preferredLens, null, null, nextFolder => {
-      renderedReaderFolder = nextFolder;
-      if (readRoute().reader) window.history.replaceState(window.history.state, '', readerHash(p.id, nextFolder));
-    });
+    window.PaperLens.open(p);
   } else {
     $('detail').classList?.remove('pi-reader');
   }

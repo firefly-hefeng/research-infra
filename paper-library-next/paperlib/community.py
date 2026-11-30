@@ -98,6 +98,16 @@ AUDIO_LLM_CLUES = (
     'memory retrieval', 'long-term memory', 'abstention', 'unanswerable', 'hallucination',
     '音频大模型', '语音大模型', '长程记忆', '记忆检索', '可答性', '拒答',
 )
+# Strong title/tag evidence can identify a second direction even when an old
+# collection already supplies the main one. Abstract-only mentions are often
+# baselines or future work; generic memory and foundation models are ambiguous.
+AUDIO_MODEL_PHRASE = re.compile(
+    r'\b(?:qwen(?:\d+(?:\.\d+)*)?[- ]*audio|audio[- ]*flamingo|voxmem|'
+    r'(?:audio|speech|spoken)[- ]+(?:large[- ]+)?(?:language[- ]+models?|llms?))\b'
+    r'|(?:语音|音频)(?:大(?:语言)?模型|语言大模型)', re.I)
+LLM_TERM = re.compile(r'\b(?:llms?|large[- ]+language[- ]+models?)\b|大(?:规模)?语言模型', re.I)
+AUDIO_TERM = re.compile(r'\b(?:audio|acoustic|spoken|(?<!hate )speech)\b|音频|语音|声学', re.I)
+AUDIO_MODEL_REASON = '标题或关键词明确涉及音频语言模型或语音与大模型的结合'
 REPR_CLUES = (
     'wav2vec', 'hubert', 'wavlm', 'self-supervised', 'foundation model', 'encoder',
     'paralinguistic', 'expressive tts', 'emotion conversion', 'spatial audio', 'energy-based',
@@ -225,6 +235,12 @@ def _legacy(meta):
     return None
 
 
+def _audio_model_evidence(meta):
+    fields = (meta['title'], *meta.get('tags', ()))
+    return any(AUDIO_MODEL_PHRASE.search(field) or (LLM_TERM.search(field) and AUDIO_TERM.search(field))
+               for field in fields)
+
+
 def _keyword_core_matches(meta, extra_text=''):
     title_cf = (meta['title'] or '').casefold()
     tags_cf = ' '.join(meta.get('tags', [])).casefold()
@@ -254,6 +270,10 @@ def _keyword_core_matches(meta, extra_text=''):
             _, sec_id, sec_terms = scored[1]
             results.append((sec_id, min(0.9, 0.62 + scored[1][0] * 0.03),
                             '按关键词交叉匹配研究方向：' + '、'.join(sec_terms)))
+    if _audio_model_evidence(meta) and not any(key == 'audio_llm' for key, _, _ in results):
+        # Preserve the strongest existing direction. An explicit audio model
+        # in the title/tags takes precedence over a second broad keyword match.
+        results = results[:1] + [('audio_llm', .85, AUDIO_MODEL_REASON)]
     return results
 
 
@@ -380,6 +400,13 @@ def _visible_memberships(meta, rows, archived, core_ids=None):
                 has_primary = True
             else:
                 live.append(dict(id=default, primary=False, source='legacy_mapped', reason='据原分类映射', confidence=None))
+            # Only supplement a legacy core assignment. Explicit core assignments
+            # and previous decisions to remove this direction take precedence.
+            if (default != 'audio_llm' and 'audio_llm' in core_ids and 'audio_llm' not in archived
+                    and not any(r['category_id'] == 'audio_llm' for r in rows)
+                    and _audio_model_evidence(meta)):
+                live.append(dict(id='audio_llm', primary=False, source='keyword_auto',
+                                 reason=AUDIO_MODEL_REASON, confidence=.85))
     if live and not has_primary:
         preferred = next((link for link in live if link['id'] in core_ids), live[0])
         preferred['primary'] = True

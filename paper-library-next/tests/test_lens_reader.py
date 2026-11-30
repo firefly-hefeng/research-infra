@@ -9,14 +9,47 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from paperlib.lens_reader import LensReader, LocalModel, _checked_answers, _checked_facts, _loopback_url, _pdf_text
+from paperlib.lens_reader import LensReader, LocalModel, _loopback_url, _pdf_text
 from paperlib.library import Library, digest
+from paperlib.reading_prompt import (
+    DEFAULT_HOSTED_MODEL,
+    normalize_reading_markdown,
+    prepare_full_paper_text,
+)
 from test_library import pdf_bytes
 
 
+SAMPLE_MARKDOWN = """
+> **一句话核心洞见**：在脑深部刺激开关状态下对比朗读音的频谱矩变化。
+> **代码与数据开源**：论文未找到公开代码仓库。
+> **研究对象与数据**：帕金森病患者队列，共 32 名受试者朗读录音 (p.1)。
+
+## 1. 论文要解决什么任务与痛点？
+- **任务直白解释**：分析神经刺激对构音障碍声学频谱分布的影响 (p.1)。
+- **具体输入 → 输出样例**：输入一段朗读元音波形，输出 LTAS 一至四阶频谱矩指标 $M_1, M_2$ (p.2)。
+
+## 2. 论文如何评估与验证？
+$$
+F_1 = \\frac{2PR}{P + R}
+$$
+
+## 3. 核心方法是什么？为什么比基线更有效？
+输入 → 分帧傅里叶变换 → 计算 LTAS 谱矩 → 临床相关性检验 (p.3)。
+
+## 4. 关键发现、可信度体检与论文局限
+- **核心发现提炼**：高阶频谱矩显著反映刺激状态改变 (p.4)。
+
+## 5. 延伸思考与可落地启发
+- 可在多中心独立录音设备上检验跨麦克风稳健性。
+""".strip()
+
+
 class LensReaderTests(unittest.TestCase):
-    questions = ['研究比较了什么？', '如何评估结果？', '是否外部验证？']
-    text = 'Study volunteers provided short recordings. The recordings used a standard recording protocol.'
+    text = (
+        'Title: Acoustic Spectral Moments in Hypokinetic Dysarthria.\n'
+        'Study volunteers provided short recordings under standardized conditions. '
+        'The recordings used a standard recording protocol across all clinical sessions.'
+    )
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -29,48 +62,31 @@ class LensReaderTests(unittest.TestCase):
         with self.lib.db() as db:
             db.execute("UPDATE papers SET status='bibliography' WHERE id=?", (self.ident,))
             db.execute("INSERT INTO bibliographic_imports VALUES(?,?,?,?,?)",
-                       (self.ident, 'demo', json.dumps({'title': 'Protocol'}), '0'*64, '2026-01-01'))
-        # Poppler isn't required for this fixture. Use the verified PDF's reading-order text.
+                       (self.ident, 'demo', json.dumps({'title': 'Protocol', 'venue': 'Interspeech', 'year': 2023}), '0' * 64, '2026-01-01'))
         cache = self.lib.safe('.paperlib/insights/source')
         cache.mkdir(parents=True)
         (cache / (self.ident + '.txt')).write_text(self.text, encoding='utf-8')
-        self.folder = dict(id='model', name='模型', lens_type='model', reading_questions=self.questions)
         self.requests = []
+        self.reply_mode = 'ok'
         owner = self
 
         class ModelEndpoint(BaseHTTPRequestHandler):
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 owner.requests.append(payload)
-                data = json.loads(payload['messages'][1]['content'])
-                if 'source' in data:
-                    if 'questions' in data:
-                        result = {'answers': [
-                            {'source_id': 'p1-b1', 'quote': 'volunteers provided short recordings',
-                             'answer': '研究记录了志愿者的发声样本。'},
-                            {'source_id': '', 'quote': '', 'answer': ''},
-                            {'source_id': '', 'quote': '', 'answer': ''},
-                        ][:len(data['questions'])]}
-                    else:
-                        result = {'answers': [
-                            {'question': '该研究如何标准化采集协议并减少设备偏差？',
-                             'source_id': 'p1-b1', 'quote': 'The recordings used a standard recording protocol.',
-                             'answer': '采用了统一的标准录音协议以保障可比性。'},
-                        ]}
-                    if 'base_questions' in data:
-                        result['base_answers'] = [
-                            {'source_id': 'p1-b1', 'quote': 'volunteers provided short recordings',
-                             'answer': '规范志愿者短时录音采集流程。'},
-                            {'source_id': 'p1-b1', 'quote': 'standard recording protocol',
-                             'answer': '采用统一标准协议采集样本。'},
-                            {'source_id': '', 'quote': '', 'answer': ''},
-                        ]
-                    if 'facts' in data:
-                        result['facts'] = {'population': {'source_id': 'p1-b1', 'quote': 'volunteers provided short recordings',
-                                                         'answer': '参加录音的志愿者。'}}
+                user_msg = payload['messages'][1]['content']
+                if 'papers' in user_msg and 'scope' not in user_msg:
+                    body = {'results': []}
+                    content = json.dumps(body)
+                elif owner.reply_mode == 'fail':
+                    self.send_response(503)
+                    self.end_headers()
+                    return
+                elif user_msg.lstrip().startswith('{'):
+                    content = json.dumps({'questions': ['问题一？', '问题二？', '问题三？']})
                 else:
-                    result = {'questions': owner.questions}
-                content = '<think>internal text</think>' + json.dumps(result)
+                    body_md = SAMPLE_MARKDOWN if owner.reply_mode == 'ok' else SAMPLE_MARKDOWN.replace('32 名受试者', '64 名受试者（新版）')
+                    content = '<think>hidden chain of thought</think>\n' + body_md
                 response = json.dumps({'choices': [{'finish_reason': 'stop',
                                        'message': {'reasoning_content': 'private', 'content': content}}]}).encode()
                 self.send_response(200)
@@ -85,223 +101,208 @@ class LensReaderTests(unittest.TestCase):
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
-        self.env = patch.dict(os.environ, {'PAPER_LENS_BASE_URL': f'http://127.0.0.1:{self.http.server_port}/v1',
-                                           'PAPER_LENS_MODEL': 'fixture'})
+        self.env = patch.dict(os.environ, {
+            'PAPER_LENS_BASE_URL': f'http://127.0.0.1:{self.http.server_port}/v1',
+            'PAPER_LENS_MODEL': 'fixture-local',
+        })
         self.env.start()
         self.addCleanup(self.env.stop)
         self.reader = LensReader(self.lib)
+        self.addCleanup(self.reader.wait_idle)
 
-    def finish(self):
-        worker = self.reader._worker
-        if worker:
-            worker.join(timeout=4)
-            self.assertFalse(worker.is_alive())
-
-    def test_shared_queue_and_versioned_cache(self):
-        g = lambda _: self.reader.read(self.ident, self.folder, generate=True)
-        self.assertEqual(self.reader.read(self.ident, self.folder)['status'], 'available')
+    def test_single_flight_and_persistent_cache(self):
+        self.assertEqual(self.reader.read(self.ident)['status'], 'available')
         with ThreadPoolExecutor(max_workers=4) as clients:
-            list(clients.map(g, range(6)))
-        self.finish()
-        result = self.reader.read(self.ident, self.folder)
-        self.assertEqual(result['status'], 'ready')
-        self.assertEqual(result['answers'][0]['page'], 1)
-        self.assertEqual(result['answers'][0]['quote'], 'volunteers provided short recordings')
-        self.assertIsNone(result['answers'][1]['page'])
-        self.assertEqual(result['facts']['population']['page'], 1)
-        self.assertEqual(len(result['base_answers']), 3)
-        self.assertEqual(result['base_answers'][0]['page'], 1)
-        self.assertEqual(len(self.requests), 1)
-        self.assertNotIn('internal text', str(result))
-        later = LensReader(self.lib)
-        self.assertEqual(later.read(self.ident, self.folder, True), result)
-        # force=True bypasses the ready cache and re-runs analysis cleanly.
-        forced = later.read(self.ident, self.folder, generate=True, force=True)
-        self.assertEqual(forced['status'], 'queued')
-        self.reader = later
-        self.finish()
-        self.assertEqual(later.read(self.ident, self.folder)['status'], 'ready')
-        edited = {**self.folder, 'reading_questions': ['使用什么模型？', *self.questions[1:]]}
-        self.assertEqual(later.read(self.ident, edited)['status'], 'available')
-        next_view = later.read(self.ident, {**self.folder, 'id': 'neuro_speech'})
-        self.assertEqual(next_view['status'], 'available')
-        self.assertEqual(next_view['facts'], result['facts'])
-        self.assertEqual(next_view['base_answers'], result['base_answers'])
-        # Custom topic without preset questions uses AI-derived focus questions & cached base layer!
-        auto_topic = {'id': 'topic-auto', 'name': '标准录音专题', 'lens_type': 'auto',
-                      'scope_rule': '关注录音协议标准化', 'reading_questions': []}
-        self.assertEqual(later.read(self.ident, auto_topic, True)['status'], 'queued')
-        self.reader = later
-        self.finish()
-        auto_res = later.read(self.ident, auto_topic)
-        self.assertEqual(auto_res['status'], 'ready')
-        self.assertEqual(auto_res['answers'][0]['question'], '该研究如何标准化采集协议并减少设备偏差？')
-        self.assertEqual(auto_res['base_answers'], result['base_answers'])
-        with patch.dict(os.environ, {'PAPER_LENS_MODEL': ''}):
-            self.assertEqual(LensReader(self.lib).read(self.ident, self.folder)['status'], 'ready')
+            results = list(clients.map(lambda _: self.reader.read(self.ident, generate=True), range(6)))
+        self.assertTrue(all(r['status'] in ('queued', 'ready') for r in results))
+        self.reader.wait_idle()
 
-    def test_restriction_never_reuses_unrestricted_quotes(self):
-        self.reader.read(self.ident, self.folder, generate=True)
-        self.finish()
+        result = self.reader.read(self.ident)
+        self.assertEqual(result['status'], 'ready')
+        self.assertTrue(result['cached'])
+        self.assertEqual(result['coverage'], 'full_text')
+        self.assertEqual(result['total_pages'], 1)
+        self.assertIn('[Page 1]', self.requests[0]['messages'][1]['content'])
+        self.assertIn(self.text, self.requests[0]['messages'][1]['content'])
+        self.assertNotIn('hidden chain of thought', result['markdown'])
+        self.assertEqual(len(self.requests), 1)
+
+        # New instance hits SQLite cache directly with 0 model calls.
+        later = LensReader(self.lib)
+        self.addCleanup(later.wait_idle)
+        hit = later.read(self.ident, generate=True)
+        self.assertEqual(hit['status'], 'ready')
+        self.assertEqual(hit['markdown'], result['markdown'])
+        self.assertEqual(len(self.requests), 1)
+
+        # Even if model config is temporarily absent, cached report stays readable.
+        with patch.dict(os.environ, {'PAPER_LENS_MODEL': ''}):
+            offline = LensReader(self.lib)
+            self.assertEqual(offline.read(self.ident)['status'], 'ready')
+
+    def test_first_success_survives_force_model_prompt_and_file_timestamp_changes(self):
+        self.reader.read(self.ident, generate=True)
+        self.reader.wait_idle()
+        v1 = self.reader.read(self.ident)
+        self.assertEqual(v1['status'], 'ready')
+        self.reply_mode = 'fail'
+        self.assertEqual(self.reader.read(self.ident, generate=True, force=True), v1)
+        stat = self.path.stat()
+        os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+        with patch.dict(os.environ, {'PAPER_LENS_MODEL': 'a-different-model'}), \
+                patch('paperlib.lens_reader.PROMPT_VERSION', 777):
+            after_upgrade = LensReader(self.lib)
+            for generate, force in ((False, False), (True, False), (True, True)):
+                self.assertEqual(after_upgrade.read(self.ident, generate=generate, force=force), v1)
+            self.assertEqual(after_upgrade.catalog_states({'papers': {self.ident: {}}}), {self.ident: 'ready'})
+        self.assertEqual(len(self.requests), 1)
+
+    def test_failure_can_be_retried_without_a_second_successful_run(self):
+        self.reply_mode = 'fail'
+        self.reader.read(self.ident, generate=True)
+        self.reader.wait_idle()
+        self.assertEqual(self.reader.read(self.ident)['status'], 'error')
+        self.reply_mode = 'ok'
+        self.assertEqual(self.reader.read(self.ident, generate=True)['status'], 'queued')
+        self.reader.wait_idle()
+        done = self.reader.read(self.ident)
+        self.assertEqual(done['status'], 'ready')
+        self.assertEqual(self.reader.read(self.ident, generate=True, force=True), done)
+        self.assertEqual(len(self.requests), 2)
+
+    def test_legacy_abstract_table_is_not_a_full_reading_and_first_full_report_wins(self):
+        with self.lib.db() as db:
+            db.execute('CREATE TABLE paper_lens_readings(paper_id TEXT, status TEXT, result TEXT)')
+            db.execute("INSERT INTO paper_lens_readings VALUES(?, 'ready', ?)",
+                       (self.ident, json.dumps({'coverage': 'public_abstract', 'answers': []})))
+        self.assertEqual(self.reader.read(self.ident)['status'], 'available')
+        self.reader.read(self.ident, generate=True)
+        self.reader.wait_idle()
+        first = self.reader.read(self.ident)
+        with self.lib.db() as db:
+            db.execute("""INSERT INTO paper_deep_readings(paper_id, edition, model, status, result, updated_at)
+                VALUES(?, 'later-edition', 'later-model', 'ready', ?, ?)""",
+                (self.ident, json.dumps({'markdown': 'later report'}), first['generated_at'] + 100))
+        self.assertEqual(self.reader.read(self.ident, generate=True, force=True), first)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_hosted_deepseek_v4_pro_sends_full_pdf_and_thinking_config(self):
         with self.lib.db() as db:
             db.execute('UPDATE bibliographic_imports SET metadata=? WHERE paper_id=?',
-                       (json.dumps({'title': 'Protocol', 'fulltext_policy': 'restricted'}), self.ident))
-        self.assertEqual(self.reader.read(self.ident, self.folder)['status'], 'available')
-        self.reader.read(self.ident, self.folder, generate=True)
-        self.finish()
-        new = self.reader.read(self.ident, self.folder)
-        self.assertEqual(new['status'], 'ready')
-        self.assertTrue(new['restricted'])
-        self.assertEqual(new['answers'][0]['quote'], '')
-        self.assertEqual(new['facts']['population']['quote'], '')
-        self.assertEqual(new['answers'][0]['page'], 1)
-        self.path.unlink()
-        self.assertEqual(self.reader.read(self.ident, self.folder)['status'], 'unavailable')
+                       (json.dumps({'title': 'Restricted Protocol', 'fulltext_policy': 'restricted'}), self.ident))
+        with patch.dict(os.environ, {'PAPER_LENS_PROVIDER': 'deepseek-hosted', 'PAPER_LENS_API_KEY': 'fixture-key'}):
+            for bad_url in ('http://api.deepseek.com', 'https://api.deepseek.com.example/v1',
+                            'https://api.deepseek.com:8000/v1', 'https://example.com@api.deepseek.com/v1',
+                            'https://api.deepseek.com/v1?tracking=yes', 'https://api.deepseek.com/other'):
+                with patch.dict(os.environ, {'PAPER_LENS_BASE_URL': bad_url}):
+                    self.assertFalse(LocalModel(allow_hosted=True).configured)
+            with patch.dict(os.environ, {'PAPER_LENS_BASE_URL': '', 'PAPER_LENS_MODEL': ''}):
+                self.assertFalse(LocalModel().configured)  # community classifier stays loopback-only
+                model = LocalModel(allow_hosted=True)
+                self.assertTrue(model.configured)
+                self.assertEqual(model.url, 'https://api.deepseek.com/v1')
+                self.assertEqual(model.name, DEFAULT_HOSTED_MODEL)
+                with self.assertRaises(ValueError):
+                    model.ask('tool json', {'scope': 'internal'})
+                with patch.dict(os.environ, {'PAPER_LENS_API_KEY': ''}):
+                    self.assertFalse(LocalModel(allow_hosted=True).configured)
 
-    def test_questions_and_unconfigured_behavior(self):
-        self.assertEqual(self.reader.draft_questions('临床验证', '用于选择队列研究'), self.questions)
+        env = {
+            'PAPER_LENS_PROVIDER': 'deepseek-hosted',
+            'PAPER_LENS_BASE_URL': 'https://api.deepseek.com',
+            'PAPER_LENS_API_KEY': 'fixture-ds-key',
+            'PAPER_LENS_MODEL': '',
+        }
+        with patch.dict(os.environ, env), patch('paperlib.lens_reader.build_opener') as transport:
+            reply_md = SAMPLE_MARKDOWN + '\n\n\\[a^2 + b^2 = c^2\\]'
+            res = transport.return_value.open.return_value.__enter__.return_value
+            res.read.return_value = json.dumps({'choices': [{'finish_reason': 'stop',
+                                               'message': {'content': reply_md}}]}).encode()
+            hosted_reader = LensReader(self.lib)
+            self.addCleanup(hosted_reader.wait_idle)
+            self.assertEqual(hosted_reader.read(self.ident, generate=True)['status'], 'queued')
+            hosted_reader.wait_idle()
+
+            sent = transport.return_value.open.call_args.args[0]
+            self.assertEqual(sent.full_url, 'https://api.deepseek.com/v1/chat/completions')
+            self.assertEqual(sent.get_header('Authorization'), 'Bearer fixture-ds-key')
+            req_body = json.loads(sent.data)
+            self.assertEqual(req_body['model'], 'deepseek-v4-pro')
+            self.assertEqual(req_body['thinking'], {'type': 'enabled'})
+            self.assertEqual(req_body['reasoning_effort'], 'high')
+            self.assertNotIn('temperature', req_body)
+            self.assertIn('[Page 1]', req_body['messages'][1]['content'])
+            self.assertIn(self.text, req_body['messages'][1]['content'])
+
+            got = hosted_reader.read(self.ident)
+            self.assertEqual(got['status'], 'ready')
+            self.assertEqual(got['model'], 'deepseek-v4-pro')
+            self.assertEqual(got['model_label'], 'DeepSeek V4 Pro')
+            self.assertTrue(got['restricted'])
+            self.assertIn('$$\na^2 + b^2 = c^2\n$$', got['markdown'])
+
+    def test_prepare_full_paper_text_and_normalization(self):
+        page1 = 'Abstract\nHyphen-\nated spectral speech analysis.\fMethods\n' + ('Body sentence. ' * 40)
+        page_refs = '\fReferences\n' + ('[1] Author A et al. Reference citation entry.\n' * 80)
+        trimmed, stats = prepare_full_paper_text(page1 + page_refs, limit=1400)
+        self.assertEqual(stats['coverage'], 'body_without_references')
+        self.assertTrue(stats['references_trimmed'])
+        self.assertFalse(stats['truncated'])
+        self.assertIn('Hyphenated', trimmed)
+        self.assertIn('Body sentence.', trimmed)
+        self.assertNotIn('[1] Author A et al.', trimmed)
+
+        with self.assertRaises(ValueError):
+            prepare_full_paper_text('   \f  ')
+        with self.assertRaises(ValueError):
+            prepare_full_paper_text('\ufffd' * 60 + 'abc')
+
+        norm = normalize_reading_markdown('<think>r</think>\n```markdown\n## 1. Title\nText with \\(x+y\\) and \\[z=1\\] inside.\\n' + 'x' * 50 + '\n```')
+        self.assertIn('$x+y$', norm)
+        self.assertIn('$$\nz=1\n$$', norm)
+        with self.assertRaises(ValueError):
+            normalize_reading_markdown('<think>unclosed\n## 1. Test ' + 'a' * 50)
+
+    def test_loopback_validation_and_get_does_not_extract(self):
         with patch.dict(os.environ, {'PAPER_LENS_BASE_URL': 'https://remote.example/v1'}):
             other = LensReader(self.lib)
             self.assertFalse(other.model.configured)
-            self.assertEqual(other.read(self.ident, self.folder, True)['status'], 'unconfigured')
+            self.assertEqual(other.read(self.ident, generate=True)['status'], 'unconfigured')
         for url in ('http://user:pw@127.0.0.1/v1', 'http://127.0.0.1.example/v1', 'http://[2001:db8::1]/v1',
                     'http://127.0.0.1/v1?q=1'):
             with self.assertRaises(ValueError):
                 _loopback_url(url)
         self.assertEqual(_loopback_url('http://localhost:8000/v1'), 'http://127.0.0.1:8000/v1')
-        with patch.dict(os.environ, {'PAPER_LENS_MODEL': ''}):
-            with self.assertRaises(ValueError):
-                LocalModel().ask('test', {})
-
-    def test_hosted_provider_requires_explicit_mode_official_origin_and_private_key(self):
-        with patch.dict(os.environ, {'PAPER_LENS_PROVIDER':'deepseek-hosted','PAPER_LENS_API_KEY':'fixture-key'}):
-            for url in ('http://api.deepseek.com', 'https://api.deepseek.com.example/v1',
-                        'https://api.deepseek.com:8000/v1','https://example.com@api.deepseek.com/v1',
-                        'https://api.deepseek.com/v1?tracking=yes','https://api.deepseek.com/other'):
-                with patch.dict(os.environ, {'PAPER_LENS_BASE_URL':url}):
-                    self.assertFalse(LocalModel(allow_hosted=True).configured)
-            with patch.dict(os.environ, {'PAPER_LENS_BASE_URL':''}):
-                self.assertFalse(LocalModel().configured)  # Existing batch ranking only uses loopback.
-                model = LocalModel(allow_hosted=True)
-                self.assertTrue(model.configured)
-                self.assertEqual(model.url, 'https://api.deepseek.com/v1')
-                with self.assertRaises(ValueError):
-                    model.ask('create a topic', {'scope':'internal'})
-                with patch.dict(os.environ, {'PAPER_LENS_API_KEY':''}):
-                    self.assertFalse(LocalModel(allow_hosted=True).configured)
-
-    def test_hosted_uses_only_independent_public_abstract_without_pdf_or_team_fields(self):
-        source = 'In the published abstract, an open recording task is presented for use in a speech benchmark.'
-        url = 'https://example.org/published/paper'
-        manifest = Path(self.temp.name) / 'public-abstracts.json'
-        with self.lib.db() as db:
-            db.execute('UPDATE bibliographic_imports SET metadata=? WHERE paper_id=?',
-                       (json.dumps({'title':'internal draft', 'fulltext_policy':'restricted'}), self.ident))
-        self.path.unlink()
-        env = {'PAPER_LENS_PROVIDER':'deepseek-hosted','PAPER_LENS_BASE_URL':'https://api.deepseek.com',
-               'PAPER_LENS_API_KEY':'fixture-key','PAPER_LENS_PUBLIC_ABSTRACTS':str(manifest)}
-        with patch.dict(os.environ, env), patch('paperlib.lens_reader.build_opener') as transport, \
-                patch.object(self.lib, 'record_pdf_path', side_effect=AssertionError('private PDF access')), \
-                patch('paperlib.lens_reader._pdf_text', side_effect=AssertionError('private cache access')):
-            manifest.write_text('{}', encoding='utf-8')
-            blocked = LensReader(self.lib)
-            self.assertEqual(blocked.read(self.ident,self.folder,True)['status'], 'unavailable')
-            transport.assert_not_called()
-            item = {'answer':'摘要介绍了一项面向语音基准的公开采集任务。',
-                    'source_id':'abstract', 'quote':'an open recording task'}
-            reply = {'answers':[item], 'base_answers':[item]*3, 'facts':{'modality':item}}
-            response = transport.return_value.open.return_value.__enter__.return_value
-            response.read.return_value = json.dumps({'choices':[{'message':{'content':json.dumps(reply)}}]}).encode()
-            manifest.write_text(json.dumps({self.ident:{'url':url,'abstract':source}}), encoding='utf-8')
-            self.reader = LensReader(self.lib)
-            folder = {**self.folder, 'name':'INTERNAL_TOPIC', 'reading_questions':['INTERNAL_QUESTION']}
-            self.assertEqual(self.reader.read(self.ident,folder,True)['status'],'queued')
-            self.finish()
-            sent = transport.return_value.open.call_args.args[0]
-            self.assertEqual(sent.full_url, 'https://api.deepseek.com/v1/chat/completions')
-            self.assertEqual(sent.get_header('Authorization'), 'Bearer fixture-key')
-            payload = json.loads(json.loads(sent.data)['messages'][1]['content'])
-            self.assertEqual(payload['source'],source)
-            for private in (self.text, 'internal draft','INTERNAL_TOPIC','INTERNAL_QUESTION',self.ident):
-                self.assertNotIn(private, str(payload))
-            got = self.reader.read(self.ident,folder)
-            self.assertEqual(got['status'],'ready')
-            self.assertEqual(got['coverage'],'public_abstract')
-            self.assertEqual(got['public_source_url'],url)
-            self.assertEqual(got['base_answers'][0]['page'],None)
-            self.assertEqual(got['facts']['modality']['page'],None)
-            self.assertTrue(got['restricted'])
-            self.assertFalse(got['answers'][0]['quote'])
-            snapshot={'folders':[{**folder,'archived':False}],
-                      'papers':{self.ident:{'folders':[{'id':folder['id']}]}}}
-            self.assertEqual(self.reader.catalog_states(snapshot),{self.ident:{folder['id']:'ready'}})
-            manifest.write_text('{}', encoding='utf-8')
-            revoked = LensReader(self.lib)
-            self.assertEqual(revoked.catalog_states(snapshot),{})
-            self.assertEqual(revoked.read(self.ident,folder,True)['status'],'unavailable')
-            self.assertEqual(transport.return_value.open.call_count,1)
-
-    def test_ungrounded_and_restricted_verbatim_answers_rejected(self):
-        sources = {'p1-b1': {'page': 1, 'quote': self.text + ' Cross-\nlingual test.'}}
-        # Minor punctuation / dash / hyphen-line-wrap drift should be accepted cleanly.
-        ok = _checked_answers({'answers': [{'source_id': 'p1-b1', 'answer': '跨语言测试', 'quote': 'Cross-lingual test.'}]},
-                              ['语言？'], sources, False)
-        self.assertEqual(ok[0]['page'], 1)
-        item = {'source_id': 'p1-b1', 'answer': '摘要', 'quote': 'invented evidence text'}
-        with self.assertRaises(ValueError):
-            _checked_answers({'answers': [item]}, ['证据？'], sources, False)
-        item.update(quote=self.text, answer=self.text)
-        with self.assertRaises(ValueError):
-            _checked_answers({'answers': [item]}, ['证据？'], sources, True)
-
-    def test_universal_facts_require_specific_evidence(self):
-        source = 'The sample had 21 participants. Python source code is available upon request.'
-        sources = {'p1-b1': {'page': 1, 'quote': source}}
-        item = {'source_id': 'p1-b1', 'quote': source, 'answer': '42名受试者'}
-        facts = {'sample': item, 'availability': {**item, 'answer': '已开源'},
-                 'modality': {**item, 'answer': '使用 EEG', 'quote': 'unseen evidence'}}
-        result = _checked_facts({'facts': facts}, sources, True)
-        self.assertNotIn('modality', result)
-        self.assertNotIn('sample', result)
-        self.assertEqual(result['availability']['answer'], '作者说明了访问条件，开源许可待核实。')
-        self.assertEqual(result['availability']['quote'], '')
-
-    def test_get_does_not_extract_or_hash_pdf(self):
         with patch('paperlib.lens_reader._pdf_text', side_effect=AssertionError('unnecessary extraction')), \
                 patch('paperlib.lens_reader.digest', side_effect=AssertionError('unnecessary PDF hash')):
-            self.assertEqual(self.reader.read(self.ident, self.folder)['status'], 'available')
+            self.assertEqual(self.reader.read(self.ident)['status'], 'available')
 
-    def test_catalog_states_use_current_membership_version_original_and_model(self):
-        second = {**self.folder, 'id':'clinical'}
-        snapshot = {'folders': [{**f,'archived':False} for f in (self.folder, second)],
-                    'papers': {self.ident: {'folders':[{'id':'model'}, {'id':'clinical'}]},
-                               'b'*64: {'folders':[{'id':'clinical'}]}}}
+    def test_catalog_states_preserve_success_across_models_and_require_original(self):
+        snapshot = {'papers': {self.ident: {'folders': []}, 'b' * 64: {'folders': []}}}
         with patch.object(self.lib, 'record_pdf_path', side_effect=AssertionError('unneeded stat')):
             self.assertEqual(self.reader.catalog_states(snapshot), {})
-        # A queued job must not be reported as a completed reading, including
-        # when an unrelated legacy "full_text" overview exists.
-        with patch.object(self.reader, '_wake'):
-            self.reader.read(self.ident, self.folder, True)
-            self.assertEqual(self.reader.catalog_states(snapshot), {self.ident: {'model':'queued'}})
-        self.reader.read(self.ident, second, True)
-        self.finish()
+
+        with patch.object(self.reader._executor, 'submit') as submit:
+            submit.return_value = None
+            self.reader.read(self.ident, generate=True)
+            self.assertEqual(self.reader.catalog_states(snapshot), {self.ident: 'queued'})
+        with self.reader._gate:
+            self.reader._active.clear()
+
+        self.reader.read(self.ident, generate=True)
+        self.reader.wait_idle()
         with patch.object(self.lib, 'record_pdf_path', wraps=self.lib.record_pdf_path) as path, \
-                patch.object(self.lib, 'record', side_effect=AssertionError('per-paper DB lookup')), \
                 patch('paperlib.lens_reader.digest', side_effect=AssertionError('unnecessary PDF digest')), \
                 patch('paperlib.lens_reader._pdf_text', side_effect=AssertionError('unexpected PDF read')):
             later = LensReader(self.lib)
-            self.assertEqual(later.catalog_states(snapshot), {self.ident: {'model':'ready', 'clinical':'ready'}})
+            self.assertEqual(later.catalog_states(snapshot), {self.ident: 'ready'})
             self.assertEqual(path.call_count, 1)
-        # Same visible model alias, different serving endpoint.
+
         with patch.dict(os.environ, {'PAPER_LENS_BASE_URL': 'http://127.0.0.1:1/v1'}):
-            self.assertEqual(LensReader(self.lib).catalog_states(snapshot), {})
-        with patch.dict(os.environ, {'PAPER_LENS_MODEL':'another-model'}):
-            self.assertEqual(LensReader(self.lib).catalog_states(snapshot), {})
-        snapshot['folders'][0]['reading_questions'] = ['更新的问题？', *self.questions[1:]]
-        self.assertEqual(self.reader.catalog_states(snapshot), {self.ident: {'clinical':'ready'}})
-        snapshot['folders'][1]['archived'] = True
-        self.assertEqual(self.reader.catalog_states(snapshot), {})
-        snapshot['folders'][1]['archived'] = False
+            self.assertEqual(LensReader(self.lib).catalog_states(snapshot), {self.ident: 'ready'})
+        with patch.dict(os.environ, {'PAPER_LENS_MODEL': 'another-model'}):
+            self.assertEqual(LensReader(self.lib).catalog_states(snapshot), {self.ident: 'ready'})
+
         self.path.unlink()
         self.assertEqual(self.reader.catalog_states(snapshot), {})
 
@@ -309,4 +310,4 @@ class LensReaderTests(unittest.TestCase):
     def test_optional_pypdf_on_a_real_pdf_without_poppler(self):
         self.lib.safe(f'.paperlib/insights/source/{self.ident}.txt').unlink()
         with patch('paperlib.lens_reader.shutil.which', return_value=None):
-            self.assertIn(self.text, _pdf_text(self.lib, self.ident))
+            self.assertIn('Acoustic Spectral Moments', _pdf_text(self.lib, self.ident))

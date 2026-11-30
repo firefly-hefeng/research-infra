@@ -130,14 +130,14 @@
     const summary = paper.insight?.summary?.overview || c.reading?.takeaway || c.summary;
     const source = host.paperSource?.(paper);
     const code = c.reading?.resources?.find(item => item.kind === 'code' && /^https?:\/\//i.test(item.url || ''));
-    const status = folder && snapshot?.lens_states?.[paper.id]?.[folder.id];
+    const rawState = snapshot?.lens_states?.[paper.id];
+    const status = typeof rawState === 'string' ? rawState : (folder && rawState?.[folder.id]);
     const coverage = Object.values(paper.insight?.summary || {}).some(value => typeof value === 'string' && value.trim())
       ? {abstract:'摘要导读',selected_pages:'选页导读',full_text:'全文导读'}[paper.insight.coverage] || '' : '';
     const starMarker = meta.stars > 0 && meta.score >= 0.35 ? '<span class="dr-heat dr-heat-star">★ 团队热推</span>' : '';
     const marker = meta.fresh ? '<span class="dr-heat">新近收录</span>' : '';
     const note = meta.recommendation ? '<blockquote class="dr-quote"><b>'+html(meta.recommender || '团队成员')+'</b>「'+html(meta.recommendation)+'」</blockquote>' : '';
     const tags = meta.tags.map(t=>toolButton('tag-filter',t,'#'+html(t),'pc-mytag')).join('');
-    const lensName = folder ? discoveryLenses[folder.lens_type] || discoveryLenses.custom : '';
     const recommend = toolButton('star',paper.id,icon('star')+' '+Number(meta.stars || 0),'pc-action',
       'aria-pressed="'+Boolean(meta.starred)+'" aria-label="'+(meta.starred?'编辑我的推荐':'推荐给团队')+'，'+Number(meta.stars || 0)+' 人已推荐" title="公开团队 Star 推荐"');
     const privateAction=toolButton('tags',paper.id,icon('tag'),'pc-action','aria-label="编辑私人标签" title="添加仅自己可见的私人标签"');
@@ -150,8 +150,7 @@
       ${summary?'<p class="dr-abstract">'+html(summary)+'</p>':''}
       ${tags?'<div class="dr-private-tags" aria-label="我的私人标签"><span>我的私签</span>'+tags+'</div>':''}${note}
       <footer class="dr-paper-foot"><div class="dr-paper-lens pc-extra" data-paper="${id}">
-        ${lensName?'<span>'+lensName+'</span>':''}
-        ${folder && snapshot?.lens_states ? '<small data-read-folder="'+html(folder.id)+'" data-coverage="'+html(coverage)+'">'+html(readingLabel(status,coverage))+'</small>' : ''}
+        ${snapshot?.lens_states ? '<small data-read-paper="'+id+'" data-coverage="'+html(coverage)+'">'+html(readingLabel(status,coverage))+'</small>' : ''}
       </div><button type="button" class="dr-open" data-open="${id}">查看精读 →</button>
         <details class="dr-paper-menu"><summary aria-label="更多论文操作" title="更多论文操作">•••</summary><div>
           <button type="button" data-favorite="${id}" aria-pressed="${Boolean(paper.favorite)}">${icon('bookmark')}${paper.favorite?'取消个人收藏':'加入个人收藏'}</button>
@@ -256,8 +255,8 @@
     const publine = [paper.card.year, paper.card.venue].filter(Boolean).map(html).join(' · ');
     return '<div class="pc-card-header"><div class="pc-header-main"><div class="pc-head-folders">'+(chips || '<span class="pc-unclassified">待分类</span>')+'</div><div class="pc-head-tools">'+memberActions(paper,true)+bookmark+'</div></div>'+(publine?'<span class="pc-year" title="'+html(paper.card.venue || '')+'">'+publine+'</span>':'')+'</div>';
   }
-  function readingLabel(status, coverage) {
-    const label = {ready:'专题已精读', queued:'专题精读排队中', error:'专题精读待重试'}[status] || '专题未精读';
+  function readingLabel(status, coverage = '') {
+    const label = {ready:'已精读', queued:'精读中', running:'精读中', error:'精读待重试'}[status] || '待精读';
     return coverage && status !== 'ready' ? coverage + ' · ' + label : label;
   }
   function cardExtras(paper, detail=false) {
@@ -271,8 +270,10 @@
     const current = activeFolder();
     const membership = meta.folders.find(f=>f.id === current) || meta.folders.find(f=>f.primary) || meta.folders[0];
     const folder = membership && folderById(membership.id);
-    const stateLabel = folder && snapshot.lens_states ? '<span class="pc-coverage" title="'+html(folder.name)+'" data-read-folder="'+html(folder.id)+'" data-coverage="'+html(coverage)+'">'+
-      html(readingLabel(snapshot.lens_states[id]?.[folder.id], coverage))+'</span>' :
+    const rawState = snapshot.lens_states?.[id];
+    const stateValue = typeof rawState === 'string' ? rawState : (folder ? rawState?.[folder.id] : undefined);
+    const stateLabel = snapshot.lens_states ? '<span class="pc-coverage" data-read-paper="'+html(id)+'" data-coverage="'+html(coverage)+'">'+
+      html(readingLabel(stateValue, coverage))+'</span>' :
       coverage ? '<span class="pc-coverage">'+html(coverage)+'</span>' : '';
     const controls = (detail?memberActions(paper,false):'')+toolButton('assign',id,icon('folder')+' 分类','pc-action','title="调整主分类与交叉分类" aria-label="调整论文分类"');
     const badges=detail?memberships(id):'';
@@ -366,15 +367,15 @@
     if (installed) return;
     installed = true;
     document.addEventListener('paper-lens-state', e => {
-      const {paperId, folderId, status} = e.detail;
+      const {paperId, status} = e.detail;
       if (!snapshot?.lens_states || !snapshot.papers[paperId]) return;
-      const states = snapshot.lens_states[paperId] || (snapshot.lens_states[paperId] = {});
-      if (states[folderId] === status) return;
-      if (['ready','queued','error'].includes(status)) states[folderId] = status;
-      else delete states[folderId];
-      for (const label of document.querySelectorAll('.pc-extra [data-read-folder]')) {
-        if (label.dataset.readFolder === folderId && label.closest('.pc-extra').dataset.paper === paperId) {
-          label.textContent = readingLabel(states[folderId], label.dataset.coverage);
+      const next = ['ready','queued','running','error'].includes(status) ? status : '';
+      if (next && snapshot.lens_states[paperId] === next) return;
+      if (next) snapshot.lens_states[paperId] = next;
+      else delete snapshot.lens_states[paperId];
+      for (const label of document.querySelectorAll('[data-read-paper]')) {
+        if (label.dataset.readPaper === paperId) {
+          label.textContent = readingLabel(next || undefined, label.dataset.coverage);
         }
       }
     });

@@ -163,6 +163,55 @@ class CommunityTests(unittest.TestCase):
         self.assertIn('neuro_speech', q_folders)
         self.assertNotIn(key, q_folders)
 
+    def test_legacy_audio_model_cross_topic_and_manual_decisions(self):
+        def metadata(title, category='采集协议与基础工具', tags=()):
+            value = dict(title=title, category=category, tags=list(tags))
+            with self.library.db() as db:
+                db.execute('UPDATE bibliographic_imports SET metadata=? WHERE paper_id=?',
+                           (json.dumps(value), self.q))
+
+        def folders():
+            return [(f['id'], f['primary']) for f in self.item(pid=self.q)['folders']]
+
+        for title, tags in [
+            ('Qwen2-Audio Technical Report', []),
+            ('SECap: Speech Emotion Captioning with Large Language Model', []),
+            ('SpeechT-RAG: Reliable Depression Detection in LLMs Using Speech Timing Information', []),
+            ('Interpretable health assessment', ['audio language models']),
+        ]:
+            with self.subTest(title=title):
+                metadata(title, tags=tags)
+                self.assertEqual(folders(), [('data_review', True), ('audio_llm', False)])
+        for title in ['Large language models for depression detection on social media',
+                      'Self-supervised speech encoders for memory loss',
+                      '自监督声学表征大模型用于临床语音筛查',
+                      'Large language models for hate speech detection']:
+            with self.subTest(title=title):
+                metadata(title)
+                self.assertEqual(folders(), [('data_review', True)])
+
+        metadata('Qwen2-Audio', category='未知方向')
+        self.assertEqual(folders(), [])
+        self.store.assign_uploaded(self.q, None, 'a', 'A')
+        self.assertEqual(folders(), [('audio_llm', True)])
+        self.action('assign', paper_id=self.q, folder_ids=['psych'])
+        metadata('Qwen2-Audio')
+        self.assertEqual(folders(), [('psych', True)])
+        self.store.assign_uploaded(self.q, None, 'a', 'A')
+        self.assertEqual(folders(), [('psych', True)])
+
+    def test_explicit_audio_model_survives_two_competing_upload_directions(self):
+        meta = {'category': '', 'title': 'Qwen2-Audio for depression and anxiety: dataset benchmark',
+                'tags': ['depression', 'anxiety', 'dataset', 'benchmark']}
+        with self.library.db() as db:
+            db.execute('UPDATE bibliographic_imports SET metadata=? WHERE paper_id=?',
+                       (json.dumps(meta), self.q))
+        result = self.store.assign_uploaded(self.q, None, 'a', 'A')
+        self.assertEqual(result['added'], 2)
+        links = self.item(pid=self.q)['folders']
+        self.assertEqual([(link['id'], link['primary']) for link in links],
+                         [('data_review', True), ('audio_llm', False)])
+
     def test_model_backfill_validates_the_batch(self):
         key = self.folder()
         class Model:
