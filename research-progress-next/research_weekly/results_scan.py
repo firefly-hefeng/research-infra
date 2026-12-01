@@ -118,6 +118,33 @@ def atomic_gzip(path, data):
             os.unlink(temporary)
 
 
+def atomic_gzip_stream(path, metadata, checkpoints):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            with gzip.GzipFile(fileobj=stream, mode="wb", compresslevel=4, mtime=0) as packed:
+                packed.write(json.dumps({"host": metadata["host"], "started_at": metadata["started_at"],
+                                         "roots": []}, ensure_ascii=False, separators=(",", ":"))[:-2].encode())
+                first = True
+                for checkpoint in checkpoints:
+                    row = json.loads(gzip.decompress(checkpoint.read_bytes()))
+                    packed.write(b"" if first else b",")
+                    packed.write(json.dumps(row, ensure_ascii=False, allow_nan=False,
+                                            separators=(",", ":")).encode())
+                    first = False
+                packed.write(b'],"coverage":')
+                packed.write(json.dumps(metadata["coverage"], ensure_ascii=False, allow_nan=False,
+                                        separators=(",", ":")).encode())
+                packed.write(b',"ended_at":')
+                packed.write(json.dumps({"ended_at": metadata["ended_at"]}, separators=(",", ":")).encode())
+                packed.write(b"}")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def scan(registry_path, node, cache_path, output):
     registry = json.loads(Path(registry_path).read_text(encoding="utf-8"))
     prefixes = registry.get("allowed_prefixes", list(DEFAULT_PREFIXES))
@@ -128,82 +155,105 @@ def scan(registry_path, node, cache_path, output):
     Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(cache_path)
     connection.execute("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER, sha256 TEXT)").close()
-    snapshot = {"host": node, "started_at": started, "roots": [], "coverage": {
-        "max_files": max_files, "max_file_bytes": max_file_bytes, "max_text_bytes": max_text_bytes}}
-    seen = 0
-    try:
-        for spec in registry.get("roots", []):
-            project = spec["project_id"]
-            row = {"project_id": project, "root": spec["path"], "files": [], "sources": [], "errors": []}
-            snapshot["roots"].append(row)
-            try:
-                root = safe_root(spec, prefixes)
-            except (ValueError, OSError) as exc:
-                row.update(status="rejected", error_type=type(exc).__name__)
-                continue
-            row["status"] = "scanned"
-            audience = spec.get("audience", "private")
-            for directory, dirs, names in os.walk(root, followlinks=False):
-                dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".") and
-                           not os.path.islink(os.path.join(directory, d))]
-                for name in names:
-                    seen += 1
-                    if seen > max_files:
-                        row["status"] = "partial"
-                        row["errors"].append("file_budget")
-                        dirs[:] = []
-                        break
-                    extension = Path(name).suffix.lower()
-                    relative = os.path.relpath(os.path.join(directory, name), root)
-                    if extension not in EXTENSIONS or name.startswith(".") or SENSITIVE.search(relative):
+    checkpoint_dir = Path(registry.get("checkpoint_dir", str(Path(output).parent / "checkpoints")))
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    checkpoints, seen, source_count = [], 0, 0
+    for index, spec in enumerate(registry.get("roots", [])):
+        checkpoint = checkpoint_dir / (f"{index:04d}-" + digest((spec["project_id"] + spec["path"]).encode())[:16] + ".json.gz")
+        completed = checkpoint.with_suffix(".done")
+        if checkpoint.is_file() and not completed.exists():
+            previous = json.loads(gzip.decompress(checkpoint.read_bytes()))
+            seen = max(seen, previous.get("coverage", {}).get("files_seen", 0))
+            source_count += len(previous.get("sources", []))
+            checkpoints.append(checkpoint)
+            continue
+        if completed.exists():
+            completed.unlink()
+        if checkpoint.exists():
+            checkpoint.unlink()
+        project = spec["project_id"]
+        row = {"project_id": project, "root": spec["path"], "files": [], "sources": [], "errors": []}
+        try:
+            root = safe_root(spec, prefixes)
+        except (ValueError, OSError) as exc:
+            row.update(status="rejected", error_type=type(exc).__name__)
+            atomic_gzip(checkpoint, row)
+            completed.write_text("done\n", encoding="utf-8")
+            checkpoints.append(checkpoint)
+            continue
+        row["status"] = "scanned"
+        audience = spec.get("audience", "private")
+        for directory, dirs, names in os.walk(root, followlinks=False):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".") and
+                       not os.path.islink(os.path.join(directory, d))]
+            for name in names:
+                seen += 1
+                if seen > max_files:
+                    row["status"] = "partial"
+                    row["errors"].append("file_budget")
+                    dirs[:] = []
+                    break
+                extension = Path(name).suffix.lower()
+                relative = os.path.relpath(os.path.join(directory, name), root)
+                if extension not in EXTENSIONS or name.startswith(".") or SENSITIVE.search(relative):
+                    continue
+                path = os.path.join(directory, name)
+                try:
+                    info = os.lstat(path)
+                    if not stat.S_ISREG(info.st_mode):
                         continue
-                    path = os.path.join(directory, name)
+                    key = str(path)
+                    cursor = connection.execute("SELECT mtime_ns,size,sha256 FROM files WHERE path=?", (key,))
                     try:
-                        info = os.lstat(path)
-                        if not stat.S_ISREG(info.st_mode):
-                            continue
-                        key = str(path)
-                        cursor = connection.execute("SELECT mtime_ns,size,sha256 FROM files WHERE path=?", (key,))
-                        try:
-                            cached = cursor.fetchone()
-                        finally:
-                            cursor.close()
-                        if cached and cached[:2] == (info.st_mtime_ns, info.st_size):
-                            signature = cached[2]
-                        else:
-                            signature = file_digest(path)
-                            connection.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?)",
-                                               (key, info.st_mtime_ns, info.st_size, signature)).close()
-                        item = {"path": relative, "size": info.st_size, "mtime_utc": utc(info.st_mtime), "sha256": signature}
-                        row["files"].append(item)
-                        if (audience != "team" or info.st_size > max_file_bytes or
-                                (not HINT.search(relative) and extension not in {".md", ".json", ".csv", ".tsv"})):
-                            continue
-                        with open(path, "rb") as stream:
-                            raw = stream.read(max_file_bytes + 1)
-                        if extension in TEXT_EXTENSIONS:
-                            text = safe_text(raw, max_text_bytes)
-                        elif extension in {".csv", ".tsv"}:
-                            text = table_text(raw, extension, max_text_bytes)
-                        else:
-                            continue
-                        if text:
-                            signature = digest(raw)
-                            row["sources"].append({"id": source_id(node, str(path), signature), "host": node,
-                                                   "path": str(path), "locator": "聚合指标与团队文本摘录",
-                                                   "sha256": signature, "date": utc(info.st_mtime),
-                                                   "date_type": "源文件修改日（UTC）", "status": "verified", "text": text})
-                    except OSError as exc:
-                        row["status"] = "partial"
-                        if len(row["errors"]) < 32:
-                            row["errors"].append(type(exc).__name__)
+                        cached = cursor.fetchone()
+                    finally:
+                        cursor.close()
+                    if cached and cached[:2] == (info.st_mtime_ns, info.st_size):
+                        signature = cached[2]
+                    else:
+                        signature = file_digest(path)
+                        connection.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?)",
+                                           (key, info.st_mtime_ns, info.st_size, signature)).close()
+                    item = {"path": relative, "size": info.st_size, "mtime_utc": utc(info.st_mtime), "sha256": signature}
+                    row["files"].append(item)
+                    if (audience != "team" or info.st_size > max_file_bytes or
+                            (not HINT.search(relative) and extension not in {".md", ".json", ".csv", ".tsv"})):
+                        continue
+                    with open(path, "rb") as stream:
+                        raw = stream.read(max_file_bytes + 1)
+                    if extension in TEXT_EXTENSIONS:
+                        text = safe_text(raw, max_text_bytes)
+                    elif extension in {".csv", ".tsv"}:
+                        text = table_text(raw, extension, max_text_bytes)
+                    else:
+                        continue
+                    if text:
+                        signature = digest(raw)
+                        row["sources"].append({"id": source_id(node, str(path), signature), "host": node,
+                                               "path": str(path), "locator": "聚合指标与团队文本摘录",
+                                               "sha256": signature, "date": utc(info.st_mtime),
+                                               "date_type": "源文件修改日（UTC）", "status": "verified", "text": text})
+                except OSError as exc:
+                    row["status"] = "partial"
+                    if len(row["errors"]) < 32:
+                        row["errors"].append(type(exc).__name__)
         connection.commit()
-    finally:
-        connection.close()
-    snapshot["ended_at"] = utc()
-    snapshot["coverage"].update(files_seen=seen, source_count=sum(len(r["sources"]) for r in snapshot["roots"]))
-    atomic_gzip(Path(output), snapshot)
-    return snapshot
+        row["coverage"] = {"files_seen": seen}
+        source_count += len(row["sources"])
+        atomic_gzip(checkpoint, row)
+        completed.write_text("done\n", encoding="utf-8")
+        checkpoints.append(checkpoint)
+    connection.close()
+    metadata = {"host": node, "started_at": started, "ended_at": utc(),
+                "coverage": {"max_files": max_files, "max_file_bytes": max_file_bytes,
+                             "max_text_bytes": max_text_bytes, "files_seen": seen, "source_count": source_count}}
+    atomic_gzip_stream(Path(output), metadata, checkpoints)
+    if seen <= 10000:
+        roots = [json.loads(gzip.decompress(path.read_bytes())) for path in checkpoints]
+    else:
+        roots = [{"project_id": spec["project_id"], "root": spec["path"], "checkpoint": str(checkpoints[index])}
+                 for index, spec in enumerate(registry.get("roots", []))]
+    return {"host": node, "roots": roots, "coverage": metadata["coverage"]}
 
 
 if __name__ == "__main__":

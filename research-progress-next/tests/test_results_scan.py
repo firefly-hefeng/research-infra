@@ -32,11 +32,13 @@ class ResultsScan(unittest.TestCase):
             self.assertTrue(all("patient" not in source["path"] for source in first["roots"][0]["sources"]))
             packed = gzip.decompress(output.read_bytes())
             self.assertEqual(json.loads(packed)["coverage"]["source_count"], 2)
+            (project / "new-result.json").write_text('{"metric":"AUC 0.82"}', encoding="utf-8")
             second = scan(registry, "test", cache, output)
-            self.assertEqual(second["coverage"]["source_count"], 2)
+            self.assertEqual(second["coverage"]["source_count"], 3)
+            self.assertEqual(len(second["roots"][0]["sources"]), 3)
             connection = sqlite3.connect(cache)
             try:
-                self.assertEqual(connection.execute("SELECT COUNT(*) FROM files").fetchone()[0], 2)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM files").fetchone()[0], 3)
             finally:
                 connection.close()
 
