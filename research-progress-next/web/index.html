@@ -141,6 +141,7 @@
     <section id="view-notebooks" class="view" aria-labelledby="notebooks-heading" hidden>
       <header class="page-heading"><div><h1 id="notebooks-heading">实验记录本</h1></div>
         <div class="project-actions">
+          <a class="text-link" href="#knowledge?article=mlflow">MLflow 使用指南</a>
           <a class="primary" id="notebook-download" href="#notebooks" download hidden>下载实验本 .ipynb</a>
           <button class="secondary" type="button" id="notebook-refresh">刷新记录本</button>
         </div>
@@ -250,8 +251,8 @@
 
     <section id="view-knowledge" class="view" aria-labelledby="knowledge-heading" hidden>
       <header class="page-heading"><div><h1 id="knowledge-heading">使用说明</h1><p>团队维护的研究记录和报告指南。</p></div></header>
-      <div id="knowledge-grid" class="knowledge-grid"></div>
-      <article id="knowledge-reader" class="panel document-panel" hidden></article>
+      <div class="guide-workspace"><nav id="knowledge-grid" class="knowledge-grid" aria-label="指南目录"></nav>
+        <article id="knowledge-reader" class="panel document-panel" hidden></article></div>
     </section>
     <footer class="page-footer"><span>科研管理平台 · 进度中心</span><span id="timezone-label"></span></footer>
   </main>

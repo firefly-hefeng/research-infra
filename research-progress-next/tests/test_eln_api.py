@@ -196,6 +196,28 @@ def test_details_deep_links_mlflow_and_evidence_security(eln_env):
     assert client.get("/api/eln/evidence/missing").status_code == 404
 
 
+def test_compact_overview_keeps_display_data_and_complete_download(eln_env):
+    _, app, registry, _, _ = eln_env
+    # A single large physical evidence record used to exhaust the gateway's 2 MB cap.
+    project = registry / "projects" / "P-1.json"
+    stored = json.loads(project.read_text())
+    stored["physical"].append({"notes": "x" * 2_000_001})
+    write_json(project, stored)
+    client = app.test_client()
+    full = client.get("/api/eln/overview?project=P-1")
+    response = client.get("/api/eln?project=P-1&view=compact")
+    view = response.json
+    assert len(response.data) < 2_000_000 < len(full.data)
+    assert full.json == client.get("/api/eln/export.json?project=P-1").json
+    assert view["experiments"] == full.json["experiments"]
+    assert view["counts"] == full.json["counts"] and view["filters"] == full.json["filters"]
+    assert view["review"] == [row["id"] for row in full.json["review"]]
+    assert view["projects"][0]["id"] == "P-1" and "physical" not in view["projects"][0]
+    assert client.get("/api/eln?view=typo").status_code == 400
+    assert client.get("/api/eln?view=compact&unknown=1").status_code == 400
+    assert client.get("/api/eln/export.json?view=compact").status_code == 400
+
+
 def test_json_csv_exports_keep_text_metrics_and_filters(eln_env):
     _, app, _, _, _ = eln_env
     client = app.test_client()
@@ -245,3 +267,23 @@ def test_notebook_legacy_structured_record_and_association_boundaries(eln_env, m
     assert len(entries) == 2
     assert entries[-1]["title"] == "旧四栏" and "experiment_id" not in entries[-1]
     assert registry_root(cfg) == registry
+
+
+def test_compare_uses_numeric_values_and_requires_matching_protocol(eln_env):
+    _, app, registry, _, _ = eln_env
+    client = app.test_client()
+    query = {"left": "E-1", "right": "E-2", "metric": "AUC"}
+    def compare():
+        return client.get("/api/eln/compare", query_string=query).json
+
+    assert compare()["delta"] is None
+    file = registry / "experiments/E-2.json"
+    candidate = json.loads(file.read_text())
+    candidate["results"]["metrics"] = [{"name": "AUC", "value": 0.7, "unit": "ratio", "aggregation": "mean"}]
+    write_json(file, candidate)
+    assert compare()["delta"] == pytest.approx(-0.1)
+    candidate["datasets"][0]["split"] = "按受试者划分"
+    write_json(file, candidate)
+    assert compare()["reasons"] == ["dataset_split_mismatch"] and compare()["delta"] is None
+    assert client.get("/api/eln/compare?left=E-1&right=E-1").status_code == 400
+    assert client.get("/api/eln/compare?left=E-1&right=E-missing").status_code == 404

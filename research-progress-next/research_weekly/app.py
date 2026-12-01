@@ -21,6 +21,9 @@ from .research_results import blueprint as research_results
 from . import team_framework
 
 
+BUILTIN_GUIDES = ("README.md", "02-周报怎么写.md", "mlflow.md")
+
+
 def create_app(config_path=None):
     cfg = load_config(config_path)
     # Starting the web service must not provision missing member directories.
@@ -390,7 +393,7 @@ def create_app(config_path=None):
     def knowledge():
         items = []
         configured = {p.name: p for p in cfg["roots"]["knowledge"].glob("*.md")}
-        for name in ("README.md", "02-周报怎么写.md"):
+        for name in BUILTIN_GUIDES:
             configured.setdefault(name, PROJECT / "deploy" / "knowledge" / name)
         for name, path in sorted(configured.items(), key=lambda item: (item[0] != "README.md", item[0])):
             text = read_text(child(path.parent, md_name(name)))
@@ -402,7 +405,7 @@ def create_app(config_path=None):
     @app.get("/api/knowledge/<name>")
     def knowledge_doc(name):
         path = child(cfg["roots"]["knowledge"], md_name(name))
-        if name in {"README.md", "02-周报怎么写.md"} and not path.exists():
+        if name in BUILTIN_GUIDES and not path.exists():
             path = PROJECT / "deploy" / "knowledge" / name
         return jsonify(name=name, content=read_text(path))
 

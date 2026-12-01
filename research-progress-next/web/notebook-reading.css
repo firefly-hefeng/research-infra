@@ -148,3 +148,6 @@
 .notebook-source-links li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .65rem; }
 .notebook-source-links .text-link { white-space: normal; overflow-wrap: anywhere; }
 .notebook-source-links small { color: #526073; overflow-wrap: anywhere; }
+.run-plot .curve-crosshair {stroke:#536d87;stroke-width:1;stroke-dasharray:3 3;pointer-events:none}
+.run-plot .curve-probe {display:block;margin:.15rem 0;padding:.28rem .5rem;border-radius:5px;background:#edf3f8;color:#2b455c;font-size:.79rem;font-variant-numeric:tabular-nums}
+.run-plot .curve-single + .curve-single {margin-top:.7rem;padding-top:.65rem;border-top:1px solid var(--line)}

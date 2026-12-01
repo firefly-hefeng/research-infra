@@ -78,6 +78,29 @@ class ProgressProxyTests(unittest.TestCase):
                     self.assertEqual(handler.result[0], 413)
             conn.assert_not_called()
 
+    def test_only_exact_full_eln_reads_accept_larger_responses(self):
+        document = b'x' * 2_000_001
+        cases = [
+            ('/api/eln', 200), ('/api/eln/overview?project=S20', 200), ('/api/eln/export.json', 200),
+            ('/api/eln/overview/', 502), ('/api/eln/export.csv', 502), ('/api/other', 502),
+        ]
+        with mock.patch.object(progress_proxy, 'HTTPConnection') as connection:
+            response = connection.return_value.getresponse.return_value
+            response.status = 200
+            response.getheader.return_value = 'application/json'
+            for path, expected in cases:
+                with self.subTest(path=path):
+                    response.read.side_effect = io.BytesIO(document).read
+                    handler = Handler(path)
+                    handler.command = 'GET'
+                    progress_proxy.proxy_progress(handler)
+                    self.assertEqual(handler.result[0], expected)
+            response.read.side_effect = io.BytesIO(b'x' * 8_000_001).read
+            handler = Handler('/api/eln/export.json')
+            handler.command = 'GET'
+            progress_proxy.proxy_progress(handler)
+            self.assertEqual(handler.result[0], 502)
+
     def test_notebook_entries_reject_other_write_methods(self):
         with mock.patch.object(progress_proxy,'HTTPConnection') as conn:
             for method in ['PUT','PATCH','DELETE']:

@@ -1,5 +1,7 @@
 """Read the reviewed team result edition under the existing team-sharing policy."""
+import json
 import re
+from functools import lru_cache
 
 from flask import Blueprint, abort, current_app, send_file
 
@@ -26,6 +28,33 @@ def edition_dir(revision=None):
 @blueprint.get("/api/research-results")
 def summary():
     return send_file(child(edition_dir(), "catalogue.json"), mimetype="application/json")
+
+
+@lru_cache(maxsize=2)
+def _project_briefs(directory):
+    # Editions are immutable. Only send the fields the progress directory displays.
+    catalogue = json.loads(read_text(child(directory, "catalogue.json"), 2_000_000))
+    projects = {}
+    for project in catalogue.get("projects", []):
+        representative = set(project.get("representative_result_ids", []))
+        models = dict.fromkeys(
+            result["model"] for result in project.get("results", [])
+            if result["id"] in representative and result.get("model") and result.get("source_ids")
+        )
+        projects[project["id"]] = {
+            "description": project.get("description") or project.get("question"),
+            "method": project.get("route"),
+            "models": list(models),
+            "conclusion": project.get("conclusion"),
+            "scope": project.get("evidence_note"),
+        }
+    return {"projects": projects, "as_of": catalogue.get("as_of"),
+            "review_status": catalogue.get("review_status", "human_reviewed")}
+
+
+@blueprint.get("/api/research-results/project-briefs")
+def project_briefs():
+    return _project_briefs(edition_dir())
 
 
 @blueprint.get("/api/research-results/<revision>/projects/<name>.json")

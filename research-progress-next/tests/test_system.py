@@ -46,7 +46,9 @@ def test_no_login_and_no_original_read_endpoints(env):
     assert 'login-form' not in c.get('/').text
     assert c.get('/api/public').json['members'][0]['id']=='alice'
     assert c.get('/api/team').status_code==200
-    assert c.get('/api/knowledge').status_code==200
+    guides = c.get('/api/knowledge').get_json()['items']
+    assert any(guide['name'] == 'mlflow.md' for guide in guides)
+    assert 'MLFLOW_TRACKING_URI' in c.get('/api/knowledge/mlflow.md').get_json()['content']
     for route in ['/api/me','/api/reports','/api/reports/2026-W42?member_id=alice','/api/files','/data/members/alice/reports/2026-W42.md','/.state/auth.sqlite3']:
         assert c.get(route).status_code==404
     assert c.post('/api/login',json={},headers=HEADERS).status_code==404

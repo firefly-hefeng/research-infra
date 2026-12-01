@@ -493,6 +493,8 @@ const projectNotebooks = (() => {
     row('Git 提交', r => r.git_commit);
     row('工作区改动', r => r.git_dirty === true || r.git_dirty === 'true' ? '有未提交改动' : r.git_dirty === false || r.git_dirty === 'false' ? '干净' : undefined);
     row('数据版本', r => r.data_version);
+    row('数据划分', r => r.data_split);
+    row('评估协议', r => r.evaluation_protocol);
     if (runs.some(r=>r.capture)) row('采集方式', r=>r.capture === 'autolog' ? '框架自动跟踪' : r.capture);
     for (const [key, label] of [['metrics','指标'],['params','参数']]) {
       const names = new Set(runs.flatMap(r => Object.keys(r[key] || {})));
@@ -539,6 +541,8 @@ const projectNotebooks = (() => {
     detail.append(table);
     if (!window.d3) { detail.open = true; container.append(detail); return; }
     const svg = d3.create('svg').attr('role','img').attr('aria-label', label);
+    const probe = node('output', undefined, 'curve-probe');
+    probe.hidden = true;
     const legend = node('div', undefined, 'run-legend');
     for (const [i,item] of series.entries()) {
       if (item.points.length) legend.append(node('span', item.name, i ? 'compare-b' : 'compare-a'));
@@ -549,13 +553,13 @@ const projectNotebooks = (() => {
       const width = Math.max(220, Math.min(container.clientWidth, 820));
       if (width === drawnWidth) return;
       drawnWidth = width;
-      drawTrainingCurve(svg, width, metric, series, points, label, axisTitle);
+      drawTrainingCurve(svg, width, metric, series, points, label, axisTitle, probe);
     };
     chartLayouts.set(svg.node(), redraw);
-    container.append(svg.node(),legend,detail);
+    container.append(svg.node(),probe,legend,detail);
     redraw();
   }
-  function drawTrainingCurve(svg, w, metric, series, points, label, axisTitle) {
+  function drawTrainingCurve(svg, w, metric, series, points, label, axisTitle, probe) {
     const h = w < 400 ? 188 : 225, left = w < 400 ? 47 : 58, right = 19, top = 28, bottom = 42;
     const range = (values, padding) => {
       const [min, max] = d3.extent(values);
@@ -588,6 +592,23 @@ const projectNotebooks = (() => {
         .attr('cx',p=>x(p.step)).attr('cy',p=>y(p.value)).attr('r',3).attr('fill',color);
       marks.append('title').text(p=>item.name+' · '+axisTitle+' '+p.step+' · '+metric+' '+p.value);
     }
+    const marker = svg.append('line').attr('class','curve-crosshair').attr('y1',top).attr('y2',h-bottom).attr('visibility','hidden');
+    probe.hidden = true;
+    function inspect(event) {
+      const pointX = d3.pointer(event, svg.node())[0];
+      const index = d3.bisectCenter(positions,x.invert(pointX));
+      const step = positions[index];
+      const parts = [];
+      for (const item of series) {
+        const i = d3.bisector(p => p.step).right(item.points,step) - 1;
+        if (i >= 0 && item.points[i].step === step) parts.push(item.name + ' ' + item.points[i].value);
+      }
+      marker.attr('x1',x(step)).attr('x2',x(step)).attr('visibility','visible');
+      probe.textContent = axisTitle + ' ' + step + '　·　' + parts.join('　/　');
+      probe.hidden = false;
+    }
+    svg.on('pointermove.probe pointerdown.probe',inspect);
+    svg.on('pointerleave.probe',()=>{marker.attr('visibility','hidden');probe.hidden=true;});
   }
   const trackingNotes = {
     not_configured:'尚未配置 MLflow 服务。', unavailable:'MLflow 服务暂时无法读取，可稍后刷新。',
@@ -676,7 +697,7 @@ const projectNotebooks = (() => {
     }
     const has=id=>runs.some(r=>r.id===id);
     const first = selectRun('运行 A',has(selection.first) ? selection.first : runs[0].id,false);
-    const second = selectRun('对照运行 B',selection.second==='' || has(selection.second) ? selection.second : runs[1]?.id || '',true);
+    const second = selectRun('对照运行 B',has(selection.second) ? selection.second : '',true);
     let metricName=selection.metric;
     const content = node('div'); panel.append(selectors, paging, pageStatus, content);
     paging.onclick = async () => {
@@ -725,7 +746,24 @@ const projectNotebooks = (() => {
             } catch (error) {return {name:r.name,points:[],note:error.message};}
           }));
           if (current !== serial || !plot.isConnected) return;
-          chart.replaceChildren(); historyChart(chart, metric, results);
+          chart.replaceChildren();
+          const reference = selected[0];
+          const fields = run => [run.data_version, run.data_split, run.evaluation_protocol,
+            run.metric_metadata?.[metric]?.unit, run.metric_metadata?.[metric]?.aggregation];
+          const aligned = selected.every(run => fields(run).every((value,i) =>
+            value !== null && value !== undefined && value !== '' && value === fields(reference)[i]));
+          if (selected.length === 2 && !aligned) {
+            chart.append(node('p','两项运行的数据、协议或指标口径尚未对齐，曲线分开展示。','metric-note'));
+            for (const result of results) {
+              if (!result.points.length) continue;
+              const plot = node('section',undefined,'curve-single');
+              plot.append(node('h3',result.name));
+              chart.append(plot);
+              historyChart(plot, metric, [result]);
+            }
+          } else {
+            historyChart(chart, metric, results);
+          }
           for (const result of results) if (result.note) chart.append(node('p',result.name + ' · ' + result.note,'muted'));
         }
         pick.onchange = plotMetric; queueMicrotask(plotMetric);
@@ -829,7 +867,7 @@ const projectNotebooks = (() => {
       const auto=observationPanel(path,data,asked), runs=runPanel(path,data,project,member);
       const hasOutputs=Boolean(data.observation_total || data.observations?.length || data.selected_observation || asked);
       const reported=reportProgress(data.reported_progress,!hasOutputs && !data.runs.length);
-      const readingOrder=hasOutputs ? [auto,runs,reported] : data.runs.length ? [runs,auto,reported] :
+      const readingOrder=data.runs.length && !asked ? [runs,auto,reported] : hasOutputs ? [auto,runs,reported] :
         data.reported_progress?.items?.length ? [reported,auto,runs] : [auto,runs,reported];
       workspace.replaceChildren(...readingOrder,
         entryEditor(path,data,()=>open(new URLSearchParams(location.hash.split('?')[1]))),noteList(data.entries));

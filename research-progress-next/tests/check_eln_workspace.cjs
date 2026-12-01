@@ -4,6 +4,7 @@ const path = require('node:path');
 const {chromium} = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
 
 const web = path.resolve(__dirname, '../web');
+const {browserOptions} = require('./browser_fixture.cjs');
 const prefix = 'https://lab.test/progress/';
 const members = [{id:'m1',name:'成员甲',observation_count:1},{id:'m2',name:'成员乙',observation_count:0}];
 const baseTimes = evidence_at => ({started_at:null,completed_at:null,evidence_at,date_kind:'历史结果证据日期（非执行时间）'});
@@ -73,7 +74,16 @@ async function check(browser,width) {
     if (key.startsWith('api/')) apiRequests.push(url.pathname+url.search);
     if (key==='api/public') return json({team_name:'ELN 测试',timezone:'Asia/Shanghai',date:'2026-11-30',week:'2026-W49',members,
       max_daily_attachment_bytes:100000,max_report_bytes:100000,max_upload_bytes:100000});
-    if (key==='api/eln') return json(indexFor(url.searchParams));
+    if (key==='api/eln') {
+      assert.equal(url.searchParams.get('view'), 'compact');
+      const compact = {...indexFor(url.searchParams)};
+      compact.review = compact.review.map(row => row.id);
+      compact.failed = compact.failed.map(row => row.id);
+      delete compact.recent;
+      delete compact.gaps;
+      return json(compact);
+    }
+    if (key==='api/eln/compare') return json({left:'e1',right:'e3',metric:'macro_f1',reasons:[],delta:0});
     if (key==='api/eln/projects/P1') return json({project,experiments:[first,failed,review],direction:{id:'D1',name:'方向一'}});
     if (key==='api/eln/projects/P2') return json({project:other,experiments:[],direction:{id:'D2',name:'方向二'}});
     if (key==='api/eln/experiments/e1') return json({experiment:first,project});
@@ -101,6 +111,17 @@ async function check(browser,width) {
   await book.locator('#eln-conflicts').getByText('不可直接排名',{exact:true}).waitFor();
   assert.match(await book.locator('#eln-conflicts').innerText(),/dataset_version_unknown/);
   assert.equal(await book.locator('a[href^="javascript:"], a:not([href])').count(),0,'ELN links must have safe destinations');
+  const runs = book.locator('.eln-run-browser');
+  await runs.getByRole('checkbox',{name:'选择 基线实验',exact:true}).check();
+  await runs.getByRole('checkbox',{name:'选择 跨设备复核',exact:true}).check();
+  await runs.getByRole('button',{name:/对比所选实验/}).click();
+  await runs.locator('.eln-comparison-verdict').getByText(/同数据版本/).waitFor();
+  assert.equal(await runs.getByRole('checkbox',{name:'选择 失败对照',exact:true}).isDisabled(),true);
+  await runs.getByRole('button',{name:'清除选择'}).click();
+  await runs.getByRole('searchbox').fill('基线');
+  assert.equal(await runs.locator('tbody tr.eln-record-row').count(),1);
+  await runs.getByRole('searchbox').fill('');
+  await book.locator('.eln-filter-drawer summary').click();
   const exportJson = book.getByRole('link',{name:'导出 JSON',exact:true});
   const exportCsv = book.getByRole('link',{name:'导出 CSV',exact:true});
   assert.equal(await exportJson.getAttribute('href'),'api/eln/export.json');
@@ -125,6 +146,7 @@ async function check(browser,width) {
   assert.ok(apiRequests.some(request=>request.includes('/api/eln?')&&request.includes('to=2026-11-30')));
   await book.getByRole('link',{name:'清除筛选',exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll('#eln-recent .eln-record-row').length===3);
+  await book.locator('.eln-filter-drawer summary').click();
   await book.locator('.eln-filters').waitFor();
   await book.locator('#eln-filter-direction').selectOption('D2');
   await book.getByText('当前快照未记录失败实验',{exact:true}).waitFor();
@@ -153,15 +175,19 @@ async function check(browser,width) {
   await book.locator('.eln-timeline').getByRole('link',{name:'基线实验',exact:true}).click();
   await book.locator('.eln-experiment-view').waitFor();
   assert.match(page.url(),/#notebooks\?experiment=e1$/);
+  await book.getByRole('tab',{name:'参数与数据'}).click();
   await book.getByText('设计参数',{exact:true}).waitFor();
   await book.getByText('learning_rate',{exact:false}).waitFor();
+  await page.keyboard.press('ArrowLeft');
   await book.locator('.eln-metric-cards dd').getByText('0.87',{exact:true}).waitFor();
   await book.getByText('未支持外部泛化',{exact:true}).waitFor();
   await book.getByText('第 2 折波动',{exact:true}).waitFor();
+  await book.getByRole('tab',{name:'产物与证据'}).click();
   await book.locator('.eln-missing-list').getByText('design.code',{exact:true}).waitFor();
   assert.equal(await book.getByRole('link',{name:'在 MLflow 中打开运行 ↗',exact:true}).getAttribute('href'),'https://mlflow.test/#/experiments/1/runs/run-123');
   assert.match(await book.getByRole('link',{name:'本实验固定链接',exact:true}).getAttribute('href'),/experiment=e1/);
   assert.match(await book.getByRole('link',{name:'查看本地原件',exact:true}).getAttribute('href'),/api\/eln\/evidence\/source-e1/);
+  await book.getByRole('tab',{name:'指标与结论'}).click();
   await book.locator('#notebook-workspace').getByText('失败对照',{exact:true}).last().waitFor();
   assert.equal(await book.locator('.eln-experiment-view img, .eln-experiment-view script').count(),0,'source prose must never become markup');
   assert.equal(await page.evaluate(()=>window.injected),undefined);
@@ -183,7 +209,7 @@ async function check(browser,width) {
   console.log('PASS '+width+'px: overview filters, project, experiment, MLflow, gaps, legacy deep link and overflow');
 }
 (async()=>{
-  const browser = await chromium.launch({headless:true});
+  const browser = await chromium.launch(browserOptions);
   try {for(const width of [1440,390,320]) await check(browser,width);}
   finally {await browser.close();}
   console.log('ELN workspace passed at 1440, 390 and 320 pixels.');

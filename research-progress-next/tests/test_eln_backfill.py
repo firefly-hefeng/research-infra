@@ -139,3 +139,64 @@ def test_real_edition_read_only_smoke(tmp_path):
     assert sum(len(read_json(path)["history_records"]) for path in (output / "projects").glob("*.json")) == 102
     assert any(source["availability"] == "local_original" for source in index["sources"])
     assert snapshot(REAL_EDITION) == before
+
+
+def test_sync_publishes_current_and_preserves_manual_run_links(tmp_path):
+    from research_weekly.eln_api import load_registry
+    from research_weekly.eln_sync import sync_registry
+
+    state = tmp_path.resolve()
+    cfg = {"roots": {"state": state}}
+    editions = state / "research-results"
+    editions.mkdir()
+    edition, _, figure = fixture_edition(state)
+    first = editions / ("a" * 64)
+    edition.rename(first)
+    (first / "figures").mkdir()
+    (state / "review/figures" / (figure + ".png")).rename(first / "figures" / (figure + ".png"))
+    source = read_json(first / "summary.json")
+    source["revision"] = first.name
+    source["projects"][0]["results"][0]["id"] = "stable-result"
+    write_json(first / "summary.json", source)
+    (editions / "current").write_text(first.name)
+    active = state / "eln/registry"
+    assert sync_registry(cfg)["status"] == "published"
+    assert sync_registry(cfg)["status"] == "unchanged"
+    registry = load_registry(active)
+    assert next(row for row in registry["sources"] if row.get("sha256") == figure)["availability"] == "local_original"
+    old = registry["root"]
+    mapped = registry["experiments"][0]
+    mapped["execution"]["mlflow"]["run_id"] = "known-run"
+    write_json(old / "experiments" / (mapped["id"] + ".json"), mapped)
+    second = editions / ("b" * 64)
+    source["revision"] = second.name
+    source["projects"][0]["results"].insert(0, {"id": "new", "title": "独立运行"})
+    write_json(second / "summary.json", source)
+    (editions / "current").write_text(second.name)
+    original = snapshot(old)
+    sync_registry(cfg)
+    runs = load_registry(active)["experiments"]
+    assert [(r["legacy"]["id"], r["execution"]["mlflow"]["run_id"]) for r in runs] == [
+        ("new", None), ("stable-result", "known-run")]
+    assert snapshot(old) == original
+
+    third = editions / ("c" * 64)
+    source["revision"] = third.name
+    source["projects"][0]["results"].pop()
+    write_json(third / "summary.json", source)
+    (editions / "current").write_text(third.name)
+    previous = active.resolve()
+    with pytest.raises(ValueError, match="核对历史运行映射"):
+        sync_registry(cfg)
+    assert active.resolve() == previous
+
+
+def test_sync_skips_manually_maintained_registry(tmp_path):
+    from research_weekly.eln_sync import sync_registry
+
+    state = tmp_path.resolve()
+    root = state / "eln/registry"
+    root.mkdir(parents=True)
+    assert sync_registry({"roots": {"state": state}})["status"] == "custom_registry"
+    assert sync_registry({"notebooks": {"eln_registry": str(root)}})["status"] == "custom_registry"
+    assert not root.is_symlink() and not list(root.iterdir())

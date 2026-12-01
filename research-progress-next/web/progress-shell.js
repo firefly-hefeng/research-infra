@@ -4,7 +4,11 @@ class ProgressSidebar extends HTMLElement {
   static get observedAttributes() { return ['active-view']; }
 
   connectedCallback() {
-    if (this.querySelector('nav')) return;
+    this.events = new AbortController();
+    if (this.querySelector('nav')) {
+      this.bindMenu();
+      return;
+    }
     const home = this.getAttribute('home') || '';
     const icons = {
       layers: '<path d="m3 7 9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4"/>',
@@ -39,11 +43,17 @@ class ProgressSidebar extends HTMLElement {
           <button type="submit" aria-label="搜索项目">${icon('search')}</button>
           <input type="search" aria-label="搜索项目名称、编号或成员" placeholder="搜索项目、编号或成员" maxlength="120" autocomplete="off">
         </form>
-        <nav class="navigation platform-navigation" aria-label="科研工作区">
-          ${primary.map(([label, href, symbol]) => href === '#team'
-            ? `<a class="nav-link active" data-progress-section="team" aria-current="location">${icon(symbol)}${label}</a>`
-            : `<a class="nav-link" href="${href}">${icon(symbol)}${label}</a>`).join('')}
-        </nav>
+        <button type="button" class="sidebar-workspace-toggle" aria-label="科研工作区菜单" aria-expanded="false" aria-controls="progress-workspaces">
+          ${icon('menu')}<span>工作区</span>
+        </button>
+        <div class="sidebar-global" id="progress-workspaces">
+          <nav class="navigation platform-navigation" aria-label="科研工作区">
+            ${primary.map(([label, href, symbol]) => href === '#team'
+              ? `<a class="nav-link active" data-progress-section="team" aria-current="location">${icon(symbol)}${label}</a>`
+              : `<a class="nav-link" href="${href}">${icon(symbol)}${label}</a>`).join('')}
+          </nav>
+          <a class="nav-link sidebar-agent-mobile" href="/#agent">${icon('code')}Agent 接入</a>
+        </div>
         <nav class="navigation navigation-secondary" aria-label="科研进度导航">
           <span class="sidebar-label">团队进度</span>
           ${views.map(([view,label,symbol]) => `<a class="nav-link" data-progress-section="${view}">${icon(symbol)}${label}</a>`).join('')}
@@ -61,7 +71,45 @@ class ProgressSidebar extends HTMLElement {
       const q = search.value.trim();
       location.href = home + '#team' + (q ? '?' + new URLSearchParams({q}) : '');
     };
+    this.bindMenu();
     this.updateSelection();
+  }
+
+  disconnectedCallback() { this.events.abort(); }
+
+  bindMenu() {
+    const button = this.querySelector('.sidebar-workspace-toggle');
+    const panel = this.querySelector('.sidebar-global');
+    const mobile = matchMedia('(max-width: 760px)');
+    const options = {signal: this.events.signal};
+    const close = () => button.setAttribute('aria-expanded', 'false');
+    const isOpen = () => button.getAttribute('aria-expanded') === 'true';
+    button.addEventListener('click', () => button.setAttribute('aria-expanded', String(!isOpen())), options);
+    this.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && isOpen()) {
+        close();
+        button.focus();
+        event.preventDefault();
+      }
+      if (event.key === 'ArrowDown' && event.target === button) {
+        button.setAttribute('aria-expanded', 'true');
+        panel.querySelector('a').focus();
+        event.preventDefault();
+      }
+    }, options);
+    document.addEventListener('pointerdown', event => {
+      if (isOpen() && !panel.contains(event.target) && !button.contains(event.target)) close();
+    }, options);
+    this.addEventListener('focusout', event => {
+      if (isOpen() && !panel.contains(event.relatedTarget) && event.relatedTarget !== button) close();
+    }, options);
+    panel.addEventListener('click', event => {
+      if (isOpen() && event.target.closest('a')) {
+        close();
+        button.focus();
+      }
+    }, options);
+    mobile.addEventListener('change', close, options);
   }
 
   attributeChangedCallback() { this.updateSelection(); }
@@ -71,8 +119,15 @@ class ProgressSidebar extends HTMLElement {
     for (const link of this.querySelectorAll('.navigation-secondary a')) {
       const selected = link.dataset.progressSection === current;
       link.classList.toggle('active', selected);
-      if (selected) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
+      if (selected) {
+        link.setAttribute('aria-current', 'page');
+        if (matchMedia('(max-width: 760px)').matches) {
+          const nav = link.parentElement;
+          const x = link.offsetLeft;
+          if (x < nav.scrollLeft) nav.scrollLeft = x;
+          else if (x + link.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = x + link.offsetWidth - nav.clientWidth;
+        }
+      } else link.removeAttribute('aria-current');
     }
   }
 }

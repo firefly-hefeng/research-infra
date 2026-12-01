@@ -82,7 +82,7 @@ def _safe_name(identifier, used):
 def _asset_index(edition, output):
     """Locate review originals/figures without ever writing near the edition."""
     roots = []
-    for parent in (edition.parent.parent, edition.parent.parent.parent):
+    for parent in (edition, edition.parent.parent, edition.parent.parent.parent):
         for kind in ("originals", "figures"):
             directory = parent / kind
             if directory.is_dir() and directory not in roots:
@@ -387,7 +387,7 @@ def backfill(edition, output, update_mlflow=None):
             item = _experiment(project, result, index, source_by_id, revision)
             experiments.append(item)
             experiments_by_project[project["id"]].append(item)
-    mapping = _load_mlflow_mapping(update_mlflow)
+    mapping = update_mlflow if isinstance(update_mlflow, dict) else _load_mlflow_mapping(update_mlflow)
     unknown_mappings = sorted(set(mapping) - {item["id"] for item in experiments})
     if unknown_mappings:
         raise ValueError("MLflow mapping references unknown experiments: " + ", ".join(unknown_mappings))

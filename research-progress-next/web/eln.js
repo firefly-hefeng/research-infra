@@ -307,7 +307,7 @@ const labELN = (() => {
   function summaryCard(label, value, target) {
     const button = node('button', undefined, 'eln-summary-card');
     button.type = 'button';
-    button.append(node('span', label), node('strong', Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : text(value)), node('small', '查看明细 ↓'));
+    button.append(node('span', label), node('strong', Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : text(value)));
     button.addEventListener('click', () => document.getElementById(target)?.scrollIntoView({block: 'start', behavior: 'smooth'}));
     return button;
   }
@@ -503,15 +503,164 @@ const labELN = (() => {
     }
     return section;
   }
+  function experimentComparison(first, second) {
+    const compare = node('section', undefined, 'eln-compare');
+    const firstName = first.basic?.name || first.id, secondName = second.basic?.name || second.id;
+    compare.setAttribute('aria-label', '两条实验的对比');
+    compare.append(node('h3', '实验对比'));
+    const both = [first, second];
+    const metricMaps = both.map(row => new Map(rows(row.results?.metrics).filter(m => m?.name).map(m => [m.name, m])));
+    const common = [...metricMaps[0].keys()].filter(name => metricMaps[1].has(name));
+    const plotLabel = node('label','对比指标'), pick = node('select');
+    pick.setAttribute('aria-label','对比指标');
+    common.forEach(name => pick.append(new Option(name, name)));
+    plotLabel.append(pick);
+    if (common.length) compare.append(plotLabel);
+    const result = node('p', undefined, 'eln-comparison-verdict');
+    result.setAttribute('role', 'status');
+    const body = node('div');
+    const reasonLabels = {
+      no_common_metric:'没有同名的结构化指标', metric_unknown:'指标缺失', metric_value_not_numeric:'指标缺少数值',
+      metric_ambiguous:'同名指标有多个读数', dataset_name_unknown:'数据集名称缺失',
+      project_mismatch:'项目不同', dataset_name_mismatch:'数据集名称不同', dataset_unknown:'数据集未登记',
+      dataset_version_unknown:'数据版本缺失', dataset_version_mismatch:'数据版本不同',
+      dataset_split_unknown:'划分缺失', dataset_split_mismatch:'划分不同',
+      protocol_unknown:'评估协议缺失', protocol_mismatch:'评估协议不同',
+      metric_unit_unknown:'单位缺失', metric_unit_mismatch:'单位不同',
+      metric_aggregation_unknown:'汇总方式缺失', metric_aggregation_mismatch:'汇总方式不同',
+    };
+    let version = 0;
+    async function draw() {
+      const ticket = ++version, key = pick.value;
+      const pairRow = (label, getter) => [label, ...both.map((record, i) => text(getter(record, i)))];
+      const protocol = record => record.design?.comparison?.protocol ?? record.design?.comparison;
+      const dataset = record => rows(record.datasets).map(d => [d.name, d.version, d.split].map(text).join(' / ')).join('\n');
+      const values = [
+        pairRow('项目', record => record.project_name || record.project_id),
+        pairRow('数据集 / 版本 / 划分', dataset), pairRow('评估协议', protocol),
+      ];
+      if (key) {
+        values.push(pairRow(key, (_, i) => metricMaps[i].get(key).value),
+          pairRow('单位 / 汇总方式', (_, i) => [metricMaps[i].get(key).unit, metricMaps[i].get(key).aggregation].map(text).join(' / ')));
+      } else values.push(pairRow('指标原文', record => record.results?.metric_text));
+      const paramKeys = new Set(both.flatMap(record => Object.keys(record.design?.params || {})));
+      for (const name of paramKeys) values.push(pairRow('参数 · ' + name, record => record.design?.params?.[name]));
+      body.replaceChildren(resultTable({columns:['字段',firstName,secondName],rows:values}));
+      if (!key) {
+        result.textContent = '没有同名的结构化指标，可逐项核对原始记录。';
+        return;
+      }
+      result.textContent = '正在核对比较条件…';
+      try {
+        const check = await api('/api/eln/compare?' + new URLSearchParams({left:first.id,right:second.id,metric:key}));
+        if (ticket !== version) return;
+        if (check.reasons.length || !Number.isFinite(check.delta)) {
+          result.textContent = '仅并列展示。' + check.reasons.map(reason => reasonLabels[reason] || reason).join('、');
+        } else {
+          const difference = new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:8,signDisplay:'exceptZero'}).format(check.delta);
+          result.textContent = '第二项 − 第一项　' + difference + '　·　同数据版本、划分、协议与指标口径';
+        }
+      } catch (error) {
+        if (ticket === version) result.textContent = '比较条件读取失败。' + error.message;
+      }
+    }
+    pick.onchange = draw;
+    compare.append(result, body);
+    draw();
+    return compare;
+  }
+
+  function runBrowser(experiments) {
+    const section = panel('实验列表', 'eln-run-browser');
+    section.id = 'eln-recent';
+    const tools = node('div', undefined, 'eln-run-tools');
+    const search = node('input');
+    search.type = 'search'; search.placeholder = '查找实验名称、编号或项目';
+    search.setAttribute('aria-label', '查找实验');
+    const selected = new Map();
+    const compare = node('button','对比所选实验','secondary'), clear = node('button','清除选择','text-link');
+    compare.type = clear.type = 'button';
+    compare.disabled = true; clear.hidden = true;
+    const members = node('a','成员运行与采集记录','text-link');
+    members.href = '#notebooks?view=members';
+    tools.append(search, compare, clear, members);
+    const scroller = node('div', undefined, 'eln-table-scroll eln-runs-scroll');
+    scroller.tabIndex = 0; scroller.setAttribute('role','region'); scroller.setAttribute('aria-label','实验列表');
+    const table = node('table',undefined,'eln-table eln-run-table');
+    const head = table.createTHead().insertRow();
+    for (const label of ['对比','实验记录','状态','指标','项目 / 负责人','证据日期']) {
+      const th = node('th',label); th.scope = 'col'; head.append(th);
+    }
+    const tbody = table.createTBody();
+    scroller.append(table);
+    const pager = node('footer', undefined, 'eln-run-pager');
+    const range = node('span'); range.setAttribute('aria-live','polite');
+    const prev = node('button','上一页','secondary'), next = node('button','下一页','secondary');
+    prev.type = next.type = 'button';
+    const buttons = node('div'); buttons.append(prev,next); pager.append(range,buttons);
+    const comparison = node('div');
+    const ordered = experiments.slice().sort(byRecent);
+    const pageSize = 10;
+    let page = 0;
+    function syncSelection() {
+      clear.hidden = selected.size === 0;
+      compare.disabled = selected.size !== 2;
+      compare.textContent = selected.size ? '对比所选实验（' + selected.size + '/2）' : '对比所选实验';
+      for (const box of tbody.querySelectorAll('input')) box.disabled = selected.size >= 2 && !box.checked;
+    }
+    function draw() {
+      const q = search.value.trim().toLocaleLowerCase();
+      const matches = ordered.filter(r => [r.basic?.name,r.id,r.project_name,r.project_id,r.basic?.owner,r.execution?.mlflow?.run_id]
+        .some(v => v && String(v).toLocaleLowerCase().includes(q)));
+      const start = page * pageSize;
+      tbody.replaceChildren();
+      for (const record of matches.slice(start,start+pageSize)) {
+        const row = tbody.insertRow();
+        row.className = 'eln-record-row';
+        const check = node('input'); check.type = 'checkbox';
+        check.setAttribute('aria-label','选择 ' + (record.basic?.name || record.id)); check.checked = selected.has(record.id);
+        check.onchange = () => {
+          if (check.checked) selected.set(record.id,record); else selected.delete(record.id);
+          comparison.replaceChildren(); syncSelection();
+        };
+        row.insertCell().append(check);
+        const name = row.insertCell();
+        name.append(experimentLink(record), node('small',record.execution?.mlflow?.run_id ? 'Run · ' + record.execution.mlflow.run_id :
+          record.id,'eln-row-id'));
+        row.insertCell().append(badge(record.basic?.status));
+        const metric = rows(record.results?.metrics).find(m => m?.name && m.value != null);
+        const summary = record.results?.metric_text || record.interpretation?.conclusion;
+        const metricCell = row.insertCell();
+        if (metric) metricCell.append(node('b', metric.name + '　' + text(metric.value)), node('small',[metric.unit,metric.aggregation].filter(Boolean).join(' · ')));
+        else {const snippet = node('span', summary || '—','eln-run-summary'); snippet.title = summary || ''; metricCell.append(snippet);}
+        const project = row.insertCell();
+        project.append(node('span',record.project_name || record.basic?.project?.name || record.project_id),
+          node('small',record.basic?.owner || ''));
+        row.insertCell().textContent = record.basic?.times?.evidence_at?.slice(0,10) || '—';
+      }
+      if (!tbody.rows.length) {
+        const cell = tbody.insertRow().insertCell(); cell.colSpan = head.cells.length;
+        cell.append(empty(q ? '没有匹配的实验记录。' : '当前筛选条件下没有实验记录。'));
+      }
+      range.textContent = matches.length ? (start+1)+'–'+Math.min(start+pageSize,matches.length)+' / '+matches.length+' 条实验记录' : '0 条实验记录';
+      prev.disabled = page === 0; next.disabled = start+pageSize >= matches.length;
+      syncSelection();
+    }
+    search.oninput = () => {page = 0; draw();};
+    prev.onclick = () => {page--; draw();}; next.onclick = () => {page++; draw();};
+    clear.onclick = () => {selected.clear(); comparison.replaceChildren(); draw();};
+    compare.onclick = () => {comparison.replaceChildren(experimentComparison(...selected.values()));};
+    draw();
+    section.append(tools, comparison, scroller, pager);
+    return section;
+  }
+
   function renderOverview(params, data) {
     const root = node('div', undefined, 'eln-view eln-overview');
-    const intro = node('section', undefined, 'eln-hero');
-    const copy = node('div');
-    copy.append(node('p', 'LABORATORY ELECTRONIC NOTEBOOK', 'eln-eyebrow'), node('h2', '全实验室实验记录'),
-      node('p', '按方向、项目、成员与证据状态查阅真实实验记录；未知、失败和不可比信息保持可见。'));
-    intro.append(copy);
-    if (data.index?.source_as_of || data.index?.edition_revision) intro.append(node('p', ['快照 ' + (data.index.source_as_of || '日期未记录'), data.index.edition_revision].filter(Boolean).join(' · '), 'eln-snapshot'));
-    root.append(intro, filtersPanel(params, data));
+    const filters = node('details', undefined, 'eln-filter-drawer');
+    filters.open = Boolean(filteredQuery(params).size);
+    filters.append(node('summary', '筛选与导出'), filtersPanel(params, data));
+    root.append(filters);
     const counts = data.counts || {};
     const cards = node('div', undefined, 'eln-summary-grid');
     cards.append(
@@ -519,11 +668,10 @@ const labELN = (() => {
       summaryCard('实验', countOf(counts.experiments, rows(data.experiments).length), 'eln-recent'),
       summaryCard('待复核', countOf(counts.review, rows(data.review).length), 'eln-review'),
       summaryCard('失败 / 受阻', countOf(counts.failed, rows(data.failed).length), 'eln-failed'),
-      summaryCard('证据缺口', countOf(counts.gaps, rows(data.gaps, ['projects', 'experiments', 'items']).length), 'eln-gaps'),
+      summaryCard('有缺项的项目', rows(data.projects).filter(project => projectGapCount(project, data) > 0).length, 'eln-gaps'),
     );
     root.append(cards);
-    const recent = rows(data.recent).length ? rows(data.recent) : rows(data.experiments).slice().sort(byRecent).slice(0, 10);
-    root.append(recordSection('最近更新', recent, data, 'eln-recent', '当前筛选范围没有最近更新记录。'));
+    root.append(runBrowser(rows(data.experiments)));
     const columns = node('div', undefined, 'eln-two-columns');
     columns.append(
       recordSection('待复核', data.review, data, 'eln-review', '当前筛选范围没有待复核记录。'),
@@ -619,7 +767,7 @@ const labELN = (() => {
     meta.append(badge(project.stage || project.status), node('span', '负责人：' + (list(project.owners).join('、') || '未记录')));
     copy.append(meta, definition([['科学问题', project.question], ['一句话结论', legacy.conclusion || latest?.interpretation?.conclusion]], 'eln-project-question'));
     hero.append(copy);
-    root.append(hero);
+    root.append(hero, runBrowser(experiments));
     const summary = node('div', undefined, 'eln-two-columns');
     const milestone = panel('状态与里程碑');
     milestone.append(definition([
@@ -725,6 +873,46 @@ const labELN = (() => {
     }
     return section;
   }
+  function experimentTabs(groups) {
+    const wrap = node('div', undefined, 'eln-detail-tabs');
+    const tabs = node('div', undefined, 'eln-tabs');
+    tabs.setAttribute('role','tablist');
+    tabs.setAttribute('aria-label','实验详情');
+    const panes = [], buttons = [];
+    function select(index) {
+      buttons.forEach((button,i) => {
+        button.setAttribute('aria-selected', String(i === index));
+        button.tabIndex = i === index ? 0 : -1;
+        panes[i].hidden = i !== index;
+      });
+    }
+    wrap.append(tabs);
+    groups.forEach(([label, ...sections],i) => {
+      const button = node('button',label);
+      button.type = 'button'; button.id = 'eln-tab-' + i;
+      button.setAttribute('role','tab');
+      const pane = node('div',undefined,'eln-tab-pane');
+      pane.id = 'eln-pane-' + i;
+      pane.tabIndex = 0;
+      pane.setAttribute('role','tabpanel');
+      pane.setAttribute('aria-labelledby', button.id);
+      button.setAttribute('aria-controls', pane.id);
+      button.onclick = () => select(i);
+      button.onkeydown = event => {
+        const n = groups.length;
+        const targets = {ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1};
+        if (!Object.hasOwn(targets,event.key)) return;
+        event.preventDefault();
+        select(targets[event.key]);
+        buttons[targets[event.key]].focus();
+      };
+      buttons.push(button); panes.push(pane); tabs.append(button);
+      pane.append(...sections.filter(Boolean)); wrap.append(pane);
+    });
+    select(0);
+    return wrap;
+  }
+
   function renderExperiment(data, projectExperiments) {
     const experiment = data.experiment || {};
     const basic = experiment.basic || {};
@@ -760,24 +948,25 @@ const labELN = (() => {
       ['完成时间', readableTime(basic.times?.completed_at)], ['证据时间', readableTime(basic.times?.evidence_at)],
       ['时间口径', basic.times?.date_kind],
     ]));
-    root.append(basicPanel, datasetsPanel(experiment), fieldsPanel('设计参数', experiment.design));
+
     const execution = panel('执行');
     execution.append(definition(Object.entries(experiment.execution || {}).filter(([key]) => key !== 'mlflow').map(([key, value]) => [fieldLabels[key] || key, value])));
     execution.append(definition([
       ['MLflow Run ID', mlflow.run_id], ['MLflow 运行地址', mlflow.run_url], ['Tracking URI', mlflow.tracking_uri],
     ], 'eln-mlflow-facts'));
     if (mlflow.run_url) execution.append(externalLink('打开 MLflow 运行 ↗', mlflow.run_url, 'secondary'));
-    root.append(execution);
     const results = panel('指标');
     results.append(metricCards(experiment));
-    root.append(results);
     const tables = panel('结果表');
     tables.append(tablesBlock(experiment));
     const artifacts = panel('产物');
     artifacts.append(artifactsBlock(experiment));
-    root.append(tables, artifacts, interpretationPanel(experiment.interpretation), missingPanel(experiment), evidencePanel(experiment));
-    if (experiment.provenance) root.append(fieldsPanel('归档来源', experiment.provenance));
-    root.append(relatedPanel(experiment, projectExperiments));
+    root.append(experimentTabs([
+      ['指标与结论', results, tables, interpretationPanel(experiment.interpretation), relatedPanel(experiment, projectExperiments)],
+      ['参数与数据', fieldsPanel('设计参数', experiment.design), datasetsPanel(experiment)],
+      ['产物与证据', artifacts, evidencePanel(experiment), missingPanel(experiment), experiment.provenance && fieldsPanel('归档来源', experiment.provenance)],
+      ['执行信息', execution, basicPanel],
+    ]));
     return root;
   }
   function setSelectors(context, projects, selectedId) {
@@ -801,6 +990,36 @@ const labELN = (() => {
       notebookProjects = rows(index.projects);
     } catch { notebookProjects = []; }
   }
+  function memberDirectory(projects) {
+    const section = panel('成员运行与采集记录','eln-member-directory');
+    const back = node('a','返回实验登记','text-link');
+    back.href = '#notebooks';
+    section.querySelector('header').append(back);
+    const search = node('input');
+    search.type = 'search'; search.placeholder = '搜索项目、编号或成员'; search.setAttribute('aria-label','搜索成员记录本');
+    const listNode = node('div', undefined, 'eln-member-list');
+    const all = projects.flatMap(project => (project.members || []).map(member => ({project,member})))
+      .sort((a,b) => (b.member.observation_count || 0) - (a.member.observation_count || 0));
+    function render() {
+      const q = search.value.trim().toLocaleLowerCase();
+      const matched = all.filter(({project,member}) => [project.name,project.id,member.name,member.id]
+        .some(value => value && String(value).toLocaleLowerCase().includes(q)));
+      listNode.replaceChildren();
+      for (const {project,member} of matched) {
+        const link = node('a',undefined,'eln-member-book');
+        link.href = '#notebooks?' + new URLSearchParams({project:project.id,member:member.id});
+        link.append(node('strong',project.name || project.id),node('span',member.name || member.id),
+          node('small',(member.observation_count || 0).toLocaleString('zh-CN')+' 个已采集目录'));
+        listNode.append(link);
+      }
+      if (!matched.length) listNode.append(empty('没有匹配的成员记录本。'));
+    }
+    search.oninput = render;
+    render();
+    section.append(search,listNode);
+    return section;
+  }
+
   async function open(params, context) {
     const current = ++serial;
     const alive = () => current === serial && (!context.isCurrent || context.isCurrent());
@@ -809,6 +1028,14 @@ const labELN = (() => {
     const projectView = selectedProject && params.get('view') !== 'overview';
     context.status.textContent = askedExperiment ? '正在读取实验详情…' : projectView ? '正在读取项目 ELN…' : '正在读取实验室 ELN…';
     try {
+      if (params.get('view') === 'members') {
+        await loadNotebookProjects();
+        if (!alive()) return;
+        context.workspace.replaceChildren(memberDirectory(notebookProjects));
+        setSelectors(context, notebookProjects, '');
+        context.status.textContent = '选择成员记录本，查看 MLflow 运行、采集曲线和实验手记。';
+        return;
+      }
       if (askedExperiment) {
         const [data] = await Promise.all([api('/api/eln/experiments/' + encodeURIComponent(askedExperiment)), loadNotebookProjects()]);
         if (!alive()) return;
@@ -817,7 +1044,7 @@ const labELN = (() => {
         let catalog = data.project ? [data.project] : [];
         if (projectId) {
           try {
-            const [projectData, index] = await Promise.all([api('/api/eln/projects/' + encodeURIComponent(projectId)), api('/api/eln')]);
+            const [projectData, index] = await Promise.all([api('/api/eln/projects/' + encodeURIComponent(projectId)), api('/api/eln?view=compact')]);
             if (!alive()) return;
             related = rows(projectData.experiments);
             catalog = rows(index.projects).length ? rows(index.projects) : catalog;
@@ -830,7 +1057,7 @@ const labELN = (() => {
       }
       if (projectView) {
         const [data, index] = await Promise.all([
-          api('/api/eln/projects/' + encodeURIComponent(selectedProject)), api('/api/eln'), loadNotebookProjects(),
+          api('/api/eln/projects/' + encodeURIComponent(selectedProject)), api('/api/eln?view=compact'), loadNotebookProjects(),
         ]);
         if (!alive()) return;
         setSelectors(context, rows(index.projects).length ? rows(index.projects) : [data.project], selectedProject);
@@ -839,13 +1066,25 @@ const labELN = (() => {
         return;
       }
       const query = filteredQuery(params);
-      const [data] = await Promise.all([api('/api/eln' + (query.toString() ? '?' + query : '')), loadNotebookProjects()]);
+      query.set('view', 'compact');
+      const [data] = await Promise.all([api('/api/eln?' + query), loadNotebookProjects()]);
       if (!alive()) return;
       setSelectors(context, rows(data.projects), '');
       context.workspace.replaceChildren(renderOverview(params, data));
-      context.status.textContent = '当前视图：项目 ' + rows(data.projects).length + ' 个 · 实验 ' + rows(data.experiments).length + ' 项 · 筛选条件已写入地址栏';
+      context.status.textContent = [data.index?.source_as_of && '登记截至 ' + data.index.source_as_of, '按证据日期排列'].filter(Boolean).join(' · ');
     } catch (error) {
-      if (alive()) context.status.textContent = '读取失败。' + error.message;
+      if (!alive()) return;
+      context.status.textContent = '实验登记读取失败。' + error.message;
+      if (!askedExperiment && !projectView && error.status === 404) {
+        await loadNotebookProjects();
+        if (!alive()) return;
+        setSelectors(context, notebookProjects, '');
+        context.workspace.replaceChildren(memberDirectory(notebookProjects));
+      } else {
+        const link = node('a', '查看成员运行与采集记录', 'text-link');
+        link.href = '#notebooks?view=members';
+        context.workspace.replaceChildren(link);
+      }
     }
   }
   return {open};

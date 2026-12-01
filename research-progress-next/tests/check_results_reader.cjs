@@ -56,8 +56,18 @@ async function main() {
       });
       await page.goto(base+'#directions');
       await page.getByRole('button',{name:'重新读取',exact:true}).click();
-      await page.getByRole('heading',{name:'核心研究方向'}).waitFor();
+      await page.getByRole('heading',{name:'成果地图'}).waitFor();
       assert.equal(new URL(page.url()).hash,'#research');
+      const firstResult = page.locator('.rr-outcome').first();
+      await firstResult.getByRole('heading',{name:'单次评估'}).waitFor();
+      assert.equal(await firstResult.locator('.rr-outcome-metric').innerText(),'3/4');
+      await page.getByRole('searchbox',{name:'搜索成果'}).fill('不存在');
+      await page.getByText('没有符合筛选条件的成果。').waitFor();
+      await page.getByRole('searchbox',{name:'搜索成果'}).fill('3/4');
+      await firstResult.getByText('原始证据（1）').click();
+      await firstResult.getByRole('link',{name:'登记来源'}).waitFor();
+      await page.getByRole('link',{name:'整体研究情况与方向目录'}).click();
+      await page.getByRole('heading',{name:'核心研究方向'}).waitFor();
       const nav = page.getByRole('navigation',{name:'科研进度导航'});
       assert.equal(await nav.getByRole('link',{name:'成果管理'}).getAttribute('aria-current'),'page');
       assert.equal(await nav.getByRole('link',{name:'研究方向'}).count(),0);
@@ -160,6 +170,16 @@ async function realEdition(browser,file) {
       });
       const errors=[]; page.on('pageerror',e=>errors.push(e.message));
       await page.goto(base+'#research');
+      const expectedResults = snapshot.projects.flatMap(p=>p.results);
+      await page.getByRole('heading',{name:'成果地图'}).waitFor();
+      const cards = page.locator('.rr-outcome');
+      assert.equal(await cards.count(),Math.min(9,expectedResults.length));
+      while (await page.getByRole('button',{name:'显示更多成果'}).isVisible()) {
+        await page.getByRole('button',{name:'显示更多成果'}).click();
+      }
+      assert.equal(await cards.count(),expectedResults.length);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.getByRole('link',{name:'整体研究情况与方向目录'}).click();
       await page.getByRole('heading',{name:'核心研究方向'}).waitFor();
       assert.equal(await page.locator('.rr-direction-card').count(),snapshot.directions.length);
       assert.equal(await page.locator('.rr-direction-card .rr-project-card').count(),snapshot.projects.length);
@@ -203,7 +223,7 @@ async function realEdition(browser,file) {
         await projectCard.getByText('查看最优判定、实验结果与原始文件',{exact:true}).click();
         await projectCard.getByRole('heading',{name:'实验原件复核'}).waitFor();
         await projectCard.getByRole('heading',{name:reviewed.evidence_review.tables[0].title,exact:true}).waitFor();
-        assert.equal(new URL(page.url()).hash,'#research');
+        assert.equal(new URL(page.url()).hash,'#research?section=directions');
       }
       if (fs.existsSync(report)) {
         const downloaded = page.waitForEvent('download');

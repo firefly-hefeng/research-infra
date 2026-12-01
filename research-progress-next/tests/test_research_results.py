@@ -20,7 +20,11 @@ class ResultsEdition(unittest.TestCase):
             (current / "projects").mkdir()
             (current / "discovery").mkdir()
             (base / "current").write_text(rev)
-            (current / "catalogue.json").write_text(json.dumps({"revision": rev}))
+            (current / "catalogue.json").write_text(json.dumps({"revision": rev, "review_status": "automatic", "projects": [{
+                "id": "P-01", "route": "配对比较", "representative_result_ids": ["controlled"],
+                "results": [{"id": "baseline", "model": "对照模型"},
+                            {"id": "controlled", "model": "已测模型", "source_ids": ["S1"]}],
+            }]}))
             (current / "report.md").write_bytes("审阅报告".encode())
             (current / "evidence.zip").write_bytes(b"fixture")
             (current / "discovery" / "1.json").write_text('{"rows":[]}')
@@ -32,6 +36,10 @@ class ResultsEdition(unittest.TestCase):
             app.register_blueprint(blueprint)
             client = app.test_client()
             url = "/api/research-results"
+            brief = client.get(url + "/project-briefs").get_json()
+            self.assertEqual(brief["projects"]["P-01"]["models"], ["已测模型"])
+            self.assertEqual(brief["projects"]["P-01"]["method"], "配对比较")
+            self.assertEqual(brief["review_status"], "automatic")
             for path, expected in ((url, 200), (url + "/report.md", 200), (url + "/evidence.zip", 200),
                                    (url + f"/{rev}/discovery/1.json", 200),
                                    (url + f"/{rev}/projects/P-01.json", 200),
@@ -41,7 +49,7 @@ class ResultsEdition(unittest.TestCase):
                 with client.get(path) as response:
                     self.assertEqual(response.status_code, expected, path)
             cfg["security"]["team_reports_shared"] = False
-            for path in (url, url + "/report.md", url + "/evidence.zip", url + f"/{rev}/discovery/1.json",
+            for path in (url, url + "/project-briefs", url + "/report.md", url + "/evidence.zip", url + f"/{rev}/discovery/1.json",
                          url + f"/{rev}/projects/P-01.json", url + f"/{rev}/figures/{fig}"):
                 self.assertEqual(client.get(path).status_code, 403, path)
 

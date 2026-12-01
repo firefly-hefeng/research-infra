@@ -2,7 +2,7 @@
 
 [独立电子实验记录本](experiments/README.md)
 
-进度总览按团队登记的落地层级展示项目。卡片可按板块和阶段筛选，展开后查阅限制、下一步、关联成果和实验资料。成员日报、周报和研究全景可从“报告与复盘”进入。
+进度总览按团队登记的落地层级展示项目。卡片按项目编号关联成果版本，列出实验介绍、关键方法及带有评估条件的结果。可按板块和阶段筛选，展开核对证据、关联图表和原表行。成员日报、周报和研究全景可从“报告与复盘”进入。
 
 点击“盘点原表”可浏览、搜索和下载工作簿。卡片中的原表行号会跳到对应工作表。顶部导航可切换到实验记录本、成果管理和报告提交。
 
@@ -10,9 +10,10 @@
 | --- | --- |
 | `/progress/api/lab-review` | 成员直接阅读校审稿，按“实验室核心结论 → 研究主题 → 成员证据”三级金字塔导读逐层核对。Agent 在同一飞书会话加 `?format=json`，或加 `?format=json&version=auto` 阅读新材料的自动稿；引文按来源 ID 核对。 |
 | `/progress/direction-methods` | 六类算法卡片先显示简述和方向/方法数，展开后看稳定方向 ID 与具体算法；方向总索引默认折叠，带 `q` 搜索时自动展开。方向详情的方法条目先显示状态和名称，展开核对结果、指标、对照、范围与证据。 |
-| `/progress/#team` | 首屏按来源查看近期项目进展、阶段分布和目录。用「报告与复盘」跳到原始记录。链接 `#team?week=2026-W42&section=weekly` 可直接分享某周的周报区 |
-| `/progress/#notebooks` | 选择项目与成员，追加实验条目、接入训练或比较两次运行。用 `#notebooks?project=AD-S20` 直接打开项目 |
-| `/progress/#research` | 先读整体研究情况，再按核心方向阅读所属项目。每张项目卡可就地展开最优判定、原图、结果表和来源。点击项目名称可取得独立链接。支持按项目、编号、方向和负责人查找。旧入口 `#directions` 与历史引文仍可使用。 |
+| `/progress/#team` | 在项目卡上查看实验介绍、方法和结果，按阶段或研究板块筛选。用「报告与复盘」跳到原始记录。链接 `#team?week=2026-W42&section=weekly` 可直接分享某周的周报区 |
+| `/progress/#notebooks` | 在实验列表筛选、分页、勾选两项对比。详情分为指标、参数、产物、执行信息。打开成员记录本可查看 MLflow 运行、服务器日志曲线和手记。 |
+| `/progress/#knowledge?article=mlflow` | [MLflow 使用指南](deploy/knowledge/mlflow.md)集中说明团队训练接入、公司工作台入口、服务器自带的 Assistant skills 和维护文档。 |
+| `/progress/#research` | 首屏直接展示各项实验的结论、指标、评测条件与证据。可筛选方向，按项目、指标或负责人搜索。点标题定位到该条结果，点「整体研究情况与方向目录」进入 `#research?section=directions`。 |
 | `/progress/api/research-results`、`/progress/api/research-results/report.md`、`/progress/api/research-results/evidence.zip` | 同一审阅版的总览、完整文字报告和可下载的证据索引。压缩包中包含全量 JSON 和报告。由进度服务读取，沿用团队报告的共享权限。 |
 | `/progress/#daily` | 在线填写或上传 Markdown、TXT、CSV、Word、Excel、PowerPoint 或有文本的 PDF，可同时选择多个附件 |
 | `/progress/#upload` | 上传周报文件，扩展名不限。可以下载所选成员和周次对应的 Markdown 模板 |
@@ -61,6 +62,10 @@ python -m research_weekly.cli --config /path/to/config.json refresh-results
 模型只能返回已有项目 ID、来源 ID 和连续原文引文。服务端逐字核对引文、拒绝跨项目扫描证据，保留原方向、归属、数值结果、冲突和图像；输入变化、非法最优状态、伪造引文或构建失败均不切换 `current`。自动版标明模型、输入指纹和扫描范围，不能把服务端校验理解为人工科学复核。状态回执默认在成果目录旁的 `research-results-agent-status.json`。
 
 `deploy/research-results-scan.service|.timer` 在每周一 08:30 扫描，`research-results-weekly.service|.timer` 在 09:20 汇总，均为带锁的 oneshot，`Persistent=true`。部署时由 `/etc/research-results-agent.env` 提供节点、注册表和快照路径，并核对服务器时区。手动验收可先运行一次 service，再检查回执和 timer；扫描失败或模型失败使本轮 service 非零退出，旧成果版本继续可读。
+
+## 历史实验索引
+
+从已发布的成果版本首次建立实验索引，使用 `python -m research_weekly.cli --config config.server.json sync-eln-registry`。每周已有的 `refresh-results` 在成功发布或确认版本相同时检查同步。默认索引位于状态目录 `eln/registry`，它指向完整生成的版本目录。显式配置的 `notebooks.eln_registry` 和手动维护的目录由各自维护者更新。历史实验以来源结果编号保留已有的 MLflow 对应关系，新登记的训练运行在成员记录本中读取。
 
 ## 查阅历史方向文档
 

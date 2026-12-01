@@ -214,3 +214,16 @@ input::file-selector-button { border: 0; margin-right: 8px; padding: 5px 9px; ba
   input, select, textarea { font-size: 16px; }
   input:not([type="file"]), select, .activity-filter select, .member-filter select { min-height: 44px; }
 }
+
+.guide-workspace { display:grid; grid-template-columns:minmax(10rem, 15rem) minmax(0, 1fr); align-items:start; gap:1.25rem; }
+.guide-workspace .knowledge-grid { display:grid; grid-template-columns:1fr; gap:.25rem; }
+.guide-workspace .knowledge-card { display:block; padding:.58rem .7rem; border-color:transparent; text-decoration:none; line-height:1.5; }
+.guide-workspace .knowledge-card[aria-current] { color:#174e49; background:#eaf4f0; border-color:#cadfd6; font-weight:650; }
+.guide-workspace article { min-width:0; }
+.guide-workspace pre { background:#f5f7f9; border:1px solid #dbe2e8; border-radius:6px; padding:.75rem; overflow-x:auto; white-space:pre; font-size:.85rem; }
+.guide-workspace code { font-family:ui-monospace,monospace; }
+@media(max-width:760px) {
+  .guide-workspace { grid-template-columns:minmax(0,1fr); gap:.5rem; }
+  .guide-workspace .knowledge-grid { display:flex; overflow-x:auto; margin:0; }
+  .guide-workspace .knowledge-card { flex:none; }
+}

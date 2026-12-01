@@ -122,13 +122,14 @@ function node(tag, value, className) {
 }
 function inlineMarkdown(root, text) {
   let cursor = 0;
-  for (const m of text.matchAll(/\[([^\]\n]+)\]\(([^\s)]+)\)/g)) {
+  for (const m of text.matchAll(/`([^`\n]+)`|\[([^\]\n]+)\]\(([^\s)]+)\)/g)) {
     root.append(text.slice(cursor, m.index));
-    const clean = !/[\u0000-\u001f\u007f\\]/.test(m[2]);
-    if (clean && (/^https?:\/\//i.test(m[2]) || /^\/(?!\/)/.test(m[2]))) {
-      const a = node('a', m[1]);
-      a.href = m[2];
-      root.append(a);
+    if (m[1] !== undefined) {
+      root.append(node('code', m[1]));
+    } else if (!/[\u0000-\u001f\u007f\\]/.test(m[3]) && (/^https?:\/\//i.test(m[3]) || /^\/(?!\/)/.test(m[3]))) {
+      const link = node('a', m[2]);
+      link.href = m[3];
+      root.append(link);
     } else {
       root.append(m[0]);
     }
@@ -138,8 +139,20 @@ function inlineMarkdown(root, text) {
 }
 function markdown(root, text, headingOffset = 1) {
   root.replaceChildren(); root.classList.add('markdown');
-  let list;
+  let list, code;
   for (const line of text.split(/\r?\n/)) {
+    if (/^```[\w.-]*\s*$/.test(line)) {
+      if (code) code = null;
+      else {
+        const pre = node('pre');
+        code = node('code');
+        pre.append(code);
+        root.append(pre);
+        list = null;
+      }
+      continue;
+    }
+    if (code) { code.append(line + '\n'); continue; }
     const h = /^(#{1,4}) (.*)$/.exec(line);
     if (line.startsWith('- ')) {
       if (!list) {list = node('ul'); root.append(list);}
@@ -394,34 +407,28 @@ async function loadDirectionSource(selectedId) {
     if (error.status !== 404) status.after(button('重新读取', () => loadDirectionSource(selectedId), 'secondary'));
   }
 }
-async function loadKnowledge() {
+async function loadKnowledge(article) {
   const epoch = ++knowledgeEpoch;
+  const grid = $('knowledge-grid'), reader = $('knowledge-reader');
+  reader.hidden = true;
   const data = await api('/api/knowledge');
   if (epoch !== knowledgeEpoch) return;
-  const grid = $('knowledge-grid');
-  const reader = $('knowledge-reader');
+  const selected = article ? data.items.find(row => row.name === article + '.md') : data.items[0];
   grid.replaceChildren();
-  reader.hidden = true;
-  async function showArticle(row, target) {
-    const request = ++knowledgeEpoch;
-    const doc = await api('/api/knowledge/' + encodeURIComponent(row.name));
-    if (request !== knowledgeEpoch) return;
-    for (const card of grid.children) card.setAttribute('aria-pressed', card === target);
-    markdown(reader, doc.content);
-    reader.hidden = false;
-  }
-  if (data.items[0]?.name === 'README.md') {
-    await showArticle(data.items[0]);
-  }
   for (const row of data.items) {
-    if (row.name === 'README.md' && data.items.length === 1) continue;
-    const tile = button('', () => showArticle(row, tile), 'knowledge-card');
-    tile.append(node('strong', row.title));
-    if (row.excerpt) tile.append(node('span', row.excerpt));
-    tile.setAttribute('aria-pressed', row.name === 'README.md');
-    grid.append(tile);
+    const link = node('a', row.title, 'knowledge-card');
+    link.href = '#knowledge?' + new URLSearchParams({article: row.name.replace(/\.md$/, '')});
+    if (row === selected) link.setAttribute('aria-current', 'page');
+    grid.append(link);
   }
-  if (!data.items.length) grid.append(node('p', '暂无共读说明。', 'empty'));
+  if (!selected) {
+    reader.textContent = data.items.length ? '这篇指南暂未收录，可从目录选择其他指南。' : '暂无共读说明。';
+  } else {
+    const doc = await api('/api/knowledge/' + encodeURIComponent(selected.name));
+    if (epoch !== knowledgeEpoch) return;
+    markdown(reader, doc.content);
+  }
+  reader.hidden = false;
 }
 const contentsMenu = $('team-contents');
 const inventoryJump = $('inventory-jump');
@@ -507,7 +514,7 @@ async function renderRoute() {
       else await researchResults.open(params);
     }
     if (view === 'notebooks') await projectNotebooks.open(new URLSearchParams(query));
-    if (view === 'knowledge') await loadKnowledge();
+    if (view === 'knowledge') await loadKnowledge(params.get('article'));
   } catch (error) {
     toast(error.message);
   }

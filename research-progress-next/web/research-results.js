@@ -217,7 +217,82 @@ const researchResults = (() => {
     ['comparison','跨方向验证进展'], ['assets','成果资产'], ['issues','证据缺口与冲突'],
     ['actions','优先补做的工作'], ['sources','取证范围与来源']
   ];
+  function appendixMenu(host) {
+    const menu = details('资产、待核事项与完整证据索引');
+    menu.append(nav(...sections.map(([id,label])=>[label,route('section',id)])));
+    host.append(menu);
+  }
+
+  function outcomeCard(project, result) {
+    const card = node('article',undefined,'rr-outcome');
+    const direction = catalog.directions.get(project.direction_id);
+    const meta = node('div',undefined,'rr-outcome-meta');
+    if (direction) meta.append(link(direction.name,route('direction',direction.id)));
+    if (result.evidence_type) meta.append(node('span',result.evidence_type));
+    const title = node('h3');
+    const params = new URLSearchParams({project:project.id});
+    if (result.id) params.set('result',result.id);
+    title.append(link(result.title || result.model || project.name,'#research?'+params));
+    card.append(meta,title);
+    if (present(result.metric)) card.append(node('p',valueText(result.metric),'rr-outcome-metric'));
+    if (result.claim && result.claim !== result.title) card.append(node('p',valueText(result.claim),'rr-outcome-claim'));
+    const conditions = facts([['评价数据',result.dataset],['评测条件',result.protocol || result.split]]);
+    if (conditions.childElementCount) card.append(conditions);
+    const footer = node('footer');
+    footer.append(link(project.name,route('project',project.id)));
+    cite(footer,result.source_ids,'原始证据');
+    card.append(footer);
+    return card;
+  }
+
   function home(host,data) {
+    const map = node('section',undefined,'rr-map');
+    const heading = node('header',undefined,'rr-map-header');
+    const title = node('h2','成果地图');
+    const edition = data.review_status === 'automatic' ? 'Agent 自动整理版' : '人工审阅版';
+    const overview = link('整体研究情况与方向目录',route('section','directions'));
+    heading.append(title,node('span',[edition,data.as_of].filter(Boolean).join(' · '),'rr-meta'),overview,
+      link('成果文件',route('section','assets')));
+    const toolbar = node('div',undefined,'rr-map-tools');
+    const label = node('label','搜索成果');
+    const query = node('input'); query.type = 'search'; query.maxLength = 120;
+    query.placeholder = '结果、指标、项目或负责人';
+    label.append(query);
+    const filter = node('label','研究方向');
+    const select = node('select'); select.append(new Option('全部方向',''));
+    for (const direction of data.directions) select.append(new Option(direction.name,direction.id));
+    filter.append(select); toolbar.append(label,filter);
+    const status = node('p',undefined,'rr-map-status'); status.setAttribute('role','status');
+    const grid = node('div',undefined,'rr-outcome-grid');
+    const records = data.projects.flatMap(project => array(project.results).map(result => {
+      const text = [project.id,project.name,project.owners,catalog.directions.get(project.direction_id)?.name,
+        result.id,result.title,result.model,result.metric,result.claim,result.dataset,result.protocol];
+      return {project,result,search:valueText(text).toLocaleLowerCase()};
+    }));
+    let visible = 0, matches = [];
+    const more = button('显示更多成果',()=>appendPage(true),'secondary');
+    function appendPage(focusFirst) {
+      const start = visible;
+      const rows = matches.slice(start,start + 9);
+      grid.append(...rows.map(({project,result})=>outcomeCard(project,result)));
+      visible += rows.length;
+      more.hidden = visible >= matches.length;
+      status.textContent = '共 ' + matches.length + ' 条成果' + (visible < matches.length ? ' · 已显示 ' + visible + ' 条' : '');
+      if (focusFirst) grid.children[start]?.querySelector('h3 a')?.focus();
+    }
+    function filterResults() {
+      const term = query.value.trim().toLocaleLowerCase();
+      matches = records.filter(({project,search})=>(!select.value || project.direction_id === select.value) && search.includes(term));
+      visible = 0; grid.replaceChildren(); appendPage(false);
+      if (!matches.length) grid.append(node('p',records.length ? '没有符合筛选条件的成果。' : '当前版本暂无登记的实验结果。','rr-empty'));
+    }
+    query.addEventListener('input',filterResults); select.addEventListener('change',filterResults);
+    map.append(heading,toolbar,status,grid,more); host.append(map);
+    appendixMenu(host); filterResults();
+  }
+
+  function directionOverview(host,data) {
+    host.append(breadcrumb());
     const intro = node('header',undefined,'rr-intro');
     intro.append(node('p',[data.as_of && '整理于 ' + data.as_of, data.directions.length + ' 个核心方向', data.projects.length + ' 个具体项目'].filter(Boolean).join('　·　'),'rr-meta'),
       pageTitle('整体研究情况'),node('p',valueText(data.overview),'rr-lead'));
@@ -249,9 +324,7 @@ const researchResults = (() => {
     shortcuts.append(header,links);
     host.append(intro,evidence,shortcuts);
     directory(host,data);
-    const appendixLinks=details('资产、待核事项与完整证据索引');
-    appendixLinks.append(nav(...sections.map(([id,label])=>[label,route('section',id)])));
-    host.append(appendixLinks);
+    appendixMenu(host);
     if (data.provenance?.convention) {
       const criteria = details('项目归属、计数与日期口径','rr-citations');
       criteria.append(node('p',data.provenance.convention),node('p','方向结论综合该方向的项目记录。每项结果标明证据类型；有分歧的来源单列在“证据缺口与冲突”。'),link('查看项目盘点原表','#team?section=inventory'));
@@ -365,6 +438,7 @@ const researchResults = (() => {
   }
   function renderResult(r) {
     const card = node('article',undefined,'rr-result');
+    if (r.id) card.dataset.result = r.id;
     if (r.evidence_type) card.append(node('small',r.evidence_type,'rr-meta'));
     card.append(node('h4',r.title || r.model || '已记录的实验结果'));
     if (r.claim && r.claim !== r.title) card.append(node('p',valueText(r.claim)));
@@ -687,15 +761,20 @@ const researchResults = (() => {
       projectView(host,current);
     }
     else if (direction && catalog.directions.has(direction)) directionView(host,catalog.directions.get(direction));
+    else if (key === 'directions') directionOverview(host,data);
     else if (key && appendix(host,key,data)) { /* Rendered the linked appendix. */ }
     else if (project || direction || key) host.append(breadcrumb(),pageTitle('没有找到对应的成果记录'));
     else home(host,data);
     if (project || direction || key) {
       const title = host.querySelector('h2');
       if (title) {
-        title.focus({preventScroll:true});
-        $('view-research').scrollIntoView({block:'start'});
-        document.title = title.textContent + ' · 成果管理';
+        const resultId = params.get('result');
+        const result = project && resultId && Array.from(host.querySelectorAll('.rr-result')).find(card=>card.dataset.result===resultId);
+        const target = result?.querySelector('h4') || title;
+        target.tabIndex = -1;
+        target.focus({preventScroll:true});
+        (result || $('view-research')).scrollIntoView({block:'start'});
+        document.title = target.textContent + ' · 成果管理';
       }
     }
   }

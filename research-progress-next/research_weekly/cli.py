@@ -59,6 +59,7 @@ def main():
     progress.add_argument('--force', action='store_true', help='立即重试当前输入')
     results = sub.add_parser('refresh-results', help='扫描后生成带原文依据的团队成果版本')
     results.add_argument('--force', action='store_true', help='即使输入指纹未变也重新整理')
+    sub.add_parser('sync-eln-registry', help='按当前冻结成果版本同步历史实验索引')
     eln_report = sub.add_parser('build-eln-report', help='生成便携、可下钻的静态 ELN 报告')
     eln_report.add_argument('--registry', help='ELN registry；缺省为 notebooks.eln_registry 或状态目录下的 eln/registry')
     eln_report.add_argument('--output', help='报告目录；缺省为状态目录下的 eln/report')
@@ -116,7 +117,14 @@ def main():
             print(json.dumps(progress_digest.refresh(cfg, force=args.force), ensure_ascii=False))
         elif args.cmd == 'refresh-results':
             from . import results_agent
-            print(json.dumps(results_agent.refresh(cfg, force=args.force), ensure_ascii=False))
+            from .eln_sync import sync_registry
+            result = results_agent.refresh(cfg, force=args.force)
+            if result.get('status') in {'ready', 'unchanged'}:
+                result['eln_registry'] = sync_registry(cfg)
+            print(json.dumps(result, ensure_ascii=False))
+        elif args.cmd == 'sync-eln-registry':
+            from .eln_sync import sync_registry
+            print(json.dumps(sync_registry(cfg), ensure_ascii=False))
         elif args.cmd == 'build-eln-report':
             from .eln_api import registry_root
             from .eln_report import build_report

@@ -6,6 +6,7 @@ const teamHierarchy = (() => {
   let current, digest, request = 0, pending = false, levelId = '', selectedSection = '', selectedStage = '';
   let query = '', recent, recentRequest = 0;
   let filtersOpen = window.matchMedia('(min-width: 851px)').matches, recentOpen = filtersOpen;
+  let briefs, briefsRequest = 0, inventory, inventoryRequest = 0, books, booksRequest = 0;
   let visibleProjects = [], selectedStory = '';
 
   function dayLabel(value) {
@@ -235,35 +236,188 @@ const teamHierarchy = (() => {
     wrapper.append(select);
     return wrapper;
   }
-  function projectRow(project) {
-    const item = node('details',undefined,'manual-project');
-    item.dataset.project=project.id;
-    const summary = node('summary'), identity = node('span',undefined,'project-identity');
-    identity.append(node('small',project.id),node('b',project.name));
-    const tags = node('span',undefined,'project-tags');
-    if (project.section) tags.append(node('span',project.section,'project-section-name'));
-    tags.append(node('span',project.stage || '阶段未填','project-stage'));
-    const preview = node('span',undefined,'project-preview');
-    const previewValue = project.result || project.purpose;
-    if (previewValue) preview.append(node('span',project.result ? '登记进展' : '研究用途','project-preview-label'),node('span',previewValue,'project-preview-value'));
-    const footer = node('span',undefined,'project-card-footer');
-    footer.append(tags);
-    if (project.members?.length) footer.append(node('span','主力成员 · '+project.members.join('、'),'project-contributors'));
-    summary.append(identity);
-    if (previewValue) summary.append(preview);
-    summary.append(footer);
-    item.append(summary);
-    const info = node('dl',undefined,'project-facts');
-    const entries = [['当前限制',project.limit],['进入下一步的条件',project.next],['研究用途',project.result && project.purpose],
-      ['产研流程去向',project.route],['对应产品 / 场景',project.products],['当前上线版本',project.version]];
-    for (const [label, raw] of entries) {
+  function previewLine(label, value, kind) {
+    const line = node('span', undefined, 'project-preview ' + kind);
+    line.append(node('span', label, 'project-preview-label'), node('span', value, 'project-preview-value'));
+    return line;
+  }
+
+  function appendFacts(list, fields) {
+    for (const [label, raw] of fields) {
       const value = Array.isArray(raw) ? raw.join('、') : raw;
-      if (value) info.append(node('dt',label),node('dd',value));
+      if (value) list.append(node('dt', label), node('dd', value));
     }
-    const link = node('a','打开项目实验记录本','text-link'); link.href = '#notebooks?' + new URLSearchParams({project:project.id});
-    const notes = node('div',undefined,'manual-digest');
-    notes.dataset.project=project.id; fillDigest(notes);
-    item.append(info,notes,link); return item;
+  }
+
+  function sourceButton(row, sheetIndex) {
+    const button = node('button', '原表第 ' + row + ' 行', 'inventory-row-link');
+    button.type = 'button';
+    button.onclick = () => window.teamInventory.showRow(sheetIndex, row);
+    return button;
+  }
+
+  function fillSourceLinks(card) {
+    const box = card.querySelector('.project-source-books');
+    const links = projectNotebooks.sourceLinks(card.dataset.project, inventory, books);
+    box.replaceChildren();
+    if (links) box.append(links);
+  }
+
+  async function readBooks(refresh) {
+    const serial = ++booksRequest;
+    try {
+      const data = await projectNotebooks.index(refresh);
+      if (serial !== booksRequest) return;
+      books = data;
+    } catch {
+      if (serial !== booksRequest) return;
+      books = undefined;
+    }
+    board.querySelectorAll('.manual-project').forEach(fillSourceLinks);
+  }
+
+  function fillInventory(card) {
+    fillSourceLinks(card);
+    const pid = card.dataset.project;
+    const records = inventory?.projects?.[pid] || [];
+    const materials = inventory?.materials?.[pid] || [];
+    const section = card.querySelector('.project-inventory');
+    section.replaceChildren();
+    if (!records.length && !materials.length) return;
+    section.append(node('h4', '成果盘点'));
+    if (materials.length) {
+      const files = new Map();
+      for (const material of materials) {
+        const key = JSON.stringify([material.name, material.purpose]);
+        if (!files.has(key)) files.set(key, []);
+        files.get(key).push(material);
+      }
+      for (const copies of files.values()) {
+        const material = copies[0];
+        const group = node('div', undefined, 'inventory-record');
+        group.append(node('strong', material.name));
+        if (material.purpose) group.append(node('p', material.purpose));
+        const sources = node('div', undefined, 'inventory-origins');
+        for (const copy of copies) {
+          const source = node('span');
+          if (copy.host) source.append(node('span', copy.host + ' · '));
+          source.append(sourceButton(copy.row, copy.sheet));
+          sources.append(source);
+        }
+        group.append(sources);
+        section.append(group);
+      }
+    }
+    for (const record of records) {
+      const group = node('details', undefined, 'inventory-record');
+      group.append(node('summary', [record.id, record.name].filter(Boolean).join(' · ')));
+      const facts = node('dl', undefined, 'inventory-facts');
+      appendFacts(facts, [['盘点负责人',record.owner],['研究问题',record.question],['进展',record.progress],['已记录成果',record.result],
+        ['限制',record.limitation],['下一步',record.next_step],['来源目录',[record.host,record.directory].filter(Boolean).join(' · ')],
+        ['关联依据',record.match]]);
+      group.append(facts, sourceButton(record.row, inventory.sheets.find(item => item.name === '项目总表')?.index ?? 0));
+      section.append(group);
+    }
+  }
+
+  function updateInventory(data) {
+    if (data === inventory) return;
+    inventory = data;
+    board.querySelectorAll('.manual-project').forEach(fillInventory);
+  }
+
+  window.addEventListener('team-inventory-loaded', event => updateInventory(event.detail));
+
+  async function readInventory(refresh) {
+    const serial = ++inventoryRequest;
+    try {
+      const data = await window.teamInventory.load(refresh);
+      if (serial === inventoryRequest) updateInventory(data);
+    } catch {
+      if (serial === inventoryRequest) updateInventory(undefined);
+    }
+  }
+
+  function fillExperiment(card, project) {
+    const brief = briefs?.projects?.[project.id];
+    const preview = card.querySelector('.project-experiment');
+    const edition = card.querySelector('.project-edition');
+    preview.replaceChildren();
+    edition.replaceChildren();
+    const intro = brief?.description || project.purpose;
+    if (intro) preview.append(previewLine('实验介绍', intro, 'project-purpose'));
+    if (brief?.method || brief?.models?.length) {
+      const method = previewLine('关键算法与方法', brief.method || '', 'project-method');
+      if (brief.models.length) method.append(node('span', brief.models.join('、'), 'project-models'));
+      preview.append(method);
+    } else {
+      preview.append(previewLine('关键算法与方法', '暂无方法记录', 'project-unreported'));
+    }
+    const conclusion = brief?.conclusion || project.result;
+    if (conclusion) preview.append(previewLine(brief?.conclusion ? '实验结果' : '登记进展', conclusion, 'project-result'));
+    if (brief) {
+      if (brief.scope) edition.append(node('p', brief.scope));
+      const source = node('a', '查看成果及实验依据', 'text-link');
+      source.href = '#research?' + new URLSearchParams({project: project.id});
+      const provenance = briefs.review_status === 'automatic' ? '自动整理' : '人工审阅';
+      edition.append(source, node('small', [provenance, briefs.as_of].filter(Boolean).join(' · ')));
+    }
+  }
+
+  async function readBriefs() {
+    const serial = ++briefsRequest;
+    try {
+      const data = await api('/api/research-results/project-briefs');
+      if (serial !== briefsRequest) return;
+      briefs = data;
+    } catch {
+      if (serial !== briefsRequest) return;
+      briefs = undefined;
+    }
+    if (!current) return;
+    if (query) { draw(); return; }
+    for (const project of visibleProjects) {
+      const card = board.querySelector('.manual-project[data-project="' + CSS.escape(project.id) + '"]');
+      if (card) fillExperiment(card, project);
+    }
+  }
+
+  function projectRow(project) {
+    const item = node('details', undefined, 'manual-project');
+    item.dataset.project = project.id;
+    const summary = node('summary');
+    const identity = node('span', undefined, 'project-identity');
+    identity.append(node('small', project.id), node('b', project.name));
+    const tags = node('span', undefined, 'project-tags');
+    if (project.section) tags.append(node('span', project.section, 'project-section-name'));
+    const stage = node('span', project.stage || '阶段未填', 'project-stage');
+    stage.dataset.stage = /^\s*(\d+)/.exec(project.stage || '')?.[1] || '';
+    tags.append(stage);
+    const footer = node('span', undefined, 'project-card-footer');
+    footer.append(tags);
+    if (project.members?.length) footer.append(node('span', '主力成员 · ' + project.members.join('、'), 'project-contributors'));
+    summary.append(identity, node('span', undefined, 'project-experiment'), footer);
+    const info = node('dl', undefined, 'project-facts');
+    appendFacts(info, [['当前限制', project.limit], ['进入下一步的条件', project.next], ['产研流程去向', project.route],
+      ['对应产品 / 场景', project.products], ['当前上线版本', project.version]]);
+    const figures = node('div', undefined, 'project-figures');
+    const notes = node('div', undefined, 'manual-digest');
+    notes.dataset.project = project.id;
+    fillDigest(notes);
+    const book = node('a', '打开项目实验记录本', 'text-link');
+    book.href = '#notebooks?' + new URLSearchParams({project: project.id});
+    item.append(summary, node('div', undefined, 'project-edition'));
+    if (info.childElementCount) item.append(info);
+    item.append(figures, node('section', undefined, 'project-inventory'), notes, node('div', undefined, 'project-source-books'), book);
+    item.addEventListener('toggle', () => {
+      if (item.open && !figures.hasChildNodes()) {
+        const content = window.TeamProjectFigures?.render(project.id);
+        if (content) figures.append(content);
+      }
+    });
+    fillInventory(item);
+    fillExperiment(item, project);
+    return item;
   }
   function recentContent() {
     const area = board.querySelector('.hub-recent-body');
@@ -310,7 +464,9 @@ const teamHierarchy = (() => {
     if (!stages.includes(selectedStage)) selectedStage='';
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matches = project => {
-      const searchable = [project.id,project.name,project.section,project.stage,project.purpose,...(project.members || [])].join(' ').toLowerCase();
+      const brief = briefs?.projects?.[project.id];
+      const searchable = [project.id,project.name,project.section,project.stage,project.purpose,project.result,
+        brief?.description,brief?.method,brief?.conclusion,...(brief?.models || []),...(project.members || [])].join(' ').toLowerCase();
       return (!selectedSection || project.section === selectedSection) && (!selectedStage || project.stage === selectedStage)
         && words.every(word=>searchable.includes(word));
     };
@@ -407,6 +563,9 @@ const teamHierarchy = (() => {
     if (find && find.value !== query) find.value = query;
     if (changed && current) draw();
     if (refresh || !recentRequest) readRecent();
+    if (refresh || !briefsRequest) readBriefs();
+    if (refresh || !inventoryRequest) readInventory(refresh);
+    if (refresh || !booksRequest) readBooks(refresh);
     if (!refresh && (current || pending)) return;
     const serial = ++request; pending=true; status.textContent='正在读取人工分类与项目进展…';
     try {

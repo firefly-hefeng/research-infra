@@ -125,11 +125,26 @@ async function main(){
       const primary = page.getByRole('navigation', { name: '科研工作区', includeHidden:true });
       const navigation = page.getByRole('navigation', { name: '科研进度导航' });
       const teamLink = primary.getByRole('link', { name: '团队进度', includeHidden:true });
+      const workspaceMenu = page.getByRole('button', {name:'科研工作区菜单'});
+      if (width <= 760) {
+        assert.equal(await workspaceMenu.getAttribute('aria-expanded'), 'false');
+        await workspaceMenu.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await workspaceMenu.getAttribute('aria-expanded'), 'true');
+        await page.keyboard.press('Tab');
+        assert.ok(await primary.getByRole('link', {name:'工作台'}).evaluate(link => link === document.activeElement));
+        assert.ok(await page.getByRole('link', {name:'Agent 接入', exact:true}).isVisible());
+      }
       assert.deepEqual(await primary.getByRole('link').allTextContents(),
         ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '原点文档']);
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
       assert.equal(await navigation.getByRole('link', { name: '进度总览' }).getAttribute('aria-current'), 'page');
       assert.ok(await teamLink.isVisible());
+      if (width <= 760) {
+        await page.keyboard.press('Escape');
+        assert.equal(await workspaceMenu.getAttribute('aria-expanded'), 'false');
+        assert.ok(await workspaceMenu.evaluate(button => button === document.activeElement));
+      }
       await page.evaluate(() => scrollTo(0, 0));
       const tabs = await navigation.boundingBox();
       const workspace = await page.locator('.progress-workspace').boundingBox();
@@ -137,6 +152,7 @@ async function main(){
         assert.ok(tabs.x + tabs.width <= workspace.x + 1, 'desktop progress navigation sits left of the workspace');
       } else {
         const sidebarBox = await page.locator('progress-sidebar .sidebar').boundingBox();
+        assert.ok(sidebarBox.height <= 96, 'mobile navigation fits in two compact rows');
         assert.ok(sidebarBox.y + sidebarBox.height <= workspace.y + 1, 'mobile progress navigation sits above the workspace');
       }
       const sidebar = await page.locator('progress-sidebar').elementHandle();

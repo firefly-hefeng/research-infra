@@ -4,6 +4,7 @@ import csv
 from datetime import date
 from io import StringIO
 import json
+import math
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -11,6 +12,7 @@ from flask import Blueprint, Response, abort, current_app, jsonify, request, sen
 
 from .core import no_symlinks
 from .daily_reports import team_sharing_enabled
+from .eln_model import assess_comparability
 
 
 blueprint = Blueprint("eln", __name__, url_prefix="/api/eln")
@@ -193,7 +195,7 @@ def _date_bound(value, name):
         abort(400, f"{name} 筛选须使用 YYYY-MM-DD")
 
 
-def filtered_overview(registry, filters=None):
+def filtered_overview(registry, filters=None, *, compact=False):
     filters = filters or {}
     normalized = {name: filters.get(name) or None for name in FILTER_NAMES}
     normalized["from"] = _date_bound(normalized["from"], "from")
@@ -244,11 +246,6 @@ def filtered_overview(registry, filters=None):
     failed = [row for row in selected if str(row.get("basic", {}).get("status", "")).lower() in FAILED_STATUSES]
 
     project_ids = {row.get("id") for row in projects}
-    gaps = deepcopy(registry.get("gaps") or {})
-    if isinstance(gaps.get("projects"), list):
-        gaps["projects"] = [row for row in gaps["projects"] if row.get("project_id") in project_ids]
-    if isinstance(gaps.get("experiments"), list):
-        gaps["experiments"] = [row for row in gaps["experiments"] if row.get("experiment_id") in selected_ids]
     conflicts_doc = registry.get("conflicts") or {}
     conflicts = [row for row in conflicts_doc.get("conflicts", [])
                  if not isinstance(row, dict) or not row.get("project_ids") or project_ids.intersection(row["project_ids"])]
@@ -260,21 +257,37 @@ def filtered_overview(registry, filters=None):
     if isinstance(completeness.get("experiments"), list):
         completeness["experiments"] = [row for row in completeness["experiments"]
                                        if row.get("experiment_id") in selected_ids]
-    return {
-        "index": deepcopy(registry["index"]), "projects": projects, "experiments": selected,
+    overview = {
         "counts": {
             "projects": len(projects), "experiments": len(selected), "review": len(review),
             "failed": len(failed), "sources": len(sources),
             "local_originals": sum(row.get("availability") == "local_original" for row in sources.values()),
         },
-        "recent": selected, "review": review, "failed": failed, "gaps": gaps,
         "conflicts": conflicts, "incomparable": incomparable, "completeness": completeness,
         "filters": normalized,
     }
+    if compact:
+        # Detail documents, full exports and the default API retain the original fields.
+        project_fields = ("id", "name", "owners", "stage", "status", "question", "description",
+                          "assets", "experiment_ids", "gaps", "missing_fields")
+        overview.update(
+            index={k: registry["index"][k] for k in ("directions", "source_as_of") if k in registry["index"]},
+            projects=[{k: row[k] for k in project_fields if k in row} for row in projects],
+            experiments=selected, review=[row["id"] for row in review], failed=[row["id"] for row in failed],
+        )
+        return overview
+    gaps = deepcopy(registry.get("gaps") or {})
+    if isinstance(gaps.get("projects"), list):
+        gaps["projects"] = [row for row in gaps["projects"] if row.get("project_id") in project_ids]
+    if isinstance(gaps.get("experiments"), list):
+        gaps["experiments"] = [row for row in gaps["experiments"] if row.get("experiment_id") in selected_ids]
+    overview.update(index=deepcopy(registry["index"]), projects=projects, experiments=selected,
+                    recent=selected, review=review, failed=failed, gaps=gaps)
+    return overview
 
 
-def _request_filters():
-    unknown = set(request.args) - set(FILTER_NAMES)
+def _request_filters(extra=()):
+    unknown = set(request.args) - set(FILTER_NAMES) - set(extra)
     if unknown:
         abort(400, "不支持的 ELN 筛选字段")
     return {name: request.args.get(name) for name in FILTER_NAMES}
@@ -384,13 +397,53 @@ def metrics_csv(overview):
 @blueprint.get("/overview")
 def overview():
     cfg = _config()
-    return jsonify(filtered_overview(load_registry(registry_root(cfg)), _request_filters()))
+    view = request.args.get("view", "full")
+    if view not in ("compact", "full"):
+        abort(400, "不支持的 ELN 总览视图")
+    overview = filtered_overview(load_registry(registry_root(cfg)), _request_filters(("view",)), compact=view == "compact")
+    return jsonify(overview)
 
 
 @blueprint.get("/projects/<project_id>")
 def project(project_id):
     cfg = _config()
     return jsonify(project_detail(load_registry(registry_root(cfg)), project_id))
+
+
+@blueprint.get("/compare")
+def compare():
+    cfg = _config()
+    left, right = request.args.get("left"), request.args.get("right")
+    if not left or not right or left == right:
+        abort(400, "请选择两条不同的实验记录")
+    registry = load_registry(registry_root(cfg))
+    records = {row["id"]: row for row in registry["experiments"] if row["id"] in (left, right)}
+    if len(records) != 2:
+        abort(404, "实验记录不存在")
+    pair = [records[left], records[right]]
+    metric = request.args.get("metric") or None
+    assessment = assess_comparability(pair, metric)
+    reasons = assessment["reasons"]
+    if pair[0]["project_id"] != pair[1]["project_id"]:
+        reasons.append("project_mismatch")
+    dataset_names = [[ds.get("name") for ds in row.get("datasets", [])] for row in pair]
+    if any(not name for group in dataset_names for name in group):
+        reasons.append("dataset_name_unknown")
+    elif dataset_names[0] != dataset_names[1]:
+        reasons.append("dataset_name_mismatch")
+    delta = None
+    if not reasons and assessment["rankable"]:
+        measurements = [[item["value"] for item in row["results"]["metrics"]
+                         if item.get("name") == assessment["metric"]] for row in pair]
+        if any(len(group) != 1 for group in measurements):
+            reasons.append("metric_ambiguous")
+        else:
+            difference = measurements[1][0] - measurements[0][0]
+            if math.isfinite(difference):
+                delta = difference
+            else:
+                reasons.append("metric_value_not_numeric")
+    return jsonify(left=left, right=right, metric=assessment["metric"], reasons=reasons, delta=delta)
 
 
 @blueprint.get("/experiments/<experiment_id>")
