@@ -52,7 +52,7 @@ def settings(cfg):
     return value
 
 
-def collect_sources(snapshots, limit):
+def collect_sources(snapshots, limit, project_aliases):
     sources = {}
     coverage = []
     for path, snapshot in snapshots:
@@ -64,7 +64,7 @@ def collect_sources(snapshots, limit):
                 if not source.get("id") or not source.get("text"):
                     continue
                 item = dict(source)
-                item["project_id"] = root["project_id"]
+                item["project_id"] = project_aliases.get(root["project_id"], root["project_id"])
                 item["text"] = item["text"][:limit]
                 sources[item["id"]] = item
     return sources, coverage
@@ -162,7 +162,8 @@ def refresh(cfg, force=False):
         synthesis = json.loads(dict(tracked)[str(required[0])])
         physical = json.loads(dict(tracked)[str(required[1])])
         snapshots = [(p, read_snapshot(p)) for p in snapshot_paths]
-        scanned, coverage = collect_sources(snapshots, int(options.get("max_source_chars", 20000)))
+        project_aliases = {row["id"]: row["project_id"] for row in synthesis.get("records", [])}
+        scanned, coverage = collect_sources(snapshots, int(options.get("max_source_chars", 20000)), project_aliases)
         seed_sources = synthesis.get("sources", [])
         evidence_text = evidence_map(seed_sources, scanned)
         prompt_sources = seed_prompt_sources(synthesis, int(options.get("max_source_chars", 20000)))

@@ -89,6 +89,15 @@ class ResultsAgent(unittest.TestCase):
         self.assertIn('"id": "s"', prompt)
         self.assertIn("结论", prompt)
 
+    def test_inventory_alias_is_mapped_to_formal_project(self):
+        self.catalogue["records"][0]["id"] = "H-001"
+        self.catalogue["projects"][0]["record_ids"] = ["H-001"]
+        self.synthesis.write_text(json.dumps(self.catalogue), encoding="utf-8")
+        self.add_snapshot(project="H-001")
+        with patch("research_weekly.results_agent.complete_json", return_value=self.response()):
+            result = refresh(self.cfg)
+        self.assertEqual(result["status"], "ready")
+
     def test_cross_project_scan_citation_is_rejected(self):
         self.add_snapshot(project="another-project")
         with patch("research_weekly.results_agent.complete_json", return_value=self.response()):
