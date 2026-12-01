@@ -10,8 +10,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .community import CORE, Community
+from .discovery_radar import DiscoveryRadar
 from .lens_reader import LensReader
 from .library import now
+from .screening import ScreeningAgent
 
 
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -233,6 +235,8 @@ class CommunityRoutes:
         self.library = library
         self.store = Community(library)
         self.reader = LensReader(library)
+        self.screener = ScreeningAgent(library)
+        self.radar = DiscoveryRadar(library)
 
     def _attach_uploaded(self, ident, added, folder_id, subject, name, star=False, note=''):
         warning = ''
@@ -265,6 +269,7 @@ class CommunityRoutes:
         if method == 'GET' and path == '/api/community':
             snapshot = self.store.snapshot(subject)
             snapshot['lens_states'] = self.reader.catalog_states(snapshot)
+            snapshot['external_discovery'] = self.radar.snapshot(subject)
             snapshot['member'] = {
                 'name': name,
                 'authenticated': bool(subject),
@@ -320,6 +325,29 @@ class CommunityRoutes:
             )
             warning = self._attach_uploaded(ident, added, folder_id, subject, name, star=star, note=note)
             return handler.json({'paper_id': ident, 'added': added, 'warning': warning})
+        if path == '/api/community/screening':
+            private_headers = {'Cache-Control': 'private, no-store', 'Vary': 'Cookie'}
+            if method == 'GET':
+                if params.get('id'):
+                    return handler.json(self.screener.get_run(params['id'], subject), extra=private_headers)
+                return handler.json({'runs': self.screener.list_runs(subject), 'model_info': self.screener.model_info()}, extra=private_headers)
+            if method == 'POST':
+                body = handler.body()
+                return handler.json(self.screener.start(body.get('query'), body.get('options'), subject, name), extra=private_headers)
+        if path == '/api/community/screening/import' and method == 'POST':
+            body = handler.body()
+            return handler.json(self.screener.import_candidates(
+                body.get('run_id'),
+                body.get('candidate_ids'),
+                subject,
+                name,
+                self.store,
+                folder_id=body.get('folder_id', ''),
+                new_topic=body.get('new_topic'),
+            ), extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
+        if path == '/api/community/screening/delete' and method == 'POST':
+            body = handler.body()
+            return handler.json(self.screener.delete_run(body.get('id'), subject), extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
         if path in ('/api/community/lens', '/api/community/reading') and method in ('GET', 'POST'):
             args = handler.body() if method == 'POST' else params
             paper_id = args.get('paper_id')
@@ -334,6 +362,24 @@ class CommunityRoutes:
                     and reading['status'] == 'ready' and reading.get('markdown')):
                 reading = {**reading, 'answers': _legacy_lens_answers(reading['markdown'])}
             return handler.json(reading)
+        if path == '/api/community/external-import' and method == 'POST':
+            body = handler.body()
+            return handler.json(
+                self.radar.import_item(body.get('id'), subject, name, self.store, folder_id=body.get('folder_id', '')),
+                extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'},
+            )
+        if path == '/api/community/external-dismiss' and method == 'POST':
+            body = handler.body()
+            return handler.json(
+                self.radar.dismiss(body.get('id'), subject),
+                extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'},
+            )
+        if path == '/api/community/external-refresh' and method == 'POST':
+            handler.body()
+            return handler.json(
+                self.radar.trigger_refresh(manual=True),
+                extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'},
+            )
         if not path.startswith('/api/community/') or method != 'POST':
             return handler.json({'error': '接口不存在'}, 404)
         action = path.rsplit('/', 1)[-1]

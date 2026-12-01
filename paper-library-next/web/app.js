@@ -132,7 +132,7 @@ function placeSessionRecovery() {
 }
 async function api(path, options = {}) {
   const loginRequest = path === '/api/login' && options.method === 'POST';
-  const communityRequest = /^\/api\/community(?:$|\/[a-z-]+(?:\?|$))/.test(path);
+  const communityRequest = /^\/api\/community(?:$|\/(?:[a-z-]+|screening\/(?:import|delete))(?:\?|$))/.test(path);
   if (!MANAGEMENT_VIEW && !loginRequest && !communityRequest && ((options.method || 'GET') !== 'GET' || !['/api/catalog', '/api/graph'].includes(path))) {
     throw new Error('请从管理入口使用此功能');
   }
@@ -216,6 +216,7 @@ function readRoute(hash = window.location.hash || '') {
     return {view: 'discover', reader: true, paperId: params.get('paper') || '', folderId: params.get('folder') || ''};
   }
   if (path === 'categories') return {view: 'discover', section: 'categories', previewFolder: new URLSearchParams(query).get('folder') || ''};
+  if (path === 'screen') return {view: 'screen', runId: new URLSearchParams(query).get('id') || ''};
   if (path === 'graph') return {view: 'graph'};
   if (path === 'workspace') return {view: MANAGEMENT_VIEW ? 'workspace' : 'discover'};
   if (!['catalog', 'library-view', 'favorites'].includes(path)) return {view: 'discover'};
@@ -252,6 +253,7 @@ function applyRoute(scroll = false) {
   const route = readRoute();
   routeInitialized = true;
   if ($('detail').open && !route.reader) leaveReaderPage();
+  if (route.view !== 'screen') window.PaperScreening?.stop();
   pageView = route.view;
   category = route.filters?.category || '';
   tag = route.filters?.tag || '';
@@ -278,6 +280,11 @@ function applyRoute(scroll = false) {
     if (pageView === 'graph') {
       $('graph-title').focus({preventScroll: true});
       $('graph-view').scrollIntoView({block: 'start', behavior: 'instant'});
+      return;
+    }
+    if (pageView === 'screen') {
+      $('screen-title')?.focus({preventScroll: true});
+      $('screen-view')?.scrollIntoView({block: 'start', behavior: 'instant'});
       return;
     }
     const target = $(pageView === 'discover' ? 'discovery-view' : pageView === 'workspace' ? 'management' : 'section-title');
@@ -394,12 +401,20 @@ function render(routeFilters = null) {
   $('discovery-view').hidden = pageView !== 'discover';
   $('graph-view').hidden = pageView !== 'graph';
   if (pageView === 'graph') window.LiteratureGraph?.show(api, state.papers);
+  if ($('screen-view')) $('screen-view').hidden = pageView !== 'screen';
+  if (pageView === 'screen') window.PaperScreening?.show({
+    api, openPaper, refresh,
+    folders: () => window.PaperCommunity?.folders() || [],
+    toast,
+  }, readRoute().runId);
   $('library-view').hidden = pageView !== 'catalog';
   $('management').hidden = pageView !== 'workspace' || !canManage();
   const activeNav = pageView === 'catalog' && $('favorites-only').checked ? 'favorites' : pageView;
-  ['discover', 'graph', 'catalog', 'favorites', 'workspace'].forEach(name => {
-    if (name === activeNav) $('nav-' + name).setAttribute('aria-current', 'page');
-    else $('nav-' + name).removeAttribute('aria-current');
+  ['discover', 'graph', 'catalog', 'screen', 'favorites', 'workspace'].forEach(name => {
+    const navEl = $('nav-' + name);
+    if (!navEl) return;
+    if (name === activeNav) navEl.setAttribute('aria-current', 'page');
+    else navEl.removeAttribute('aria-current');
   });
   $('catalog-categories').innerHTML = [['', papers.length], ...topics].map(([name, count]) =>
     `<a href="${esc(catalogHash({...currentFilters(), category: name, page: 1}))}"${category === name ? ' aria-current="page"' : ''}><span>${esc(name || '全部分类')}</span><span>${count}</span></a>`).join('');

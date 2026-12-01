@@ -55,7 +55,7 @@ def catalog_paper(paper):
     if bibliography:
         result['bibliography'] = {key: bibliography[key] for key in (
             'title', 'summary', 'venue', 'doi', 'year', 'category', 'authors', 'tags',
-            'review_state', 'fulltext_policy', 'source_record_ids', 'imported_at'
+            'url', 'review_state', 'fulltext_policy', 'source_record_ids', 'imported_at'
         ) if key in bibliography}
         result['bibliography']['provenance'] = [
             {key: source[key] for key in ('label', 'sha256', 'record_id') if key in source}
@@ -79,6 +79,8 @@ def serve(library, host='127.0.0.1', port=4186):
     session_lock = threading.Lock()
     scheduler = Scheduler(library)
     community = CommunityRoutes(library)
+    if os.environ.get('PAPER_EXTERNAL_DISCOVERY_ENABLED', '1') != '0':
+        community.radar.enable_auto_refresh()
     scheduler_thread = threading.Thread(target=scheduler.loop, daemon=True)
 
     class Handler(BaseHTTPRequestHandler):
@@ -227,6 +229,7 @@ def serve(library, host='127.0.0.1', port=4186):
                 self.send_file(WEB.parent / 'skills/paper-curator/SKILL.md', 'text/plain; charset=utf-8')
             elif method == 'GET' and path in ('/', '/manage', '/app.js', '/style.css', '/graph.js', '/graph.css',
                                               '/community.js', '/community.css', '/lens.js', '/lens.css', '/upload.js',
+                                              '/screening.js', '/screening.css',
                                               '/literature-shell.css', '/discovery-design.css', '/catalog-design.css',
                                               '/vendor/katex/katex.min.js', '/vendor/katex/katex.min.css'):
                 file = WEB / ('index.html' if path in ('/', '/manage') else path[1:])

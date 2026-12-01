@@ -23,11 +23,15 @@
     return topicTones[index];
   }
   const modes = {hot:'近期推荐', top:'最多人推荐', private:'我的标签', random:'随机选读'};
+  const externalSources = {openalex:'OpenAlex', pubmed:'PubMed', arxiv:'arXiv', europepmc:'Europe PMC', snowball:'引文扩展'};
   const discoveryLenses = {...lensNames, custom:'按专题范围自动适配'};
   const presets = ['待精读', '组会汇报', '实验基线', '写论文引用'];
   const emptyMetadata = {folders:[], stars:0, starred:false, tags:[], score:0};
-  let host, snapshot, loadError = '', mode = 'hot', selectedPrivateTag = '', priorities = new Map(), lastMemberKey = '';
-  let dialog, installed = false, viewRevision = 0;
+  const safeExternalUrl = u => /^https?:\/\/\S+$/i.test(String(u || '').trim()) ? String(u).trim() : '';
+  const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '');
+  let host, snapshot, loadError = '', mode = 'hot', selectedPrivateTag = '', priorities = new Map(), externalPriorities = new Map(), lastMemberKey = '';
+  let dialog, installed = false, viewRevision = 0, coldRefreshTimer = null;
+  let busyExternal = new Set();
   let topicOpener, topicOrigin;
   const folders = () => snapshot?.folders || [];
   const available = () => folders().filter(f => !f.archived && f.kind !== 'archived');
@@ -63,6 +67,7 @@
         if (lastMemberKey && nextKey !== lastMemberKey) {
           selectedPrivateTag = '';
           topicDrafts.clear();
+          externalPriorities.clear();
         }
         lastMemberKey = nextKey;
         snapshot = result;
@@ -79,6 +84,58 @@
     await load();
     host.onChange();
     return result;
+  }
+  function externalAlreadyInLibrary(item) {
+    const doi = String(item?.doi || '').trim().toLowerCase();
+    const nt = normTitle(item?.title);
+    for (const p of host?.getPapers?.() || []) {
+      const cardDoi = String(p.card?.doi || p.bibliography?.doi || '').trim().toLowerCase();
+      if (doi && cardDoi && doi === cardDoi) return true;
+      const cardTitle = normTitle(p.card?.title || p.bibliography?.title || '');
+      if (nt && cardTitle && nt === cardTitle) return true;
+    }
+    return false;
+  }
+  function findExternalItem(id) {
+    return (snapshot?.external_discovery?.items || []).find(item => item.id === id) || null;
+  }
+  function chooseHotMix(entries, extItems) {
+    const availableExt = (extItems || []).filter(item => !externalAlreadyInLibrary(item));
+    for (const item of availableExt) if (!externalPriorities.has(item.id)) externalPriorities.set(item.id, Math.random());
+    const maxTotal = 6;
+    const desiredLib = Math.min(4, entries.length);
+    const desiredExt = Math.min(availableExt.length, Math.max(2, maxTotal - desiredLib), maxTotal - Math.min(desiredLib, 4));
+    const orderedExt = availableExt.slice().sort((a, b) => externalPriorities.get(a.id) - externalPriorities.get(b.id));
+    const chosenExt = [];
+    const seenDirs = new Set();
+    for (const item of orderedExt) {
+      if (chosenExt.length >= desiredExt) break;
+      const dir = item.core_folder_id || '';
+      if (!seenDirs.has(dir)) {
+        chosenExt.push(item);
+        seenDirs.add(dir);
+      }
+    }
+    for (const item of orderedExt) {
+      if (chosenExt.length >= desiredExt) break;
+      if (!chosenExt.includes(item)) chosenExt.push(item);
+    }
+
+    for (const {paper} of entries) if (!priorities.has(paper.id)) priorities.set(paper.id, Math.random());
+    const random = list => list.slice().sort((a,b) => priorities.get(a.paper.id) - priorities.get(b.paper.id));
+    const libQuota = Math.max(0, maxTotal - chosenExt.length);
+    const boosted = entries.filter(x => x.meta.score >= 0.35).sort((a,b) => b.meta.score-a.meta.score || b.meta.stars-a.meta.stars);
+    const boostedIds = new Set(boosted.map(x => x.paper.id));
+    const explore = random(entries.filter(x => !boostedIds.has(x.paper.id)));
+    const headCount = libQuota <= 4 ? (explore.length >= 1 && boosted.length ? Math.min(3, Math.max(0, libQuota - 1)) : libQuota) : (explore.length >= 2 ? 4 : 6);
+    const head = boosted.slice(0, Math.min(libQuota, headCount));
+    const tail = explore.slice(0, Math.max(0, libQuota - head.length));
+    let chosenLib = [...head, ...tail];
+    if (chosenLib.length < libQuota) {
+      const used = new Set(chosenLib.map(x => x.paper.id));
+      chosenLib = [...chosenLib, ...boosted.filter(x => !used.has(x.paper.id))].slice(0, libQuota);
+    }
+    return { lib: chosenLib, ext: chosenExt };
   }
   function choosePapers(entries) {
     for (const {paper} of entries) if (!priorities.has(paper.id)) priorities.set(paper.id, Math.random());
@@ -160,6 +217,150 @@
       </footer>
     </article>`;
   }
+
+  function discoveryExternalCard(item) {
+    const id = html(item.id);
+    const folder = folderById(item.core_folder_id);
+    const tone = item.core_folder_id && topicTones.includes(item.core_folder_id) ? item.core_folder_id : '';
+    const folderBadge = folder
+      ? `<a class="pc-membership pc-primary-folder" data-topic-tone="${html(tone)}" href="#catalog?folder=${encodeURIComponent(folder.id)}">${html(folder.name)}</a>`
+      : '<span class="pc-unclassified">研究前沿</span>';
+    const tier = item.tier ? String(item.tier) : 'A';
+    const score = Number(item.score || 0);
+    const tierBadge = `<span class="dr-ext-tier is-tier-${html(tier)}">${html(tier)} 级 · ${score}</span>`;
+    const pubDate = item.published_date || item.year || '';
+    const srcLabel = (item.sources || []).map(s => externalSources[s] || s)[0] || '';
+    const oaPdf = safeExternalUrl(item.oa_pdf_url);
+    const link = safeExternalUrl(item.landing_url) || (item.doi ? 'https://doi.org/' + encodeURIComponent(item.doi) : '');
+    const authors = (item.authors || []).slice(0, 4).join(' · ') + ((item.authors || []).length > 4 ? ' 等' : '');
+    const isBusy = busyExternal.has(item.id);
+    return `<article class="dr-paper paper-card pc-rec-slot dr-paper-external" data-topic-tone="${html(tone)}" data-external-id="${id}">
+      <div class="dr-paper-head"><div class="pc-head-folders">${folderBadge}<span class="dr-ext-badge">库外发现</span></div><div class="dr-votes">${tierBadge}</div></div>
+      <div class="dr-paper-meta">${pubDate ? '<time>' + html(pubDate) + '</time>' : ''}${item.venue ? '<span>' + html(item.venue) + '</span>' : ''}${item.evidence_type ? '<span class="dr-ext-evidence">' + html(item.evidence_type) + '</span>' : ''}${srcLabel ? '<span class="dr-ext-src">' + html(srcLabel) + '</span>' : ''}${oaPdf ? '<span class="dr-heat">含开放 PDF</span>' : ''}${item.has_code ? '<span class="dr-code">‹/› Code</span>' : ''}</div>
+      <h3><button type="button" class="card-title" data-community="ext-preview" data-value="${id}" title="${html(item.title)}">${html(item.title)}</button></h3>
+      ${authors ? '<p class="dr-byline" title="' + html(authors) + '">' + html(authors) + '</p>' : ''}
+      ${item.abstract ? '<p class="dr-abstract">' + html(item.abstract) + '</p>' : ''}
+      ${item.reason ? '<blockquote class="dr-quote"><b>前沿推荐</b>「' + html(item.reason) + '」</blockquote>' : ''}
+      <footer class="dr-paper-foot">
+        <button type="button" class="secondary dr-ext-import-btn" data-community="ext-import" data-value="${id}" ${isBusy ? 'disabled' : ''}>${isBusy ? '导入中…' : '一键入库'}</button>
+        <button type="button" class="dr-open" data-community="ext-read" data-value="${id}" ${isBusy ? 'disabled' : ''}>${isBusy ? '正在拉取 PDF…' : '入库并精读 →'}</button>
+        <details class="dr-paper-menu"><summary aria-label="更多外部论文操作" title="更多外部论文操作">•••</summary><div>
+          <button type="button" data-community="ext-preview" data-value="${id}">${icon('layers')}查看 7 维打分详情</button>
+          ${link ? '<a href="' + html(link) + '" target="_blank" rel="noopener noreferrer">' + icon('arrow') + '查看原文来源 ↗</a>' : ''}
+          ${oaPdf ? '<a href="' + html(oaPdf) + '" target="_blank" rel="noopener noreferrer">' + icon('file') + '开放 PDF ↗</a>' : ''}
+          <button type="button" data-community="ext-dismiss" data-value="${id}">暂不看（仅本人隐藏）</button>
+        </div></details>
+      </footer>
+    </article>`;
+  }
+
+  function openExternalPreview(item) {
+    if (!dialog || !item) return;
+    const folder = folderById(item.core_folder_id);
+    const tone = item.core_folder_id && topicTones.includes(item.core_folder_id) ? item.core_folder_id : '';
+    const link = safeExternalUrl(item.landing_url) || (item.doi ? 'https://doi.org/' + encodeURIComponent(item.doi) : '');
+    const oaPdf = safeExternalUrl(item.oa_pdf_url);
+    const breakdown = Array.isArray(item.score_breakdown) ? item.score_breakdown : [];
+    const pct = Math.round((typeof item.coverage === 'number' ? item.coverage : 1) * 100);
+    const id = html(item.id);
+    const tier = html(item.tier || 'A');
+    const score = Number(item.score || 0);
+    const isBusy = busyExternal.has(item.id);
+    const barsHtml = breakdown.length ? `<div class="dr-ext-rubric">
+      <div class="dr-ext-rubric-head"><strong>7 维量化打分拆解</strong><span>有效维度覆盖率 ${pct}%</span></div>
+      <div class="dr-ext-rubric-grid">${breakdown.map(b => {
+        const hasVal = b.score !== null && b.score !== undefined;
+        const valNum = hasVal ? Number(b.score) : 0;
+        const w = Math.max(0, Math.min(100, valNum * 10));
+        return `<div class="dr-ext-rubric-row">
+          <div class="dr-ext-rubric-meta">
+            <span>${html(b.label || b.key)}</span>
+            <small class="${b.source === 'model' ? 'is-model' : ''}">${b.source === 'model' ? '模型' : '脚本'} · ${Number(b.weight || 0)}%</small>
+            <strong>${hasVal ? html(valNum) + ' / 10' : '免罚未计'}</strong>
+          </div>
+          <div class="dr-ext-track" aria-hidden="true"><span class="dr-ext-fill" style="width:${hasVal ? w : 0}%"></span></div>
+        </div>`;
+      }).join('')}</div>
+    </div>` : '';
+
+    dialog.innerHTML = `<article class="dr-ext-preview" data-topic-tone="${html(tone)}">
+      <header class="dr-ext-preview-head">
+        <div class="dr-ext-preview-badges">
+          ${folder ? '<span class="pc-membership pc-primary-folder" data-topic-tone="' + html(tone) + '">' + html(folder.name) + '</span>' : ''}
+          <span class="dr-ext-badge">库外发现</span>
+          <span class="dr-ext-tier is-tier-${tier}">${tier} 级 · ${score} 分</span>
+          ${item.evidence_type ? '<span class="dr-ext-evidence">' + html(item.evidence_type) + '</span>' : ''}
+          ${item.role ? '<span class="dr-ext-role">' + html(item.role) + '</span>' : ''}
+        </div>
+        ${toolButton('close', '', '×', 'pc-dismiss', 'aria-label="关闭库外论文预览"')}
+      </header>
+      <h2 id="pc-dialog-title">${html(item.title)}</h2>
+      <p class="dr-ext-preview-meta">
+        ${(item.authors || []).length ? '<span>' + html(item.authors.join(' · ')) + '</span>' : ''}
+        ${(item.published_date || item.year) ? '<span>' + html(item.published_date || item.year) + '</span>' : ''}
+        ${item.venue ? '<span>' + html(item.venue) + '</span>' : ''}
+        ${item.cited_by_count ? '<span>被引 ' + Number(item.cited_by_count) + ' 次</span>' : ''}
+      </p>
+      ${item.reason ? '<blockquote class="dr-quote"><strong>推荐理由：</strong>' + html(item.reason) + '</blockquote>' : ''}
+      ${item.focus_points ? '<p class="dr-ext-detail"><strong>阅读抓手：</strong>' + html(item.focus_points) + '</p>' : ''}
+      ${item.caveat ? '<p class="dr-ext-detail is-caveat"><strong>边界提醒：</strong>' + html(item.caveat) + '</p>' : ''}
+      ${barsHtml}
+      ${item.abstract ? '<section class="dr-ext-abs"><h3>原始摘要</h3><p>' + html(item.abstract) + '</p></section>' : ''}
+      <div class="dr-ext-links">
+        ${link ? '<a class="secondary" href="' + html(link) + '" target="_blank" rel="noopener noreferrer">查看原文来源 ↗</a>' : ''}
+        ${oaPdf ? '<a class="secondary" href="' + html(oaPdf) + '" target="_blank" rel="noopener noreferrer">开放 PDF 原文 ↗</a>' : ''}
+      </div>
+      <p class="dr-ext-disclaimer">评分仅反映当前调研的阅读优先级，不代表同行评议质量终判；当前文章尚未加入团队文献库。</p>
+      <footer class="dr-ext-preview-foot">
+        <button type="button" class="secondary" data-community="ext-dismiss" data-value="${id}" ${isBusy ? 'disabled' : ''}>暂不看</button>
+        <div class="dr-ext-preview-cta">
+          <button type="button" class="secondary" data-community="ext-import" data-value="${id}" ${isBusy ? 'disabled' : ''}>${isBusy ? '正在导入…' : '仅一键入库'}</button>
+          <button type="button" class="primary" data-community="ext-read" data-value="${id}" ${isBusy ? 'disabled' : ''}>${isBusy ? '正在拉取 PDF 并入库…' : (oaPdf ? '入库并实时拉取 PDF 精读 →' : '入库题录并查看详情 →')}</button>
+        </div>
+      </footer>
+    </article>`;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  async function importExternal(itemId, openReading = false) {
+    if (!itemId || busyExternal.has(itemId)) return;
+    const previewItem = findExternalItem(itemId);
+    busyExternal.add(itemId);
+    if (dialog?.open && dialog.querySelector('.dr-ext-preview')) openExternalPreview(previewItem);
+    renderDiscovery(allPapers());
+    try {
+      const res = await host.api('/api/community/external-import', {
+        method: 'POST',
+        body: JSON.stringify({ id: itemId }),
+      });
+      await host.refresh?.(true);
+      if (dialog?.open && dialog.querySelector('.dr-ext-preview')) closeDialog();
+      if (openReading && res.paper_id) {
+        if (res.import_mode === 'pdf') host.toast('已拉取开放 PDF 入库，正在打开 DeepSeek 全文精读…');
+        else if (res.warning) host.toast(res.warning);
+        else host.toast('已关联库内文献，正在打开详情…');
+        host.openPaper?.(res.paper_id);
+      } else {
+        host.toast(res.warning || (res.import_mode === 'pdf' ? '已下载开放 PDF 并归入研究方向' : '已导入文献库并归入研究方向'));
+      }
+    } finally {
+      busyExternal.delete(itemId);
+      if (dialog?.open && dialog.querySelector('.dr-ext-preview') && previewItem) openExternalPreview(previewItem);
+      if (byId('discovery-view') && !byId('discovery-view').hidden) renderDiscovery(allPapers());
+    }
+  }
+
+  async function dismissExternal(itemId) {
+    if (!itemId) return;
+    await host.api('/api/community/external-dismiss', {
+      method: 'POST',
+      body: JSON.stringify({ id: itemId }),
+    });
+    if (dialog?.open && dialog.querySelector('.dr-ext-preview')) closeDialog();
+    await load();
+    host.onChange?.();
+    host.toast('已从你的发现页隐藏此条库外文献');
+  }
   function arrangeCards(container) {
     for (const article of container.querySelectorAll('.paper-card')) {
       const extra=article.querySelector('.pc-extra'), foot=article.querySelector('.card-bottom');
@@ -177,25 +378,53 @@
     const recRoot = byId('discovery-view')?.querySelector('.recommendations');
     const categories = byId('categories');
     if (!recRoot || !categories) return;
+    clearTimeout(coldRefreshTimer);
+    coldRefreshTimer = null;
     const myTags = mode==='private' ? [...new Set(papers.flatMap(p=>paperMetadata(p.id).tags))] : [];
     if (mode==='private' && selectedPrivateTag && !myTags.includes(selectedPrivateTag)) selectedPrivateTag='';
     const entries = papers.map(paper=>({paper, meta:paperMetadata(paper.id)}));
-    const selections = choosePapers(entries);
-    const endorsed = selections.filter(({meta})=>meta.stars > 0).length;
-    const hints = {hot:endorsed ? '热推 '+endorsed+' 篇 + 随机探索' : selections.length ? '近期热度与随机探索混排' : '', top:'按团队 Star 数排序', random:'从全库随机选读', private:'只对你可见'};
+    const extMeta = snapshot?.external_discovery?.meta;
+    let libSelections = [];
+    let extSelections = [];
+    if (mode === 'hot') {
+      const mix = chooseHotMix(entries, snapshot?.external_discovery?.items || []);
+      libSelections = mix.lib;
+      extSelections = mix.ext;
+    } else {
+      libSelections = choosePapers(entries);
+    }
+    const endorsed = libSelections.filter(({meta})=>meta.stars > 0).length;
+    const hotHint = extSelections.length
+      ? `库内 ${libSelections.length} 篇 + 库外前沿 ${extSelections.length} 篇`
+      : extMeta?.status === 'refreshing'
+        ? (endorsed ? `热推 ${endorsed} 篇 + 随机探索 · 正在同步库外前沿…` : '库内推荐 · 正在后台同步库外前沿…')
+        : (endorsed ? '热推 '+endorsed+' 篇 + 随机探索' : libSelections.length ? '近期热度与随机探索混排' : '');
+    const hints = {hot:hotHint, top:'按团队 Star 数排序', random:'从全库随机选读', private:'只对你可见'};
     const glyph = {hot:'book',top:'star',private:'tag',random:'refresh'};
     const choices = Object.entries(modes).map(([key,label]) => {
       const shuffle = key==='random' && mode==='random';
       return toolButton(shuffle?'reshuffle':'mode', key, icon(glyph[key])+(shuffle?'再换一批':label), 'pc-tab','aria-pressed="'+(key===mode)+'"');
-    }).join('') + (mode==='hot' && selections.length ? toolButton('reshuffle','hot',icon('refresh')+'换一批探索','dr-reshuffle','title="刷新非置顶探索论文"') : '');
+    }).join('') + (mode==='hot' && (libSelections.length || extSelections.length) ? toolButton('reshuffle','hot',icon('refresh')+'换一批探索','dr-reshuffle','title="刷新非置顶探索与库外前沿"') : '');
     const filters = mode==='private' && myTags.length ? '<div class="dr-tag-filters" aria-label="筛选我的私人标签">'+
       ['',...myTags].map(t=>toolButton('private-filter',t,t?'#'+html(t):'全部标签','dr-tag-filter','aria-pressed="'+(selectedPrivateTag===t)+'"')).join('')+'</div>' : '';
     const noPapers = mode==='top' ? richEmpty('团队还没有推荐论文','在论文卡片上点亮星标，就能推荐给大家。')
       : mode==='private' ? richEmpty('还没有标记的论文','用论文右上角的标签按钮，标记想精读或准备组会的文献。')
       : richEmpty('暂无可展示的论文','可以上传 PDF，或从已有专题中查找。');
+    const cardsMarkup = libSelections.map(entry=>discoveryPaper(entry)).join('') + extSelections.map(item=>discoveryExternalCard(item)).join('');
     recRoot.innerHTML = `<div class="dr-section-head"><div class="dr-heading-pair"><h2 id="recommendation-title">推荐阅读</h2><span>${hints[mode]}</span></div>
       <div class="dr-modes" aria-label="推荐阅读方式">${choices}</div></div>${filters}
-      <div class="pc-rec-grid dr-rec-grid">${selections.map(entry=>discoveryPaper(entry)).join('') || noPapers}</div>`;
+      <div class="pc-rec-grid dr-rec-grid">${cardsMarkup || noPapers}</div>`;
+    if (mode === 'hot' && extMeta?.status === 'refreshing' && !extSelections.length) {
+      const rev = viewRevision;
+      coldRefreshTimer = setTimeout(async () => {
+        if (rev !== viewRevision || mode !== 'hot' || byId('discovery-view')?.hidden) return;
+        await load();
+        // load() advances the revision once. A later revision belongs to another request.
+        if (viewRevision === rev + 1 && mode === 'hot' && byId('discovery-view')?.hidden === false) {
+          renderDiscovery(allPapers());
+        }
+      }, 4000);
+    }
     const counts = folderCounts(papers);
     const core = available().filter(f => f.kind === 'core'), custom = available().filter(f => f.kind !== 'core');
     const [section,query] = location.hash.slice(1).split('?');
@@ -406,6 +635,12 @@
     document.addEventListener('click',e=>{
       const trigger = e.target.closest('[data-community]');
       if (!trigger) {
+        const extCard = e.target.closest('.dr-paper-external[data-external-id]');
+        if (extCard && !e.target.closest('a,button,details') && !window.getSelection()?.toString()) {
+          const item = findExternalItem(extCard.dataset.externalId);
+          if (item) openExternalPreview(item);
+          return;
+        }
         const card=e.target.closest('.dr-paper[data-study]');
         if (card && !e.target.closest('a,button,details') && !window.getSelection()?.toString()) host.openPaper(card.dataset.study);
         return;
@@ -445,9 +680,14 @@
   async function handle(trigger) {
     const a=trigger.dataset.community, value=trigger.dataset.value || '';
     if (a==='close') { closeDialog(); return; }
+    if (a==='ext-preview') {
+      const item = findExternalItem(value);
+      if (item) openExternalPreview(item);
+      return;
+    }
     if (a==='mode' || a==='reshuffle' || a==='private-filter') {
       if (a==='mode' && modes[value]) mode = value;
-      if (a==='reshuffle') priorities.clear();
+      if (a==='reshuffle') { priorities.clear(); externalPriorities.clear(); }
       if (a==='private-filter') selectedPrivateTag = value;
       renderDiscovery(allPapers());
       const controls=byId('discovery-view').querySelectorAll('.dr-modes button,.dr-tag-filter');
@@ -456,6 +696,8 @@
     }
     if (a==='tag-filter') { navigate({privateTag:value, favorites:true, folder:'',category:''}); return; }
     if (!needMember()) return;
+    if (a==='ext-import' || a==='ext-read') { await importExternal(value, a==='ext-read'); return; }
+    if (a==='ext-dismiss') { await dismissExternal(value); return; }
     if (a==='upload') { window.PaperUpload?.open(value || null); return; }
     const paper = getPaper(value), meta = paperMetadata(value), folder=folderById(value);
     if (a==='star' && paper) {
