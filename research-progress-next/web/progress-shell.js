@@ -31,50 +31,36 @@ class ProgressSidebar extends HTMLElement {
       ['daily', '提交日报', 'file'], ['upload', '提交周报', 'file'], ['knowledge', '使用说明', 'code'],
     ];
     this.innerHTML = `
-      <div class="progress-rail">
-       <div class="hub-global"><div class="hub-global-inner">
-        <a class="progress-brand" id="registry-link" href="/" aria-label="科研工作台首页">
-          <span class="hub-mark">${icon('layers')}</span><strong>Sounex Hub</strong>
+      <aside class="sidebar" aria-label="主导航">
+        <a class="brand" id="registry-link" href="/" aria-label="科研工作台首页">
+          <span class="brand-mark">${icon('layers')}</span><span>科研工作台<span class="brand-sub">SOUNEX LAB</span></span>
         </a>
-        <form class="hub-search" role="search" aria-label="搜索团队项目">
+        <form class="sidebar-search" role="search" aria-label="搜索团队项目">
           <button type="submit" aria-label="搜索项目">${icon('search')}</button>
           <input type="search" aria-label="搜索项目名称、编号或成员" placeholder="搜索项目、编号或成员" maxlength="120" autocomplete="off">
         </form>
-        <button class="hub-menu" type="button" aria-label="工作区菜单" aria-expanded="false" aria-controls="hub-global-links">${icon('menu')}</button>
-        <div class="hub-global-links" id="hub-global-links">
-        <nav class="progress-modules" aria-label="科研工作区">
+        <nav class="navigation platform-navigation" aria-label="科研工作区">
           ${primary.map(([label, href, symbol]) => href === '#team'
-            ? `<a data-progress-section="team" aria-current="location">${icon(symbol)}${label}</a>`
-            : `<a href="${href}">${icon(symbol)}${label}</a>`).join('')}
+            ? `<a class="nav-link active" data-progress-section="team" aria-current="location">${icon(symbol)}${label}</a>`
+            : `<a class="nav-link" href="${href}">${icon(symbol)}${label}</a>`).join('')}
         </nav>
-        <div class="progress-help"><a href="/#agent">${icon('code')}Agent 接入</a></div>
+        <nav class="navigation navigation-secondary" aria-label="科研进度导航">
+          <span class="sidebar-label">团队进度</span>
+          ${views.map(([view,label,symbol]) => `<a class="nav-link" data-progress-section="${view}">${icon(symbol)}${label}</a>`).join('')}
+        </nav>
+        <div class="sidebar-bottom">
+          <a class="nav-link" href="/#agent">${icon('code')}Agent 接入</a>
         </div>
-       </div></div>
-       <div class="hub-tabs"><nav class="progress-views" aria-label="科研进度导航">
-         ${views.map(([view,label,symbol]) => `<a data-progress-section="${view}">${icon(symbol)}${label}</a>`).join('')}
-       </nav></div>
-      </div>`;
+      </aside>`;
     for (const link of this.querySelectorAll('[data-progress-section]')) {
       link.href = home + '#' + link.dataset.progressSection;
     }
-    const form = this.querySelector('.hub-search'), search = form.querySelector('input');
+    const form = this.querySelector('.sidebar-search'), search = form.querySelector('input');
     form.onsubmit = event => {
       event.preventDefault();
       const q = search.value.trim();
       location.href = home + '#team' + (q ? '?' + new URLSearchParams({q}) : '');
     };
-    const menu = this.querySelector('.hub-menu');
-    const setMenu = open => menu.setAttribute('aria-expanded',String(open));
-    menu.onclick = () => setMenu(menu.getAttribute('aria-expanded') !== 'true');
-    this.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
-        setMenu(false); menu.focus();
-      }
-    });
-    this.addEventListener('focusout', event => {
-      if (!this.contains(event.relatedTarget)) setMenu(false);
-    });
-    this.addEventListener('click', event => { if (event.target.closest('a')) setMenu(false); });
     this.updateSelection();
   }
 
@@ -82,8 +68,10 @@ class ProgressSidebar extends HTMLElement {
 
   updateSelection() {
     const current = this.getAttribute('active-view');
-    for (const link of this.querySelectorAll('.progress-views a')) {
-      if (link.dataset.progressSection === current) link.setAttribute('aria-current', 'page');
+    for (const link of this.querySelectorAll('.navigation-secondary a')) {
+      const selected = link.dataset.progressSection === current;
+      link.classList.toggle('active', selected);
+      if (selected) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
   }

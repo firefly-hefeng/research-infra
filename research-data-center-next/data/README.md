@@ -31,6 +31,8 @@ Agent 可读 `GET /api/platform/library`。`kind` 选择 `dataset` 或 `model`�
 
 本次按用户提供的 80 条资料清单更新对应资料卡的简介、规模、许可与使用限制。原有 69 条飞书记录保留 ID，新增 11 条清单记录在 `library-supplement.json` 中使用固定 `inventory-*` ID。它们属于用户提供的资料清单，不冒充实时飞书记录。新增记录使用现有分类；源记录重复不自动合并。
 
+同一文件另补 9 个 `inventory-model-*` 模型条目，对应 2026-11-30 已验收的新入库版本：Qwen2.5-Omni-7B、WavLM Large、BEATs Iter3+ AS2M、微软 CLAP 2023、PE-A-Frame Base、emotion2vec+ Large、Qwen3-Omni-30B-A3B-Captioner、pyannote Community-1 和 MOSS-Transcribe-Diarize。复用的 Qwen3-ASR、Qwen3-ForcedAligner、Qwen3-8B 沿用原目录记录，不重复添加。模型摘要、体积、固定修订和 CPU/GPU/双机验收状态来自[共享盘数据整理与音频模型入库验收](../experiments/2026-11-30-incoming-model-rollout.md)，不把目录存在写成模型性能结论。
+
 35 份文件列表及 7 组格式/字段示例来自服务器只读检查。`files` 只保存文件名、字节数和类型，`files_checked_at` 为实际抽查日期；最多读取顶层 100 项。`preview.rows` 为音频参数或文件示例，`preview.schemas` 为真实表头。它们不是全部样本统计，展示编号不对应真实参与者 ID。HFrEF 的标签表无表头，不能将第一条数据误当字段名称。
 
 `data/dataset-previews/coswara-cough.wav` 是从 Coswara 20200413 归档读取的完整咳嗽 WAV，约 7.06 秒。按 CC BY 4.0 保留 Coswara / Indian Institute of Science 署名及官方来源链接；不附带参与者编号、位置、健康记录。摘要在对应 preview 的 `audio_sha256`。通过 `/api/platform/library/<ID>/preview/<允许文件名>` 提供，沿用 API 认证，只接受该卡列出的样例文件；不会打开任意服务器路径。其他受限库没有开放录音试听。

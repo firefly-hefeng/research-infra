@@ -258,11 +258,13 @@ def scan(registry_path, node, cache_path, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command")
     command = sub.add_parser("scan")
     for name in ("registry", "node", "cache", "out"):
         command.add_argument("--" + name, required=True)
     args = parser.parse_args()
+    if args.command != "scan":
+        parser.error("请指定 scan 子命令")
     result = scan(args.registry, args.node, args.cache, args.out)
     print(json.dumps({"host": result["host"], "roots": len(result["roots"]),
                       "sources": result["coverage"]["source_count"]}, ensure_ascii=False))

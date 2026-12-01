@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class DatasetCardTests(unittest.TestCase):
     def test_all_records_have_cards_and_unknowns_remain_unknown(self):
         data = library_payload(ROOT/'data')
-        self.assertEqual(len(data['items']),309)
+        self.assertEqual(len(data['items']),318)
+        self.assertEqual(sum(item['kind']=='model' and item['source']=='inventory' for item in data['items']),9)
         coswara = next(i for i in data['items'] if i['title']=='Coswara')
         self.assertNotIn('153',coswara['summary'])
         self.assertIn('153',coswara['card']['size'])
