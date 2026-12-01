@@ -151,6 +151,8 @@ def scan(registry_path, node, cache_path, output):
     max_files = int(registry.get("max_files", 200000))
     max_file_bytes = int(registry.get("max_file_bytes", 2 * 1024 * 1024))
     max_text_bytes = int(registry.get("max_text_bytes", 20000))
+    max_metadata_per_root = int(registry.get("max_metadata_per_root", 2000))
+    max_sources_per_root = int(registry.get("max_sources_per_root", 200))
     started = utc()
     Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(cache_path)
@@ -215,7 +217,10 @@ def scan(registry_path, node, cache_path, output):
                         connection.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?)",
                                            (key, info.st_mtime_ns, info.st_size, signature)).close()
                     item = {"path": relative, "size": info.st_size, "mtime_utc": utc(info.st_mtime), "sha256": signature}
-                    row["files"].append(item)
+                    if len(row["files"]) < max_metadata_per_root:
+                        row["files"].append(item)
+                    else:
+                        row["metadata_skipped"] = row.get("metadata_skipped", 0) + 1
                     if (audience != "team" or info.st_size > max_file_bytes or
                             (not HINT.search(relative) and extension not in {".md", ".json", ".csv", ".tsv"})):
                         continue
@@ -227,12 +232,14 @@ def scan(registry_path, node, cache_path, output):
                         text = table_text(raw, extension, max_text_bytes)
                     else:
                         continue
-                    if text:
+                    if text and len(row["sources"]) < max_sources_per_root:
                         signature = digest(raw)
                         row["sources"].append({"id": source_id(node, str(path), signature), "host": node,
                                                "path": str(path), "locator": "聚合指标与团队文本摘录",
                                                "sha256": signature, "date": utc(info.st_mtime),
                                                "date_type": "源文件修改日（UTC）", "status": "verified", "text": text})
+                    elif text:
+                        row["sources_skipped"] = row.get("sources_skipped", 0) + 1
                 except OSError as exc:
                     row["status"] = "partial"
                     if len(row["errors"]) < 32:
@@ -246,7 +253,9 @@ def scan(registry_path, node, cache_path, output):
     connection.close()
     metadata = {"host": node, "started_at": started, "ended_at": utc(),
                 "coverage": {"max_files": max_files, "max_file_bytes": max_file_bytes,
-                             "max_text_bytes": max_text_bytes, "files_seen": seen, "source_count": source_count}}
+                             "max_text_bytes": max_text_bytes, "max_metadata_per_root": max_metadata_per_root,
+                             "max_sources_per_root": max_sources_per_root,
+                             "files_seen": seen, "source_count": source_count}}
     atomic_gzip_stream(Path(output), metadata, checkpoints)
     if seen <= 10000:
         roots = [json.loads(gzip.decompress(path.read_bytes())) for path in checkpoints]

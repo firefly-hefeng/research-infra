@@ -49,7 +49,7 @@ python -m research_weekly.results_offline /path/to/state/research-results/<revis
 
 ### 每周成果 Agent
 
-本地 Agent 由节点扫描器和中心 DeepSeek worker 组成，不运行常驻模型服务。`results_scan.py` 只读遍历注册根目录，以 SQLite 保存文件指纹，按根目录保存检查点并流式生成私有 gzip 快照，避免大规模目录元数据全部驻留内存。中断时只续跑未完成的根目录；已完成的根目录在下轮重新检查，因此新实验文件不会被旧检查点遮蔽。注册示例见 `deploy/results-agent-roots.example.json`；`allowed_prefixes` 是硬边界，软链接、密钥、患者级材料、逐样本预测、录音、权重和缓存不进入团队文本。只有 `audience: "team"` 的聚合指标与必要文本片段可进入模型输入。
+本地 Agent 由节点扫描器和中心 DeepSeek worker 组成，不运行常驻模型服务。`results_scan.py` 只读遍历注册根目录，以 SQLite 保存文件指纹，按根目录保存检查点并流式生成私有 gzip 快照，避免大规模目录元数据全部驻留内存。中断时只续跑未完成的根目录；已完成的根目录在下轮重新检查，因此新实验文件不会被旧检查点遮蔽。`max_metadata_per_root` 和 `max_sources_per_root` 分别限制每个根保存的文件元数据与团队文本来源数，超出部分仍计入遍历及跳过计数，不夸大为全部逐文件审阅。注册示例见 `deploy/results-agent-roots.example.json`；`allowed_prefixes` 是硬边界，软链接、密钥、患者级材料、逐样本预测、录音、权重和缓存不进入团队文本。只有 `audience: "team"` 的聚合指标与必要文本片段可进入模型输入。
 
 ```bash
 python -m research_weekly.results_scan scan --registry roots.json --node 101 --cache files.sqlite3 --out snapshot.json.gz

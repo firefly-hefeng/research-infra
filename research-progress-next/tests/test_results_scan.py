@@ -64,6 +64,23 @@ class ResultsScan(unittest.TestCase):
             self.assertNotIn("truncated", item["sha256"])
             self.assertEqual(result["roots"][0]["sources"], [])
 
+    def test_metadata_and_source_limits_keep_full_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            project.mkdir()
+            for index in range(3):
+                (project / f"result-{index}.json").write_text(json.dumps({"metric": index}), encoding="utf-8")
+            registry = Path(tmp) / "registry.json"
+            registry.write_text(json.dumps({"allowed_prefixes": [tmp], "max_metadata_per_root": 2,
+                "max_sources_per_root": 1, "roots": [{"project_id": "p", "path": str(project), "audience": "team"}]}), encoding="utf-8")
+            result = scan(registry, "test", Path(tmp) / "cache.sqlite3", Path(tmp) / "snapshot.json.gz")
+            row = result["roots"][0]
+            self.assertEqual(len(row["files"]), 2)
+            self.assertEqual(row["metadata_skipped"], 1)
+            self.assertEqual(len(row["sources"]), 1)
+            self.assertEqual(row["sources_skipped"], 2)
+            self.assertEqual(result["coverage"]["files_seen"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
