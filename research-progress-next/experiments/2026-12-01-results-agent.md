@@ -33,6 +33,12 @@
 - 浏览器：成果阅读器三宽度及真实版通过；项目工作区、ELN、近期摘要各三宽度通过；报告阅读四宽度、归档四宽度、会话恢复三宽度通过。ELN 深链使用显式 `view=project`，旧 `project+member` 成员本入口继续可用。
 - `systemd-analyze verify` 对新增 service/timer 无配置错误（仅 Windows 挂载导致的权限提示）。扫描器排除了 SQLite 游标在 Windows 下的文件锁问题；MLflow 锁定依赖中的 `pyopenssl`/`cryptography` 冲突已修正为 `cryptography==46.0.7`。
 
+## 已完成的正式发布
+
+- 门户不可变发行目录为 `/opt/research-data-center/releases/7ff24a6`，正式 `/api/platform/library` 已返回 21 个模型条目。新增的 9 个 `inventory-model-*` 条目全部可见，数据集、模型和飞书记录合计 318 条；于翔的数据卡路由、转义、预览和导航测试通过。
+- 团队进度已切换为与工作台一致的深色侧边栏，保留项目搜索、进度子导航和移动横向导航。正式 `/progress/#research` 可读到 6 个方向、21 个项目及本版证据状态。
+- 扫描器的元数据和来源限额、断点续扫语义及 weekly worker 内存配置已更新。101 首次扫描实际运行时 `MemoryCurrent=1462706176`，未再出现此前的 status 137 内存终止。
+
 ## 边界与待办
 
 - 本轮没有生产 DeepSeek 调用；模型行为由隔离 mock 和真实版本构建验证。正式每周任务需要安装配置后，先受控运行一次，再检查真实模型引文与回执。
