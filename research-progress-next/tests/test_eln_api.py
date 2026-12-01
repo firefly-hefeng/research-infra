@@ -287,3 +287,63 @@ def test_compare_uses_numeric_values_and_requires_matching_protocol(eln_env):
     assert compare()["reasons"] == ["dataset_split_mismatch"] and compare()["delta"] is None
     assert client.get("/api/eln/compare?left=E-1&right=E-1").status_code == 400
     assert client.get("/api/eln/compare?left=E-1&right=E-missing").status_code == 404
+
+
+def test_published_snapshot_shared_fill_and_independent_responses(eln_env, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from research_weekly import eln_api
+
+    cfg, app, registry, _, _ = eln_env
+    root = registry.parent / "eln"
+    revision = "a" * 64
+    edition = root / "editions" / (revision[:12] + "-first")
+    edition.parent.mkdir(parents=True)
+    registry.rename(edition)
+    (registry.parent / "original.md").rename(edition.parent / "original.md")
+    (edition / ".managed").write_text(revision)
+    active = root / "registry"
+    active.symlink_to(edition)
+    cfg["notebooks"]["eln_registry"] = str(active)
+    reads = []
+    original = eln_api._read_registry
+
+    def counted(path):
+        reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(eln_api, "_read_registry", counted)
+    start = Barrier(6)
+
+    def parallel_read(_):
+        start.wait(timeout=5)
+        return eln_api.load_registry(active)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        views = list(pool.map(parallel_read, range(6)))
+    assert reads == [edition]
+    views[0]["experiments"][0]["basic"]["name"] = "调用方修改的名称"
+    assert views[1]["experiments"][0]["basic"]["name"] != "调用方修改的名称"
+    client = app.test_client()
+    full = client.get("/api/eln/export.json").data
+    assert client.get("/api/eln?view=compact&project=P-1").json["counts"]["projects"] == 1
+    assert client.get("/api/eln/experiments/E-1").status_code == 200
+    assert client.get("/api/eln/sources/S-local").json["source"]["availability"] == "local_original"
+    assert client.get("/api/eln/evidence/S-local").data == b"original evidence\n"
+    assert client.get("/api/eln/sources/S-remote").json["evidence_url"] is None
+    assert client.get("/api/eln/export.json").data == full
+    assert reads == [edition]
+
+
+def test_hand_maintained_registry_sees_edits_without_touching_index(eln_env):
+    from research_weekly.eln_api import load_registry
+
+    _, _, registry, _, _ = eln_env
+    (registry / ".managed").write_text("a" * 64)  # A marker outside the publisher's layout is insufficient.
+    path = registry / "experiments/E-1.json"
+    data = json.loads(path.read_text())
+    load_registry(registry)
+    data["basic"]["name"] = "刚刚更正的名称"
+    write_json(path, data)
+    assert load_registry(registry)["experiments"][0]["basic"]["name"] == "刚刚更正的名称"

@@ -1,12 +1,11 @@
-/* The first row pairs a citable report with the current portfolio denominator. */
+/* The project directory is the default view; reports are opened from the page menu. */
 #hierarchy-board {
   grid-template-columns: minmax(190px, 21%) minmax(0, 1fr);
-  grid-template-areas: "reading reading" "facets results" "recent results";
-  grid-template-rows: auto min-content 1fr;
+  grid-template-areas: "facets results" "recent results";
+  grid-template-rows: min-content 1fr;
   column-gap: clamp(20px, 2.4vw, 36px);
 }
 .team-reading {
-  grid-area: reading;
   display: grid;
   grid-template-columns: minmax(0, 1.58fr) minmax(290px, 1fr);
   gap: clamp(12px, 1.5vw, 22px);
@@ -218,7 +217,7 @@
 @media (max-width: 850px) {
   #hierarchy-board {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "reading" "facets" "recent" "results";
+    grid-template-areas: "facets" "recent" "results";
     grid-template-rows: auto;
     gap: .65rem;
   }
@@ -227,7 +226,7 @@
 @media (max-width: 650px) {
   #hierarchy-board:not(:has(.hub-filter-details[open], .hub-recent[open])) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: "reading reading" "facets recent" "results results";
+    grid-template-areas: "facets recent" "results results";
   }
   .team-reading { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .reading-brief, .team-reading .stage-chart { padding: .8rem .95rem; border-radius: 9px; }

@@ -7,10 +7,13 @@ import hashlib
 import itertools
 import json
 import os
+import re
+import shutil
 from pathlib import Path, PurePosixPath
 import tempfile
 from urllib.parse import quote
 
+from .core import locked, read_text
 from .eln_model import (
     SCHEMA_VERSION,
     assess_comparability,
@@ -355,7 +358,86 @@ def _leaf_completeness(experiment):
             "completeness": (recorded / total if total else 0.0)}
 
 
+def carry_run_links(previous, summary):
+    """Legacy ELN ids use row position. Reconcile explicit mappings by stable source result instead."""
+    mapping = {}
+    positions = defaultdict(list)
+    for project in summary["projects"]:
+        for number, row in enumerate(project["results"], 1):
+            key = row.get("id") or json.dumps(row, sort_keys=True)
+            positions[project["id"], key].append(f"hist-{project['id']}-{number:03d}")
+    for path in sorted((previous / "experiments").glob("*.json")):
+        old = json.loads(path.read_text(encoding="utf-8"))
+        run = {k: v for k, v in old["execution"]["mlflow"].items() if v}
+        if run:
+            legacy = old["legacy"]
+            key = legacy.get("id") or json.dumps(legacy, sort_keys=True)
+            matches = positions[old["project_id"], key]
+            if len(matches) != 1 or matches[0] in mapping:
+                raise ValueError(f"需先核对历史运行映射 {old['id']}，仍使用上一版实验索引")
+            mapping[matches[0]] = run
+    return mapping
+
+
+def managed_revision(directory):
+    if directory.parent.name != "editions" or directory.parent.parent.name != "eln":
+        return None
+    marker = directory / ".managed"
+    if not marker.is_file() or marker.is_symlink():
+        return None
+    revision = read_text(marker, 80).strip()
+    if re.fullmatch("[0-9a-f]{64}", revision) and directory.name.startswith(revision[:12] + "-"):
+        return revision
+    return None
+
+
+def publish_edition(edition, root, revision, mapping, *, current_file=None):
+    """Build beside the current registry and replace the pointer only after all files exist."""
+    editions = root / "editions"
+    editions.mkdir(parents=True, exist_ok=True)
+    destination = Path(tempfile.mkdtemp(prefix=revision[:12] + "-", dir=editions))
+    published = False
+    try:
+        index = _build_registry(edition, destination, mapping)
+        (destination / ".managed").write_text(revision + "\n", encoding="utf-8")
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            pointer = Path(tmp) / "registry"
+            pointer.symlink_to(destination.relative_to(root), target_is_directory=True)
+            if current_file and read_text(current_file, 80).strip() != revision:
+                raise ValueError("生成期间成果版本已切换，需重新同步")
+            os.replace(pointer, root / "registry")
+            published = True
+        return index
+    finally:
+        if not published:
+            shutil.rmtree(destination)
+
+
 def backfill(edition, output, update_mlflow=None):
+    output = Path(output)
+    directory = output.resolve()
+    if not managed_revision(directory):
+        return _build_registry(edition, directory, update_mlflow)
+
+    # Keep already published files immutable, including when the CLI receives the active symlink.
+    root = directory.parent.parent
+    active = root / "registry"
+    with locked({"roots": {"state": root.parent}}, "eln-publication"):
+        current = active.resolve()
+        if not active.is_symlink() or output.resolve() != current:
+            raise ValueError("请通过当前 registry 更新已发布版本")
+        revision = managed_revision(current)
+        summary = _read_json(Path(edition) / "summary.json")
+        if not revision or summary.get("revision") != revision:
+            raise ValueError("更新运行映射时必须使用当前冻结成果版本")
+        mapping = carry_run_links(current, summary)
+        updates = update_mlflow if isinstance(update_mlflow, dict) else _load_mlflow_mapping(update_mlflow)
+        for experiment_id, fields in updates.items():
+            mapping.setdefault(experiment_id, {}).update(fields)
+        return publish_edition(edition, root, revision, mapping)
+
+
+def _build_registry(edition, output, update_mlflow=None):
     edition = Path(edition).resolve()
     output = Path(output).resolve()
     if not (edition / "summary.json").is_file():

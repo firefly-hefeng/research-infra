@@ -55,6 +55,7 @@ async function check(browser,width) {
   await page.route('https://lab.test/**',async route=>{
     const url=new URL(route.request().url()), key=url.pathname.replace('/progress/','');
     const json=(data,status=200)=>route.fulfill({status,json:data});
+    if (key==='api/research-results/project-briefs') return json({projects:{S20:{method:'五折评估',models:[],conclusion:project.result}}});
     if (key==='api/team/framework') return json(frameworkAvailable?framework:{state:'unavailable'});
     if (key==='api/notebooks/observed') return json({items:[{id:'auto-1',title:'交叉验证',project_id:'S20',project_name:project.name,member_id:'m1',member_name:members[0].name}]});
     if (key==='api/notebooks') return json({projects:[{id:'S20',name:project.name,members},{id:'Q2',name:other.name,members:[]}]});
@@ -77,6 +78,20 @@ async function check(browser,width) {
   });
   await page.goto(prefix+'#team');
   const board=page.locator('#team-hierarchy');
+  const highlights=board.locator('#team-highlights');
+  await board.locator('.manual-project').first().waitFor();
+  assert.equal(await highlights.isVisible(),false);
+  assert.equal(await highlights.evaluate(el=>el.getBoundingClientRect().height),0);
+  const contents=board.locator('#team-contents');
+  async function openHighlights() {
+    await contents.locator('summary').click();
+    await contents.getByRole('link',{name:'项目进展与阶段分布'}).click();
+    await highlights.waitFor();
+  }
+  await openHighlights();
+  await page.goBack();
+  await highlights.waitFor({state:'hidden'});
+  await openHighlights();
   const brief=board.locator('.reading-brief'), story=brief.locator('.reading-story').filter({hasText:project.name});
   const lead=story.locator('blockquote.reading-statement');
   await lead.waitFor();
@@ -140,6 +155,8 @@ async function check(browser,width) {
   await search.fill('记忆');await search.press('Enter');await board.getByRole('link',{name:'清除搜索「记忆」'}).waitFor();
   assert.equal(await board.locator('.manual-project').count(),1);
   await board.getByRole('link',{name:'清除搜索「记忆」'}).click();
+  await highlights.waitFor({state:'hidden'});
+  await openHighlights();
   await board.getByLabel('所属板块').selectOption('板块乙');
   assert.equal(await board.locator('.manual-project').count(),1);
   assert.equal(await brief.locator('.reading-story h3').innerText(),other.name);
@@ -149,11 +166,12 @@ async function check(browser,width) {
   await firstCard.locator(':scope > summary').focus();
   await page.keyboard.press('Enter');
   assert.equal(await firstCard.evaluate(d=>d.open),true);
-  await firstCard.getByRole('link',{name:'打开项目实验记录本'}).waitFor();
+  assert.equal(await firstCard.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
+  assert.equal(await firstCard.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
   frameworkAvailable=false; await board.getByRole('button',{name:'刷新总览'}).click();
   await board.getByText(/仍显示上次读取的快照/).waitFor();
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) await board.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'team-'+width+'.png')});
-  await board.getByRole('link',{name:'打开项目实验记录本'}).click();
+  await board.getByRole('link',{name:'查看成员运行与服务器日志'}).click();
   const book=page.locator('#view-notebooks'); await book.locator('svg[aria-label="loss 随训练步数的变化"]').waitFor();
   assert.equal(await book.getByLabel('项目',{exact:true}).inputValue(),'S20');
   await book.getByRole('img',{name:'train_loss 随训练轮次的变化'}).waitFor();

@@ -2,7 +2,7 @@
 
 [独立电子实验记录本](experiments/README.md)
 
-进度总览按团队登记的落地层级展示项目。卡片按项目编号关联成果版本，列出实验介绍、关键方法及带有评估条件的结果。可按板块和阶段筛选，展开核对证据、关联图表和原表行。成员日报、周报和研究全景可从“报告与复盘”进入。
+进度总览按团队登记的落地层级展示项目。卡片按项目编号关联成果版本，列出实验介绍、关键方法及带有评估条件的结果。可按板块和阶段筛选，展开核对证据、关联图表和原表行。默认先展示项目目录与筛选；在“报告与复盘”中可查看近期项目进展、阶段分布、成员日报、周报和研究全景。
 
 点击“盘点原表”可浏览、搜索和下载工作簿。卡片中的原表行号会跳到对应工作表。顶部导航可切换到实验记录本、成果管理和报告提交。
 
@@ -65,7 +65,7 @@ python -m research_weekly.cli --config /path/to/config.json refresh-results
 
 ## 历史实验索引
 
-从已发布的成果版本首次建立实验索引，使用 `python -m research_weekly.cli --config config.server.json sync-eln-registry`。每周已有的 `refresh-results` 在成功发布或确认版本相同时检查同步。默认索引位于状态目录 `eln/registry`，它指向完整生成的版本目录。显式配置的 `notebooks.eln_registry` 和手动维护的目录由各自维护者更新。历史实验以来源结果编号保留已有的 MLflow 对应关系，新登记的训练运行在成员记录本中读取。
+从已发布的成果版本首次建立实验索引，使用 `python -m research_weekly.cli --config config.server.json sync-eln-registry`。每周已有的 `refresh-results` 在成功发布或确认版本相同时检查同步。默认索引位于状态目录 `eln/registry`，它指向完整生成的版本目录。显式配置的 `notebooks.eln_registry` 和手动维护的目录由各自维护者更新。历史实验以来源结果编号保留已有的 MLflow 对应关系，新登记的训练运行在成员记录本中读取。通过 `eln_backfill --update-mlflow` 补录受管索引时，系统生成完整新目录并切换到新版本。网页按版本缓存已发布的数据，手工目录按文件读取。
 
 ## 查阅历史方向文档
 

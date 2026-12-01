@@ -2,6 +2,7 @@
 
 const teamHierarchy = (() => {
   const board = document.getElementById('hierarchy-board');
+  const highlights = document.getElementById('team-highlights');
   const status = document.getElementById('hierarchy-status');
   let current, digest, request = 0, pending = false, levelId = '', selectedSection = '', selectedStage = '';
   let query = '', recent, recentRequest = 0;
@@ -115,7 +116,7 @@ const teamHierarchy = (() => {
   }
 
   function renderBrief() {
-    const box = board.querySelector('.reading-brief');
+    const box = highlights.querySelector('.reading-brief');
     if (!box) return;
     const focused = box.contains(document.activeElement) ? document.activeElement : null;
     const control = focused?.dataset.readingControl, href = focused?.getAttribute('href');
@@ -185,7 +186,7 @@ const teamHierarchy = (() => {
       function pick(id) {
         selectedStory=id;
         renderBrief();
-        const notice = board.querySelector('.reading-notice');
+        const notice = highlights.querySelector('.reading-notice');
         if (notice) notice.textContent = box.querySelector('.reading-story h3').textContent + '。' + box.querySelector('.reading-statement').textContent;
       }
       picker.onchange=()=>pick(picker.value);
@@ -359,8 +360,10 @@ const teamHierarchy = (() => {
       if (brief.scope) edition.append(node('p', brief.scope));
       const source = node('a', '查看成果及实验依据', 'text-link');
       source.href = '#research?' + new URLSearchParams({project: project.id});
+      const experiments = node('a', '打开项目实验记录本', 'text-link');
+      experiments.href = '#notebooks?' + new URLSearchParams({project: project.id, view: 'project'});
       const provenance = briefs.review_status === 'automatic' ? '自动整理' : '人工审阅';
-      edition.append(source, node('small', [provenance, briefs.as_of].filter(Boolean).join(' · ')));
+      edition.append(source, experiments, node('small', [provenance, briefs.as_of].filter(Boolean).join(' · ')));
     }
   }
 
@@ -404,7 +407,7 @@ const teamHierarchy = (() => {
     const notes = node('div', undefined, 'manual-digest');
     notes.dataset.project = project.id;
     fillDigest(notes);
-    const book = node('a', '打开项目实验记录本', 'text-link');
+    const book = node('a', '查看成员运行与服务器日志', 'text-link');
     book.href = '#notebooks?' + new URLSearchParams({project: project.id});
     item.append(summary, node('div', undefined, 'project-edition'));
     if (info.childElementCount) item.append(info);
@@ -453,7 +456,7 @@ const teamHierarchy = (() => {
     const levels = current.levels;
     const all = levels.flatMap(level => level.projects);
     if (!all.length) {
-      status.textContent = '当前飞书视图没有项目记录。'; board.replaceChildren(); return;
+      status.textContent = '当前飞书视图没有项目记录。'; board.replaceChildren(); highlights.replaceChildren(); return;
     }
     const stages = [...new Set(all.map(p=>p.stage).filter(Boolean))];
     const stageNumber = label => Number(/^\s*(\d+)/.exec(label)?.[1] ?? Infinity);
@@ -544,11 +547,10 @@ const teamHierarchy = (() => {
     latest.open = recentOpen;
     latest.ontoggle = () => { if (latest.isConnected) recentOpen = latest.open; };
     latest.append(node('summary','最近实验'),node('div',undefined,'hub-recent-body'));
-    const reading=node('div',undefined,'team-reading');
     const notice=node('span',undefined,'reading-notice');
     notice.setAttribute('role','status');
-    reading.append(brief,chart,notice);
-    board.replaceChildren(reading,side,results,latest);
+    highlights.replaceChildren(brief,chart,notice);
+    board.replaceChildren(side,results,latest);
     renderBrief();
     recentContent();
     if (focusLabel) {

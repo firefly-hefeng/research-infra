@@ -166,8 +166,17 @@ def test_sync_publishes_current_and_preserves_manual_run_links(tmp_path):
     assert next(row for row in registry["sources"] if row.get("sha256") == figure)["availability"] == "local_original"
     old = registry["root"]
     mapped = registry["experiments"][0]
-    mapped["execution"]["mlflow"]["run_id"] = "known-run"
-    write_json(old / "experiments" / (mapped["id"] + ".json"), mapped)
+    old_files = snapshot(old)
+    backfill(first, active, update_mlflow={mapped["id"]: {"run_id": "known-run"}})
+    assert active.resolve() != old
+    assert snapshot(old) == old_files
+    assert load_registry(active)["experiments"][0]["execution"]["mlflow"]["run_id"] == "known-run"
+    backfill(first, active, update_mlflow={mapped["id"]: {"run_url": "https://mlflow.example/run/1"}})
+    old = active.resolve()
+    assert load_registry(active)["experiments"][0]["execution"]["mlflow"]["run_id"] == "known-run"
+    with pytest.raises(ValueError, match="unknown experiments"):
+        backfill(first, active, update_mlflow={"unknown": {"run_id": "wrong"}})
+    assert active.resolve() == old
     second = editions / ("b" * 64)
     source["revision"] = second.name
     source["projects"][0]["results"].insert(0, {"id": "new", "title": "独立运行"})

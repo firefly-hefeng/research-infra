@@ -2,16 +2,19 @@
 from copy import deepcopy
 import csv
 from datetime import date
+from functools import lru_cache
 from io import StringIO
 import json
 import math
 from pathlib import Path
+from threading import Lock
 from urllib.parse import quote, urlsplit
 
 from flask import Blueprint, Response, abort, current_app, jsonify, request, send_file
 
 from .core import no_symlinks
 from .daily_reports import team_sharing_enabled
+from .eln_backfill import managed_revision
 from .eln_model import assess_comparability
 
 
@@ -52,9 +55,27 @@ def _quoted_name(identifier):
     return quote(str(identifier), safe="-._~") + ".json"
 
 
+_snapshot_lock = Lock()
+
+
+@lru_cache(maxsize=2)
+def _published_snapshot(root, revision):
+    return _read_registry(root)
+
+
 def load_registry(registry):
-    """Load one registry snapshot without creating or changing any registry file."""
+    """Read the resolved edition once per server process; callers own the returned objects."""
     root = no_symlinks(Path(registry).resolve())
+    revision = managed_revision(root)
+    if not revision:
+        return _read_registry(root)
+    # lru_cache alone permits duplicate concurrent fills of the same key.
+    with _snapshot_lock:
+        snapshot = _published_snapshot(root, revision)
+    return deepcopy(snapshot)
+
+
+def _read_registry(root):
     index = _read_json(_registry_path(root, "index.json"))
     projects = []
     experiments = []

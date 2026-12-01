@@ -433,7 +433,7 @@ async function loadKnowledge(article) {
 const contentsMenu = $('team-contents');
 const inventoryJump = $('inventory-jump');
 const sectionHeadings = new Map([['weekly','weekly-heading'], ['daily','activity-heading'],
-  ['digest','digest-heading'], ['inventory','inventory-heading']]);
+  ['digest','digest-heading'], ['inventory','inventory-heading'], ['highlights','team-highlights']]);
 function goToSection(key) {
   if (!sectionHeadings.has(key)) return;
   const heading = $(sectionHeadings.get(key));
@@ -500,7 +500,7 @@ async function renderRoute() {
   document.title = `${heading.textContent} · 科研管理平台`;
   try {
     if (view === 'team') {
-      const params = new URLSearchParams(query);
+      $('team-highlights').hidden = params.get('section') !== 'highlights';
       updateContentsLinks(params);
       const [activity] = await Promise.all([teamActivity.open(params), teamHierarchy.open(false,params.get('q') || '')]);
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
