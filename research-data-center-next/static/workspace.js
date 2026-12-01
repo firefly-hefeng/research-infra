@@ -12,7 +12,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     ["数据资料", 0], ["语料入口", 0], ["派生录音", 0], ["模型权重", 0], ["派生特征", 1],
     ["特征表", 1], ["子库目录", 2], ["模型目录", 2], ["获取线索", 4],
   ]);
-  const library = { data: null, request: null, tab: "dataset", theme: "", category: "", subcategory: "", page: 1, query: "" };
+  const library = { data: null, request: null, tab: "dataset", theme: "", category: "", subcategory: "", page: 1, query: "", previewOnly:false, filesOnly:false, source:"", sort:"recommended", view:"grid" };
   const documents = { data: null, request: null, selected: "", focusHash: null, rendered: null };
   const home = { request: null, loaded: false, timer: null, signature: null };
 
@@ -54,6 +54,9 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     const words = normalize(library.query).trim().split(/\s+/).filter(Boolean);
     return library.data.items.filter((item) => {
       if (!byTab(item)) return false;
+      if (library.previewOnly && !item.card?.preview?.available) return false;
+      if (library.filesOnly && !item.card?.files?.length) return false;
+      if (library.source && item.source !== library.source) return false;
       if (!words.length) return true;
       const searchable = normalize([item.title, item.id, item.role, item.summary, item.status,
         ...list(item.aliases), ...list(item.use_cases), item.usage_note, themeOf(item)?.label, categoryOf(item)?.label, subcategoryOf(item)?.label,
@@ -99,18 +102,82 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     $("library-ledger-freshness").textContent = when ? `${mode} ${when}（北京时间）` : "飞书原表可查看最新变更。";
   }
 
+  const hubIcon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const sourceName = item => ({catalog:"Server catalog",feishu:"Research ledger",inventory:"Team collection"}[item.source] || "Research library");
   function libraryCard(item) {
-    const category = categoryOf(item);
-    const subcategory = subcategoryOf(item);
-    const sourceLabel = item.source === "feishu" ? "飞书台账" : "服务器目录";
-    const classification = [...new Set([themeOf(item)?.label, category?.label, subcategory?.label].filter(Boolean))].join(" / ");
-    return `<article class="library-card">
-      <div class="library-card-meta"><span>${escape(item.role || (item.kind === "model" ? "模型" : "数据资料"))}</span><small>${sourceLabel}</small></div>
-      <h3><button type="button" data-library-item="${escape(item.id)}">${escape(item.title)}</button></h3>
-      ${classification ? `<small class="library-card-path">${escape(classification)}</small>` : ""}
-      <p>${escape(item.summary || "说明待补。")}</p>
-      <div class="library-card-footer"><span>${escape(item.status || item.count_label || "")}</span><button type="button" class="workspace-link" data-library-item="${escape(item.id)}" aria-label="查看${escape(item.title)}的详细说明">查看资料 <span aria-hidden="true">↗</span></button></div>
+    const meta = item.card?.metadata || {};
+    const tags = [...new Set([themeOf(item)?.label, ...list(meta.modalities), ...list(meta.languages)].filter(Boolean))];
+    const size = item.count_label || "规模待确认";
+    const sourceDate = formatDate(item.card?.reviewed_at || item.observed_at);
+    return `<article class="library-card hub-list-card">
+      <div class="hub-card-title"><span class="hub-resource-icon">${hubIcon(item.kind === "model" ? "model" : "database")}</span><div><small>${escape(sourceName(item))}</small><h3><a href="#datasets/${encodeURIComponent(item.id)}">${escape(item.title)}</a></h3></div>${item.card?.preview?.available ? '<span class="hub-preview-badge">'+hubIcon('grid')+' 预览</span>' : ''}</div>
+      <p class="hub-card-description">${escape(item.summary || "简介待补充")}</p>
+      <div class="hub-card-tags">${tags.slice(0,3).map(tag=>`<span>${escape(tag)}</span>`).join("")}</div>
+      <div class="hub-card-bottom"><span title="${escape(size)}">${hubIcon('layers')}<span>${escape(size)}</span></span><small title="资料说明或来源记录日期">${escape(sourceDate || "")}</small></div>
     </article>`;
+  }
+
+  const present = value => Array.isArray(value) ? value.length > 0 : Boolean(value);
+  const bytesText = value => {
+    if (value === null || value === undefined) return "—";
+    if (value < 1024) return `${value} B`;
+    const unit = Math.min(Math.floor(Math.log(value) / Math.log(1024)), 4);
+    return `${(value / (1024 ** unit)).toFixed(2)} ${["B","KiB","MiB","GiB","TiB"][unit]}`;
+  };
+  function datasetViewer(card, identity) {
+    const preview = card.preview || {};
+    if (!preview.available) return `<div class="hub-preview-unavailable"><strong>Dataset Viewer</strong><p>${escape(preview.reason || "这份资料暂未提供样例。")}</p></div>`;
+    const labels = {sample:"示例",task_file:"录音任务",format:"格式",sample_rate_hz:"采样率 · Hz",channels:"声道",frames:"采样帧数",duration_seconds:"时长 · 秒",bits_per_sample:"位深 · bit",file:"文件",bytes:"文件大小",audio_file:"audio"};
+    const rows = list(preview.rows);
+    const columns = [...new Set(rows.flatMap(row=>Object.keys(row)))];
+    return `<section class="hub-viewer"><header><div><span class="hub-viewer-dot"></span><strong>Dataset Viewer</strong><small>${preview.kind === "files" ? "文件示例" : "真实格式抽样"}</small></div><span>${escape(preview.checked_at || "")}</span></header>
+      ${rows.length ? `<div class="hub-table-scroll" role="region" aria-label="数据样例" tabindex="0"><table><thead><tr><th>#</th>${columns.map(key=>`<th>${escape(labels[key] || key)}<small>${typeof rows[0][key] === "number" ? "number" : "string"}</small></th>`).join("")}</tr></thead><tbody>${rows.map((row,n)=>`<tr><td>${n+1}</td>${columns.map(key=>`<td>${key === "audio_file" && row[key] ? `<audio controls preload="metadata" aria-label="咳嗽声音样例" src="/api/platform/library/${encodeURIComponent(identity)}/preview/${encodeURIComponent(row[key])}"></audio>` : escape(key === "bytes" ? bytesText(row[key]) : row[key] ?? "—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+      ${list(preview.schemas).map(schema=>`<details class="hub-schema" ${!rows.length ? "open" : ""}><summary>${escape(schema.file)} · ${schema.columns.length} 个字段</summary><div>${schema.columns.map(name=>`<code>${escape(name)}</code>`).join("")}</div></details>`).join("")}
+      <footer>${escape(preview.note || "服务器文件的只读观察结果。")}</footer></section>`;
+  }
+  function renderDatasetRoute() {
+    const route = location.hash.slice(1).split("/");
+    const active = route[0] === "datasets";
+    $("dataset-detail").hidden = !active;
+    $("resource-library").hidden = active;
+    if (!active) { $("dataset-detail").replaceChildren(); return; }
+    if (!library.data) { $("dataset-detail").innerHTML = '<p role="status">正在读取资料…</p>'; return; }
+    let id;
+    try { id = decodeURIComponent(route[1] || ""); } catch { id = ""; }
+    const item = library.data.items.find(value => value.id === id);
+    if (!item) { $("dataset-detail").innerHTML = '<h2>未找到这份资料</h2><a href="#data-platform">返回数据集列表</a>'; return; }
+    const tab = ["card","files","preview","usage"].includes(route[2]) ? route[2] : "card";
+    const card = item.card || {}, meta = card.metadata || {};
+    const base = `#datasets/${encodeURIComponent(item.id)}`;
+    const section = (title, value) => !present(value) ? "" : `<section class="hub-section"><h2>${title}</h2>${(Array.isArray(value) ? [value.join("、")] : String(value).split("\n\n")).map(text=>`<p>${escape(text)}</p>`).join("")}</section>`;
+    const fact = (label, value) => !present(value) ? "" : `<div><dt>${label}</dt><dd>${escape(Array.isArray(value) ? value.join(" · ") : value)}</dd></div>`;
+    const sourceLinks = [["原始记录", item.source_url], ["研究来源", item.reference_url], ["来源资料卡",item.detail_url]].filter(([,url])=>linkURL(url));
+    const title = item.kind === "model" ? "模型介绍" : "数据集介绍";
+    const files = list(card.files);
+    let body;
+    if (tab === "card") body = (card.preview?.available ? datasetViewer(card, item.id) : "")
+      + `<div class="hub-document-label">${hubIcon("book")} README.md<span>Dataset card</span></div>` + section(title, meta.description || item.summary)
+      + section("可以用它做什么", meta.tasks) + section("数据是怎样采集的", meta.collection)
+      + section("数据组成与规模", card.size) + section("字段与标注",meta.annotations)
+      + section("数据划分",meta.splits) + section("使用时需要注意",meta.limitations)
+      + section("许可",meta.license) + section("引用",meta.citation);
+    if (tab === "files") body = `<div class="hub-repo-toolbar"><code>${escape(meta.version || "当前登记版本")}</code><span>${files.length} 个已列出条目</span></div>`
+      + section("存储位置",card.location || "此记录尚无已确认的共享位置。获取方式见原始记录。")
+      + `<div class="hub-table-scroll hub-file-browser" role="region" aria-label="文件清单" tabindex="0"><table><thead><tr><th>文件名称</th><th>格式</th><th>大小</th></tr></thead><tbody>${files.map(f=>`<tr><td><span aria-hidden="true">${f.type === "directory" ? "▱" : "▤"}</span> ${escape(f.name)}</td><td>${escape(f.type)}</td><td>${bytesText(f.bytes)}</td></tr>`).join("") || '<tr><td colspan="3">尚无可展示的文件清单。</td></tr>'}</tbody></table></div><p class="hub-notice">${escape(card.files_note || "")}${card.files_checked_at ? ' · 核对日期 '+escape(card.files_checked_at) : ''}</p>`;
+    if (tab === "preview") body = datasetViewer(card, item.id);
+    if (tab === "usage") body = section("开始使用",meta.usage || item.usage_note)
+      + section("存储位置",card.location) + section("许可",meta.license)
+      + section("注意事项",meta.limitations) + section("维护人",meta.maintainer);
+    const related = list(card.related_ids).map(id=>library.data.items.find(i=>i.id===id)).filter(Boolean);
+    const licenseShort = (meta.license || "").split(/[。；\n]/)[0];
+    const tags = [themeOf(item)?.label, ...list(meta.modalities),...list(meta.languages),...list(card.formats)];
+    $("dataset-detail").innerHTML = `<a class="hub-back" href="${item.kind === "model" ? "#library-models" : "#data-platform"}">← ${item.kind === "model" ? "Models" : "Datasets"}</a>
+      <header class="hub-header"><div class="hub-repository-name"><span class="hub-resource-icon">${hubIcon(item.kind === "model" ? "model" : "database")}</span><div class="hub-namespace">${escape(meta.maintainer || "research-library")} <span>/</span></div><h1>${escape(item.title)}</h1></div><p>${escape(item.summary)}</p>
+      <div class="hub-tags">${[...new Set(tags.filter(Boolean))].map(t=>`<span>${escape(t)}</span>`).join("")}</div></header>
+      <nav class="hub-tabs" aria-label="资料页面">${[["card",title],["files","文件与版本"],["preview","数据预览"],["usage","使用指南"]].map(([key,label])=>`<a href="${base}/${key}" ${tab === key ? 'aria-current="page"' : ""}>${hubIcon({card:"book",files:"layers",preview:"grid",usage:"code"}[key])}${label}</a>`).join("")}</nav>
+      <div class="hub-columns"><article class="hub-readme">${body}</article><aside class="hub-sidebar"><h2>资源信息 <small>About</small></h2><dl>${fact("Tasks · 任务",meta.tasks)}${fact("Languages · 语言",meta.languages)}${fact("Modalities · 模态",meta.modalities)}${fact("Formats · 格式",card.formats)}${fact("License · 许可",licenseShort)}${fact("规模",card.size)}${fact("研究对象",meta.diseases)}${fact("模型架构",meta.model_architectures)}${fact("版本",meta.version)}${fact("获取状态",item.status)}</dl>
+      <h2>参考链接</h2>${sourceLinks.map(([label,url])=>`<a href="${escape(linkURL(url))}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join("")}${related.map(i=>`<a href="#datasets/${encodeURIComponent(i.id)}">${escape(i.title)}</a>`).join("")}
+      <div class="hub-export"><button type="button" class="button button-secondary" data-card-export="${escape(item.id)}">↓ Metadata JSON</button><a href="/api/platform/library/${encodeURIComponent(item.id)}/README.md" target="_blank" rel="noopener">README.md ↗</a></div><details class="hub-audit"><summary>资料来源与核对说明</summary><p>${escape(card.evidence || "")}</p>${meta.collection ? "" : '<p>采集方法尚未单独填写，请查阅原发布说明。</p>'}<p>来源记录日期：${escape(formatDate(card.observed_at) || "未注明")}<br>本地说明整理：${escape(card.reviewed_at || "未注明")}</p></details></aside></div>`;
   }
 
   function ledgerTable(items) {
@@ -132,6 +199,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
 
   function renderLibrary() {
     if (!library.data) return;
+    renderDatasetRoute();
     for (const tab of document.querySelectorAll("[data-library-tab]")) {
       const key = tab.dataset.libraryTab;
       tab.querySelector("[data-library-count]").textContent = number(library.data.items.filter((item) => byTab(item, key)).length);
@@ -143,8 +211,10 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       && (!library.category || item.category_id === library.category)
       && (!library.subcategory || item.subcategory_id === library.subcategory));
     if (library.tab !== "feishu") {
-      items.sort((left, right) => (resourcePriority.get(left.role) ?? 3) - (resourcePriority.get(right.role) ?? 3));
+      items.sort((left, right) => (Number(Boolean(right.card?.preview?.available)) - Number(Boolean(left.card?.preview?.available))) || (resourcePriority.get(left.role) ?? 3) - (resourcePriority.get(right.role) ?? 3));
     }
+    if (library.sort === "name") items.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN"));
+    if (library.sort === "updated") items.sort((a,b)=>(Date.parse(b.card?.reviewed_at || b.observed_at) || 0)-(Date.parse(a.card?.reviewed_at || a.observed_at) || 0));
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
     library.page = Math.min(library.page, totalPages);
     const start = (library.page - 1) * pageSize;
@@ -158,8 +228,8 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     $("library-results").setAttribute("aria-busy", String(busy));
     $("library-results").innerHTML = !items.length
       ? '<p class="workspace-empty">当前筛选没有匹配的资料。</p>'
-      : library.tab === "feishu" ? ledgerTable(shown) : `<div class="library-grid">${shown.map(libraryCard).join("")}</div>`;
-    $("library-reset").hidden = !library.query && !library.theme && !library.category;
+      : library.tab === "feishu" ? ledgerTable(shown) : `<div class="library-grid ${library.view === "list" ? "is-list" : ""}">${shown.map(libraryCard).join("")}</div>`;
+    $("library-reset").hidden = !library.query && !library.theme && !library.category && !library.source && !library.previewOnly && !library.filesOnly;
     $("library-pager").hidden = totalPages === 1;
     $("library-page").textContent = `第 ${library.page} / ${totalPages} 页`;
     $("library-prev").disabled = library.page <= 1;
@@ -194,7 +264,9 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
   }
 
   function showLibrary(hash, force) {
+    renderDatasetRoute();
     const tab = hash === "library-models" ? "model" : hash === "feishu-ledger" ? "feishu" : "dataset";
+    $("data-platform-title").innerHTML = {dataset:'Datasets <span>数据集</span>',model:'Models <span>模型库</span>',feishu:'Data ledger <span>资料台账</span>'}[tab];
     if (tab !== library.tab) Object.assign(library, { tab, theme: "", category: "", subcategory: "", page: 1 });
     for (const link of document.querySelectorAll("[data-library-tab]")) {
       if (link.dataset.libraryTab === tab) link.setAttribute("aria-current", "page");
@@ -205,39 +277,19 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     return loadLibrary(force);
   }
 
+  $("dataset-detail").addEventListener("click", event => {
+    const trigger = event.target.closest("[data-card-export]");
+    if (!trigger) return;
+    const item = library.data?.items.find(i=>i.id === trigger.dataset.cardExport);
+    if (!item) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(item,null,2)],{type:"application/json"}));
+    const link = document.createElement("a"); link.href=url; link.download="resource-card.json"; link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
   let activeDetailTrigger;
   function openLibraryItem(item, trigger) {
-    const source = linkURL(item.source_url);
-    const detail = linkURL(item.detail_url);
-    const reference = linkURL(item.reference_url);
-    const uses = list(item.use_cases).filter(Boolean);
-    const category = categoryOf(item)?.label;
-    const subcategory = subcategoryOf(item)?.label;
-    const fromFeishu = item.source === "feishu";
-    const assetId = item.asset_id || (item.id.startsWith("asset-") ? item.id : "");
-    const external = source ? `<a class="button button-secondary" href="${escape(source)}" target="_blank" rel="noopener noreferrer">${fromFeishu ? "飞书原记录" : "资料来源"} ↗</a>` : "";
-    const researchSource = reference && reference !== source ? `<a class="button button-secondary" href="${escape(reference)}" target="_blank" rel="noopener noreferrer">研究来源 ↗</a>` : "";
-    const details = assetId ? `<button type="button" class="button button-secondary" data-library-asset="${escape(assetId)}">查看服务器目录记录</button>`
-      : detail && detail !== source ? `<a class="button button-secondary" href="${escape(detail)}" target="_blank" rel="noopener noreferrer">资料详情 ↗</a>` : "";
-    const facts = [
-      ["来源", fromFeishu ? "公司数据与申请台账" : "服务器目录"],
-      ["资料角色", item.role],
-      ["来源状态", item.status],
-      [fromFeishu ? "台账读取日期" : "目录核对日期", formatDate(item.observed_at)],
-      ["已记录数量", item.count_label],
-      ["数量来源日期", item.count_label && (formatDate(item.count_observed_at) || "未注明")],
-      ["记录 ID", item.id],
-    ];
-    $("library-dialog-content").innerHTML = `<div class="document-kicker">${escape([...new Set([themeOf(item)?.label, category, subcategory].filter(Boolean))].join(" / "))}</div>
-      <h2 id="library-dialog-title">${escape(item.title)}</h2>
-      <p class="library-detail-summary">${escape(item.summary || "说明待补。")}</p>
-      ${uses.length ? `<h3>研究用途</h3><ul>${uses.map((use) => `<li>${escape(use)}</li>`).join("")}</ul>` : ""}
-      ${item.usage_note ? `<h3>使用条件</h3><p>${escape(item.usage_note)}</p>` : ""}
-      <dl class="library-detail-meta">${facts.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}</dl>
-      <div class="library-detail-links">${external}${researchSource}${details}</div>`;
     activeDetailTrigger = trigger;
-    $("library-dialog").showModal();
-    $("close-library-dialog").focus();
+    location.hash = `datasets/${encodeURIComponent(item.id)}`;
   }
 
   function focusDocumentHeading(heading) {
@@ -463,7 +515,9 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
   }
 
   function resetLibrary() {
-    Object.assign(library, { theme: "", category: "", subcategory: "", query: "", page: 1 });
+    Object.assign(library, { theme: "", category: "", subcategory: "", query: "", page: 1, source:"", previewOnly:false, filesOnly:false });
+    $("library-preview-only").checked = $("library-files-only").checked = false;
+    $("library-source").value = "";
     $("library-query").value = "";
     renderLibrary();
   }
@@ -480,6 +534,14 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       $(target).querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     });
   }
+  for (const [id,key] of [["library-preview-only","previewOnly"],["library-files-only","filesOnly"],["library-source","source"],["library-sort","sort"]]) {
+    $(id).addEventListener("change", event => { library[key] = event.target.type === "checkbox" ? event.target.checked : event.target.value; library.page=1; renderLibrary(); });
+  }
+  document.querySelectorAll("[data-library-view]").forEach(button => button.addEventListener("click", () => {
+    library.view = button.dataset.libraryView;
+    document.querySelectorAll("[data-library-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.libraryView===library.view)));
+    renderLibrary();
+  }));
   $("library-query").addEventListener("input", (event) => {
     library.query = event.target.value;
     library.page = 1;
@@ -555,7 +617,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       home.signature = null;
       clearInterval(home.timer);
       for (const label of document.querySelectorAll("[data-library-count]")) label.textContent = "";
-      for (const id of ["library-categories", "library-subcategories", "library-results", "workspace-documents", "library-dialog-content"]) $(id).replaceChildren();
+      for (const id of ["library-categories", "library-subcategories", "library-results", "workspace-documents", "library-dialog-content", "dataset-detail"]) $(id).replaceChildren();
       if ($("library-dialog").open) $("library-dialog").close();
       $("library-pager").hidden = true;
       $("home-team-status").textContent = "登录后查看团队进展";

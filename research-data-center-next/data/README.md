@@ -14,3 +14,25 @@ Agent 可读 `GET /api/platform/library`。`kind` 选择 `dataset` 或 `model`�
 数量必须带单位与范围。同一资源可能同时出现在服务器目录和飞书台账，统计独立资源前先核对版本和来源。飞书登记的个人授权、申请材料及私有盘路径留在原表。使用者引用自己可访问的证据和版本。
 
 业务成员可直接更正飞书分类和进展。门户优先读取同步缓存，也可读取随版本提供的快照。维护者可用 `tools/prepare_feishu_library.py` 和最新的四列导出重建快照，参数见 `--help`。脚本用导出时间更新台账读取日期，从现有快照继承同一记录、同一标题和同一数量的来源日期。新增或修改的数量需要另行核对来源日期，缺失时显示「未注明」。
+
+## Dataset Card 独立详情页
+
+列表链接为 `/#datasets/<原资源ID>`，介绍、文件、预览和使用指南都沿用该 ID。`dataset_cards.py` 把现有服务器说明和飞书记录投影为每条资源的 `card.metadata`；不根据名字合并资源。
+
+人工补充写在 `data/dataset-card-overrides.json` 的 `cards.<原资源ID>` 下。可维护字段为：`summary`（简短简介）、`description`（完整介绍）、`maintainer`、`version`、`license`、`languages`、`modalities`、`tasks`、`diseases`、`biological_models`、`model_architectures`、`collection`、`annotations`、`splits`、`limitations`、`citation`、`usage`。其中语言、模态、任务、疾病、生物模型及算法架构为字符串数组，其余为文字或 null。用 `evidence` 说明依据，`reviewed_at` 记录实际审核日期；`related_ids` 只填写已人工确认关联的原资源 ID，不做名称匹配。同步源暂时不可见的条目不会因编辑覆盖再次公开。
+
+正文与侧栏从同一份元数据渲染。重要的采集方式、标注、划分、规模、语言、疾病及限制直接进入介绍正文。未知信息保留 null 或空数组，不能用目录日期替代版本。Coswara 提供一条编辑示例，未核验字段仍为空。其余条目继承既有说明，后续逐条补齐研究内容；界面改版不代表完成所有资料的学术核验。
+
+`GET /api/platform/library/<ID>` 返回单条结构化资料，`GET /api/platform/library/<ID>/README.md` 返回含 YAML 元数据的 README，沿用业务 API 认证。此导出借鉴 Hugging Face Card 结构，尚不保证其 task_categories 等自定义中文标签符合 HF 发布词表；不是自动上传或发布到 Hugging Face。
+
+当前文件页只展示已发布的目录位置与版本信息，不扫描文件系统；无逐文件清单时明确显示缺失。预览页不伪造样例、不读取原始受限数据。元数据 JSON 可在详情页下载，普通页面没有后台变更日志。
+
+### 2026-11-30 清单与真实预览
+
+本次按用户提供的 80 条资料清单更新对应资料卡的简介、规模、许可与使用限制。原有 69 条飞书记录保留 ID，新增 11 条清单记录在 `library-supplement.json` 中使用固定 `inventory-*` ID。它们属于用户提供的资料清单，不冒充实时飞书记录。新增记录使用现有分类；源记录重复不自动合并。
+
+35 份文件列表及 7 组格式/字段示例来自服务器只读检查。`files` 只保存文件名、字节数和类型，`files_checked_at` 为实际抽查日期；最多读取顶层 100 项。`preview.rows` 为音频参数或文件示例，`preview.schemas` 为真实表头。它们不是全部样本统计，展示编号不对应真实参与者 ID。HFrEF 的标签表无表头，不能将第一条数据误当字段名称。
+
+`data/dataset-previews/coswara-cough.wav` 是从 Coswara 20200413 归档读取的完整咳嗽 WAV，约 7.06 秒。按 CC BY 4.0 保留 Coswara / Indian Institute of Science 署名及官方来源链接；不附带参与者编号、位置、健康记录。摘要在对应 preview 的 `audio_sha256`。通过 `/api/platform/library/<ID>/preview/<允许文件名>` 提供，沿用 API 认证，只接受该卡列出的样例文件；不会打开任意服务器路径。其他受限库没有开放录音试听。
+
+目录文件、归档元数据和 WAV 文件头均为只读检查；没有远端解压落盘、删除、移动、修改权限或运行模型。文件可读不代表许可允许二次发布。MiDasheng 目录仍受限，不生成伪文件清单。冷盘归档仅列目录，不遍历解包大文件。

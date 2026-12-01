@@ -22,3 +22,7 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 - 成员工作区和成员共享区的普通新文件默认可互读。持续维护与实机测试见[新建文献长期互读](experiments/2026-11-23-new-document-readability.md)。
 - 服务器资源页在 `/#servers`。实时账号表由 `static/gpu-accounts.js` 从逐卡进程快照汇总，`compute_history.py` 生成按服务器和账号统计的周报与月报。采样口径见[算力历史与报表](docs/portal-history.md#算力历史与报表)。
 - 运维读取[部署与恢复](deploy/SHARED-MANAGEMENT-OPERATIONS.md)、[监控细节及历史说明](docs/portal-history.md)。活跃 SQLite 在本机磁盘，服务继续绑定回环地址。
+
+数据资料现支持 `/#datasets/<资源ID>` 独立阅读页：上方为真实格式预览，正文采用 README 结构，右侧集中展示元数据。编辑方式、清单来源和音频样例边界见 [Dataset Card 共读说明](data/README.md#dataset-card-独立详情页)。
+
+数据集与模型页沿用平台原有导航和主题配色，资料区采用紧凑列表与独立详情布局，支持研究方向、样例、文件清单和来源筛选，以及名称/更新时间排序、网格/列表切换。资料区样式集中在 `static/dataset-hub.css`，仅对数据资料库生效；底色、文字和强调色复用 `static/platform-theme.css`，不单独设置页面主题；布局和交互分别在 `static/index.html` 与 `static/workspace.js` 中维护。卡片只展示已有规模和记录日期，不填充下载量、点赞等虚构指标。
