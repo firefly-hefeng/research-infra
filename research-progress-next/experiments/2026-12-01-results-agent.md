@@ -36,10 +36,10 @@
 ## 已完成的正式发布
 
 - 门户不可变发行目录为 `/opt/research-data-center/releases/7ff24a6`，正式 `/api/platform/library` 已返回 21 个模型条目。新增的 9 个 `inventory-model-*` 条目全部可见，数据集、模型和飞书记录合计 318 条；于翔的数据卡路由、转义、预览和导航测试通过。
-- 团队进度已切换为与工作台一致的深色侧边栏，保留项目搜索、进度子导航和移动横向导航。正式 `/progress/#research` 可读到 6 个方向、21 个项目及本版证据状态。
+- 团队进度已切换为与工作台一致的深色侧边栏，保留项目搜索、进度子导航和移动横向导航。正式 `/progress/#research` 可读到 6 个方向、21 个项目、1,101 条来源及本版证据状态；1440、390、320 px 真实浏览器检查均无横向溢出，5 张方向代表图均加载，项目原图和完整报告下载通过。
 - 扫描器的元数据和来源限额、断点续扫语义及 weekly worker 内存配置已更新。101 首次扫描实际运行时 `MemoryCurrent=1462706176`，未再出现此前的 status 137 内存终止。
-- 101 已完成 134 个根目录的扫描，47 已完成 51 个；101 的快照约 8.2 MiB，47 的快照约 113 MiB。正式 DeepSeek `deepseek-v4-pro` 首次自动版 revision 为 `cad4aa3cb2606e694afe6c45864a1d131f0a64ab219a996c802ae422f18e9362`，`review_status=automatic`，1 个项目更新、1 条新来源，状态回执 `ready`。项目 H-ID 按原表归并映射后通过来源校验。
-- `research-results-scan.timer` 和 `research-results-weekly.timer` 均已启用，服务器时区为 CST，下次分别为周一 08:30 和 09:20。进度、门户和 MLflow 回环健康检查通过；公网未登录的成果 JSON 和 ZIP 均返回 401。
+- 最新快照中，101 完成 86 个根目录、3,876,891 次文件遍历和 8,912 条限额后来源，47 完成 51 个根目录、1,853,693 次文件遍历和 4,391 条限额后来源；快照分别为 8,518,035 和 3,588,524 字节。正式 DeepSeek `deepseek-v4-pro` 最新自动版 revision 为 `076934c106903e90389d8083c0532c2ac15fb020c26fa7784bd2d756d5fc2d1a`，`review_status=automatic`，2 个项目更新、2 条新来源，输入指纹 `67431df5e6d1f53ddf3043c53c430907e5caecec99f00f8d1113bd5753c19ed3`，状态回执 `ready`，扫描截止 `2026-12-01T12:06:55+00:00`。项目 H-ID 按原表归并映射后通过来源校验。
+- `research-results-scan.timer` 和 `research-results-weekly.timer` 均已启用，服务器时区为 CST，下次分别为周一 08:30 和 09:20。进度、门户、文献和 MLflow 回环健康检查通过；公网未登录的成果 JSON 和 ZIP 均返回 401。
 
 ## 边界与待办
 
