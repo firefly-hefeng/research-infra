@@ -19,6 +19,6 @@ ProtectHome=true
 ReadWritePaths=/var/lib/rmp-results-agent /data/share/public/rmp/.research-results-agent
 Nice=10
 IOSchedulingClass=idle
-MemoryMax=20G
+MemoryMax=22G
 CPUQuota=100%
 TimeoutStartSec=90min
