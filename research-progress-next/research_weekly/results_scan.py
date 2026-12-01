@@ -137,7 +137,7 @@ def atomic_gzip_stream(path, metadata, checkpoints):
                 packed.write(json.dumps(metadata["coverage"], ensure_ascii=False, allow_nan=False,
                                         separators=(",", ":")).encode())
                 packed.write(b',"ended_at":')
-                packed.write(json.dumps({"ended_at": metadata["ended_at"]}, separators=(",", ":")).encode())
+                packed.write(json.dumps(metadata["ended_at"], separators=(",", ":")).encode())
                 packed.write(b"}")
         os.replace(temporary, path)
     finally:
@@ -157,13 +157,18 @@ def scan(registry_path, node, cache_path, output):
     Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(cache_path)
     connection.execute("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER, sha256 TEXT)").close()
-    checkpoint_dir = Path(registry.get("checkpoint_dir", str(Path(output).parent / "checkpoints")))
+    output = Path(output)
+    checkpoint_dir = Path(registry.get("checkpoint_dir", str(output.parent / "checkpoints")))
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    in_progress = checkpoint_dir / ".scan-in-progress"
+    resume = in_progress.exists()
+    if not resume:
+        in_progress.write_text(started + "\n", encoding="utf-8")
     checkpoints, seen, source_count = [], 0, 0
     for index, spec in enumerate(registry.get("roots", [])):
         checkpoint = checkpoint_dir / (f"{index:04d}-" + digest((spec["project_id"] + spec["path"]).encode())[:16] + ".json.gz")
         completed = checkpoint.with_suffix(".done")
-        if checkpoint.is_file() and not completed.exists():
+        if resume and checkpoint.is_file():
             previous = json.loads(gzip.decompress(checkpoint.read_bytes()))
             seen = max(seen, previous.get("coverage", {}).get("files_seen", 0))
             source_count += len(previous.get("sources", []))
@@ -256,7 +261,8 @@ def scan(registry_path, node, cache_path, output):
                              "max_text_bytes": max_text_bytes, "max_metadata_per_root": max_metadata_per_root,
                              "max_sources_per_root": max_sources_per_root,
                              "files_seen": seen, "source_count": source_count}}
-    atomic_gzip_stream(Path(output), metadata, checkpoints)
+    atomic_gzip_stream(output, metadata, checkpoints)
+    in_progress.unlink()
     if seen <= 10000:
         roots = [json.loads(gzip.decompress(path.read_bytes())) for path in checkpoints]
     else:

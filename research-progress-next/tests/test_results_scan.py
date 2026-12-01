@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 from research_weekly.results_scan import scan
 
@@ -30,8 +31,9 @@ class ResultsScan(unittest.TestCase):
             self.assertEqual(len(first["roots"][0]["files"]), 2)
             self.assertEqual(len(first["roots"][0]["sources"]), 2)
             self.assertTrue(all("patient" not in source["path"] for source in first["roots"][0]["sources"]))
-            packed = gzip.decompress(output.read_bytes())
-            self.assertEqual(json.loads(packed)["coverage"]["source_count"], 2)
+            packed = json.loads(gzip.decompress(output.read_bytes()))
+            self.assertEqual(packed["coverage"]["source_count"], 2)
+            self.assertIsInstance(packed["ended_at"], str)
             (project / "new-result.json").write_text('{"metric":"AUC 0.82"}', encoding="utf-8")
             second = scan(registry, "test", cache, output)
             self.assertEqual(second["coverage"]["source_count"], 3)
@@ -41,6 +43,27 @@ class ResultsScan(unittest.TestCase):
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM files").fetchone()[0], 3)
             finally:
                 connection.close()
+
+    def test_interrupted_run_resumes_without_hiding_later_scheduled_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            project.mkdir()
+            (project / "result-0.json").write_text('{"metric":0}', encoding="utf-8")
+            registry = Path(tmp) / "registry.json"
+            registry.write_text(json.dumps({"allowed_prefixes": [tmp],
+                "roots": [{"project_id": "p", "path": str(project), "audience": "team"}]}), encoding="utf-8")
+            cache, output = Path(tmp) / "cache.sqlite3", Path(tmp) / "snapshot.json.gz"
+            scan(registry, "test", cache, output)
+            (project / "result-1.json").write_text('{"metric":1}', encoding="utf-8")
+            with mock.patch("research_weekly.results_scan.atomic_gzip_stream", side_effect=OSError("interrupted")):
+                with self.assertRaises(OSError):
+                    scan(registry, "test", cache, output)
+            (project / "result-2.json").write_text('{"metric":2}', encoding="utf-8")
+            resumed = scan(registry, "test", cache, output)
+            self.assertEqual(resumed["coverage"]["source_count"], 2)
+            self.assertFalse((output.parent / "checkpoints" / ".scan-in-progress").exists())
+            fresh = scan(registry, "test", cache, output)
+            self.assertEqual(fresh["coverage"]["source_count"], 3)
 
     def test_rejects_outside_root_and_hashes_large_file_completely(self):
         with tempfile.TemporaryDirectory() as tmp:
