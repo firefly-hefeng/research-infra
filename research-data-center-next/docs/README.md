@@ -1,6 +1,6 @@
 # 科研平台使用指南
 
-[现行平台设计](https://github.com/firefly-hefeng/research-infra/tree/main/docs/design) · [成员代码运行与资源管理规范](https://github.com/firefly-hefeng/research-infra/blob/main/docs/design/run-management.md)。本页保留业务使用入口。
+[现行平台设计](https://github.com/firefly-hefeng/research-infra/tree/main/docs/design) · [成员代码运行与资源管理规范](https://github.com/firefly-hefeng/research-infra/blob/main/docs/guides/run-management.md)。本页保留业务使用入口。
 
 | 我要做什么 | 入口 |
 | --- | --- |

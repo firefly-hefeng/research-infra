@@ -1,6 +1,6 @@
 # 科研管理平台使用与维护说明
 
-[现行设计与架构图](design/README.md) · [成员代码运行与管理规范](design/run-management.md) · [维护资料索引](README.md)。
+[现行设计与架构图](design/README.md) · [成员代码运行与管理规范](guides/run-management.md) · [维护资料索引](README.md)。
 
 [仓库 README](../README.md) · [科研工作台](https://rmp.wuwangwo.top/) · [本地开发](../dev/README.md)
 

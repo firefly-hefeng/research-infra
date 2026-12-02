@@ -74,9 +74,9 @@ ionice -c3 nice -n 15 sha256sum -- "$WEIGHT"
 
 发现问题后登记节点、挂载、项目或 Run ID、样本时间、文件身份、完整哈希、用途、占用、引用检查及负责人决定。先处理可能导致写盘失败的容量风险，再处理有证据的无效重复。生产文件、权限与进程的变更由负责人另行执行。
 
-![热盘余量与中间文件的两种容量口径](compute/evidence/storage-audit.png)
+![热盘余量与中间文件的两种容量口径](../design/compute/evidence/storage-audit.png)
 
-图 2　A 使用 16:00 的挂载余量。B 对比首次观察到的文件长度与已分配块；同日复查确认四个特征文件仍在使用。[匿名核查数据](compute/evidence/2026-12-02-storage.json) · [绘图脚本](compute/evidence/plot-storage.py) · [矢量图](compute/evidence/storage-audit.pdf)
+图 2　A 使用 16:00 的挂载余量。B 对比首次观察到的文件长度与已分配块；同日复查确认四个特征文件仍在使用。[匿名核查数据](../design/compute/evidence/2026-12-02-storage.json) · [绘图脚本](../design/compute/evidence/plot-storage.py) · [矢量图](../design/compute/evidence/storage-audit.pdf)
 
 ## 项目目录批量核查与存储约定（2026 年 12 月 2 日）
 
@@ -105,7 +105,7 @@ ionice -c3 nice -n 15 sha256sum -- "$WEIGHT"
 
 项目负责人处理上述情况时，先写明“哪份是权威输入、谁还在用、哪些可以重建”，再登记保留或迁移决定。维护人验证新位置可读、摘要一致、旧引用可恢复后，另行执行获准的变更。项目卡中的容量与重复清单提供查证依据，不自动清理文件。
 
-仓库保留[本轮匿名核查摘要](compute/evidence/2026-12-02-project-directories.json)，团队成员可从[项目卡](https://rmp.wuwangwo.top/progress/#team)核对实际路径、节点和时间。
+仓库保留[本轮匿名核查摘要](../design/compute/evidence/2026-12-02-project-directories.json)，团队成员可从[项目卡](https://rmp.wuwangwo.top/progress/#team)核对实际路径、节点和时间。
 
 ## 交接时依次核对
 
@@ -114,4 +114,4 @@ ionice -c3 nice -n 15 sha256sum -- "$WEIGHT"
 - **平台维护人**核对共享挂载身份、可用空间、账号与采样覆盖；容量压力时先定位写入源和影响范围。跨项目迁移须验证其他消费者仍能读取原版本。
 - **接手人**使用普通成员身份从项目卡打开实验本，核对同一运行的输入与评测条件；用小样或已约定的恢复检查验证能继续工作。
 
-[平台设计总览](README.md) · [数据目录](data/catalog.md) · [电子实验本](progress/notebooks.md) · [计算资源中心](compute/README.md)
+[平台设计总览](../design/README.md) · [数据目录](../design/data/README.md) · [电子实验本](../../research-progress-next/docs/eln-design.md) · [计算资源中心](../design/compute/README.md)

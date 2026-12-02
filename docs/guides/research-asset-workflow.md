@@ -22,7 +22,7 @@
 
 **项目的最小证据链。** 项目 ID → 实验问题 → 来源站点与 Run ID（或原始分析报告）→ Git 修订和固定输入 → 指标原表与图 → 负责人确认的结论。一位未参与实验的组员应能沿这条链回答“用了哪一版、怎样测、与谁比、限制在哪里”。
 
-[飞书项目主表](https://wcn5kauqqbj1.feishu.cn/base/XIVwbtMQ8aooPvsIgoBcVWBoncd?table=tblsbLoOmK401eac&view=vewzQJi3fo) · [项目卡](https://rmp.wuwangwo.top/progress/#team) · [实验本与追踪](progress/notebooks.md) · [成员代码运行规范](run-management.md)
+[飞书项目主表](https://wcn5kauqqbj1.feishu.cn/base/XIVwbtMQ8aooPvsIgoBcVWBoncd?table=tblsbLoOmK401eac&view=vewzQJi3fo) · [项目卡](https://rmp.wuwangwo.top/progress/#team) · [实验本与追踪](../../research-progress-next/docs/eln-design.md) · [成员代码运行规范](run-management.md)
 
 ## 二、先决定资料应走哪条路
 
@@ -36,7 +36,7 @@
 
 另有一种有明确写入授权的方式：经管理员预建专属可写资源目录，且资源允许在该范围共享时，按共享工作流写入 `<slug>/releases/<version>/`。上传时用 `.uploading` 标记，写完关闭写入、移除自己的标记并交接说明。维护人仍须核验并更新目录。普通成员默认走 incoming。查历史资产时以资料卡实际位置为准，目录布局可能沿用旧版。
 
-[数据与模型目录](https://rmp.wuwangwo.top/#data-platform) · [飞书申请台账与目录的关系](data/ledger.md) · [有写入授权时的共享流程](../../research-data-center-next/docs/storage-catalog-workflow.md)
+[数据与模型目录](https://rmp.wuwangwo.top/#data-platform) · [飞书申请台账与目录的关系](../design/data/README.md) · [有写入授权时的共享流程](../../research-data-center-next/docs/storage-catalog-workflow.md)
 
 ## 三、普通成员如何提交
 

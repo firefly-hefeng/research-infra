@@ -1,6 +1,6 @@
 # 本地页面开发
 
-[平台架构与线上边界](../docs/design/README.md) · [服务器运行规范](../docs/design/run-management.md)。本地开发入口用于联调与演示。
+[平台架构与线上边界](../docs/design/README.md) · [服务器运行规范](../docs/guides/run-management.md)。本地开发入口用于联调与演示。
 
 在仓库根目录运行（Windows / Python 3.11）：
 

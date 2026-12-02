@@ -1,6 +1,6 @@
 # 科研管理平台
 
-从[科研工作台](https://rmp.wuwangwo.top/)进入。使用平台请查[现行设计总览和四个中心分册](docs/design/README.md)；运行训练前请读[成员代码运行与计算资源管理规范](docs/design/run-management.md)。查找历史方案、部署资料或维护协议可从[文档索引](docs/README.md)进入。
+从[科研工作台](https://rmp.wuwangwo.top/)进入。了解系统请从[平台总体设计与四个模块目录](docs/design/README.md)开始；运行训练前请读[成员代码运行与计算资源管理规范](docs/guides/run-management.md)。查找历史方案、部署资料或维护协议可从[文档索引](docs/README.md)进入。
 
 ## 当前系统部署与代码边界
 
@@ -19,10 +19,10 @@
 | --- | --- |
 | 快速启动本地只读演示数据与三个业务应用 | [本地开发与停止方式](dev/README.md)；服务配置、测试和维护入口在各模块 README。 |
 | 阅读全平台接口与授权范围 | [Agent 手册](research-data-center-next/docs/agent-guide.md)、[模块速查](research-data-center-next/docs/agent-modules.md)、[回环 MCP](research-data-center-next/docs/platform-mcp.md)。 |
-| 核对项目分类、结果和训练记录 | [项目卡维护](research-progress-next/docs/project-card-agent.md)、[模块协作设计](research-progress-next/docs/three-agent-design.md)、[实验本接入](research-progress-next/deploy/knowledge/mlflow.md)。 |
-| 管理共享资产和重复权重 | [共享存储工作流](research-data-center-next/docs/storage-catalog-workflow.md)、[运行规范和实测案例](docs/design/run-management.md)。 |
+| 核对项目分类、结果和训练记录 | [团队进度设计](docs/design/progress/README.md)、[进度总览与项目卡](docs/design/progress/taxonomy.md)、[实验本接入](research-progress-next/deploy/knowledge/mlflow.md)。 |
+| 管理共享资产和重复权重 | [共享存储工作流](research-data-center-next/docs/storage-catalog-workflow.md)、[运行规范和实测案例](docs/guides/run-management.md)。 |
 | 查证研究协作与评审职责 | [基础学术委员会](research-data-center-next/docs/research-council.md)、[科研基础设施联合评审](research-data-center-next/docs/research-infrastructure.md)。 |
 
 ## 文档怎样跟随系统更新
 
-修改入口、对象 ID、读写边界或恢复流程时，同一变更应更新对应模块 README 和设计分册。项目分类以指定飞书主表为准。代码实现、生产实测和未来设计分别标注；实验和运维证据写入各模块的带日期记录。历史目录 `research-data-center/` 保留一期实现，现行门户代码位于 `research-data-center-next/`。研究原件、生产数据、凭据与完整成员路径留在获准访问的位置。
+修改入口、对象 ID、读写边界或恢复流程时，同一变更应更新对应模块 README 和设计文档。项目分类以指定飞书主表为准。代码实现、生产实测和未来设计分别标注；实验和运维证据写入各模块的带日期记录。历史目录 `research-data-center/` 保留一期实现，现行门户代码位于 `research-data-center-next/`。研究原件、生产数据、凭据与完整成员路径留在获准访问的位置。

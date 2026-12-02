@@ -1,6 +1,6 @@
 # 科研资源门户
 
-[数据中心设计](../docs/design/data/README.md) · [计算资源中心设计](../docs/design/compute/README.md) · [成员运行规范](../docs/design/run-management.md)。门户同时承载这两个业务中心，文献和进度使用独立服务。
+[数据管理设计](../docs/design/data/README.md) · [服务器资源设计](../docs/design/compute/README.md) · [成员运行规范](../docs/guides/run-management.md)。门户同时承载这两个业务中心，文献和进度使用独立服务。
 
 [使用入口](docs/README.md) · [数据与模型](docs/data/README.md) · [团队方向与进展](docs/progress/README.md) · [基础学术委员会](docs/research-council.md)
 

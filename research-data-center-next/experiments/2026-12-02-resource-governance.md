@@ -18,4 +18,4 @@
 | 大型中间分片 | 首见四个 .part.npy 合计逻辑 89.4 GiB，实际分配 49.7 GiB；16:10 改为最终文件名、inode 一致，实际占用 89.4 GiB，均有四个 PID 映射。 | 这些文件在观测窗口完成写入并被下游读取。按后缀判断可回收会误伤在用任务。 |
 | 稀疏文件 | 一个 .ranges 逻辑 44.72 GiB，实际分配约 1.14 GiB。 | 文件长度与当前占盘应分别报告。复核当时未见打开进程，后续依赖仍需负责人确认。 |
 
-具体覆盖、时间、摘要与二次观测见[匿名实测清单](../../docs/design/compute/evidence/2026-12-02-storage.json)。[成员运行规范](../../docs/design/run-management.md)给出复核命令、启动预算和处置流程。图表可在具备中文字体和 Matplotlib 的环境执行[绘图脚本](../../docs/design/compute/evidence/plot-storage.py)重建。飞书运行规范的团队附录保留核查时的准确路径。
+具体覆盖、时间、摘要与二次观测见[匿名实测清单](../../docs/design/compute/evidence/2026-12-02-storage.json)。[成员运行规范](../../docs/guides/run-management.md)给出复核命令、启动预算和处置流程。图表可在具备中文字体和 Matplotlib 的环境执行[绘图脚本](../../docs/design/compute/evidence/plot-storage.py)重建。飞书运行规范的团队附录保留核查时的准确路径。
