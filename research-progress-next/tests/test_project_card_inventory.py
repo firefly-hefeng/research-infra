@@ -1,3 +1,4 @@
+import gzip
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -65,10 +66,10 @@ def test_owned_sheets_preserve_original_parts_manual_formula_and_staging(project
     with ZipFile(target, "a") as zipped:
         zipped.writestr("xl/customOpaque.bin", b"Preserve me")
     original = target.read_bytes()
-    def evidence(_cfg, ids, aliases):
+    def evidence(_cfg, ids, aliases, previous):
         assert ids == {"P"}
         assert aliases == {"H-03": "P"}
-        return {"P": ["本批基准结果为 0。"]}
+        return {"P": {"items": [{"text": "本批基准结果为 0。", "host": "47", "date": "2026-12-01"}]}}
     monkeypatch.setattr(inventory, "project_evidence", evidence)
     staged = target.with_name("review.xlsx")
     result = inventory.refresh_inventory(cfg, output=staged)
@@ -79,7 +80,7 @@ def test_owned_sheets_preserve_original_parts_manual_formula_and_staging(project
             assert new.read(path) == old.read(path)
     card = rows(staged, "项目卡片")[0]
     assert card["progress"] == "=1+1"
-    assert json.loads(card["results"]) == ["登记结果", "扫描摘录 · 本批基准结果为 0。"]
+    assert json.loads(card["results"]) == ["登记结果", "扫描摘录（节点 47，2026-12-01） · 本批基准结果为 0。"]
     book = load_workbook(staged)
     assert book["团队补充"]["C4"].data_type == "f"
     assert book["项目卡片"]["K4"].data_type == "s"
@@ -164,3 +165,45 @@ def test_conflicting_candidates_cannot_claim_formal_projects():
     records = [dict(id="H", project_id="P"), dict(id="H", project_id="Q"), dict(id="Q", project_id="P"),
                dict(id="X", project_id="P"), dict(id="Y", project_id="retired")]
     assert inventory._aliases(records, {"records": [{"id": "X", "project_id": "P"}]}, projects) == {"X": "P"}
+
+
+def test_scan_coverage_and_retained_readings_follow_their_own_roots(project):
+    cfg, workbook, _ = project
+    file = workbook.parent / "node.gz"
+    cfg["results_agent"] = {"snapshots": [str(file)]}
+    old = "在相同的开发集上，迁移前后的两组验证结果一致。"
+    new = "在第二批留出数据上，新版本的验证误差低于基线。"
+    def scan(date, a, b):
+        def root(name, state, text):
+            return {"root": "/registered/" + name, "project_id": "P", "status": state, "sources": [
+                {"path": "/registered/" + name + "/README.md", "status": "verified",
+                 "sha256": "f"*64, "text": "1: " + text + "\n2: 请使用 python train.py --result 来验证结果。"
+                          "\n3: 数据集结果请见目录【/data/users/foo】的最新验证。"}]}
+        raw = {"host": "47", "ended_at": date + "T12:00:00Z", "roots": [root("a", a, old), root("b", b, new)]}
+        file.write_bytes(gzip.compress(json.dumps(raw).encode()))
+    scan("2026-12-01", "scanned", "rejected")
+    inventory.refresh_inventory(cfg)
+    def output():
+        row = rows(workbook, "项目卡片")[0]
+        return row["coverage"], json.loads(row["results"])
+    coverage, results = output()
+    assert "未读 1 个" in coverage and "节点 47" in coverage
+    assert results == ["扫描摘录（节点 47，2026-12-01） · " + old]
+    scan("2026-12-02", "rejected", "scanned")
+    inventory.refresh_inventory(cfg)
+    assert output()[1] == ["扫描摘录（节点 47，2026-12-02） · " + new,
+                           "历史摘录，本次未重新核实（节点 47，2026-12-01） · " + old]
+    assert not inventory.refresh_inventory(cfg)["changed"]
+    scan("2026-12-03", "rejected", "rejected")
+    inventory.refresh_inventory(cfg)
+    coverage, results = output()
+    assert "未读 2 个" in coverage and len(results) == 2
+    assert all(x.startswith("历史摘录") for x in results)
+    before = workbook.read_bytes()
+    file.write_bytes(b"invalid snapshot")
+    with pytest.raises(gzip.BadGzipFile):
+        inventory.refresh_inventory(cfg)
+    file.unlink()
+    with pytest.raises(FileNotFoundError):
+        inventory.refresh_inventory(cfg)
+    assert workbook.read_bytes() == before

@@ -1,5 +1,5 @@
 """Select attributable project findings from the node scanner's team-text snapshots."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -17,6 +17,25 @@ _PRIVATE_OR_PATH = re.compile(
     r"bearer\s|sk-[a-z0-9]{12,}|hf_[a-z0-9]{12,}|[\w.+-]+@[\w.-]+\.[A-Z]{2,})", re.I)
 
 
+# Raw training instructions and pasted file listings are not project findings.
+_TECHNICAL_LINE = re.compile(
+    r"(?:[/\\~`|{}<>$]|--[a-z]|\b(?:python[23]?|pip|bash|sudo|torchrun|conda|"
+    r"chmod|export|wget|curl|git clone|nan|inf(?:inity)?)\b|\.(?:py|sh|jsonl?|ya?ml|ckpt|pth|log|csv|tsv)\b|"
+    r"\b(?:[\w.]+_[\w.]+)\s*=|(?:命令|运行脚本|配置文件|示例代码|示例用法)|\*\*|�)", re.I)
+_FINDING = re.compile(
+    r"结果|达到|降[低至到]|升[高至到]|提高|提升|下降|一致|差异|误差|未通过|通过了|"
+    r"超过|优于|低于|高于|未观察到|发现|表明|显示|未见|"
+    r"\b(?:achieved|reached|improved|decreased|increased|outperformed|matched|observed|failed|remained)\b", re.I)
+
+
+def _readable(line):
+    return (isinstance(line, str) and 14 <= len(line) <= 350
+            and not line.startswith(("#", "!", "*", "[", "="))
+            and bool(re.search(r"[。！？.!?][”’）)]?$", line))
+            and bool(METRIC.search(line) and _FINDING.search(line))
+            and not (_TECHNICAL_LINE.search(line) or SENSITIVE.search(line) or _PRIVATE_OR_PATH.search(line)))
+
+
 def _excerpt_lines(source):
     if (source.get("status") != "verified" or not source.get("sha256")
             or Path(source.get("path", "")).suffix.lower() not in {".md", ".txt", ".rst"}):
@@ -27,9 +46,7 @@ def _excerpt_lines(source):
         if not match:
             continue
         line = match[1].removeprefix("- ").strip()
-        if (14 <= len(line) <= 350 and not line.startswith(("#", "`", "|", "{", "[", ">"))
-                and METRIC.search(line) and re.search(r"[。.!！？；;：:]", line)
-                and not SENSITIVE.search(line) and not _PRIVATE_OR_PATH.search(line)):
+        if _readable(line):
             yield line
 
 
@@ -54,22 +71,54 @@ def _selection(cfg, pid, candidates):
     return result
 
 
-def project_evidence(cfg, project_ids, aliases):
-    """Read registered node snapshots only; leave conflicted assignments for review."""
-    found = defaultdict(list)
+def project_evidence(cfg, project_ids, aliases, previous=None):
+    """Merge per-root findings and coverage. Keep whole-snapshot read errors fatal."""
+    found, counts, incomplete = defaultdict(dict), defaultdict(dict), defaultdict(set)
     for path in cfg.get("results_agent", {}).get("snapshots", []):
         snapshot = read_snapshot(path)
+        host = str(snapshot.get("host") or "")
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", host):
+            host = "未登记"
+        stamp = str(snapshot.get("ended_at") or snapshot.get("started_at") or "")[:10]
+        date = stamp if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stamp) else "日期未登记"
+        if not isinstance(snapshot["roots"], list):
+            raise ValueError("节点扫描快照缺少目录清单")
         for root in snapshot["roots"]:
             raw = root.get("project_id")
             pid = raw if raw in project_ids else aliases.get(raw)
             if pid not in project_ids:
                 continue
-            if root.get("status") not in {"scanned", "partial"}:
-                raise ValueError("项目的登记目录不可读，保留上次发布的盘点")
+            state = root["status"]
+            if state not in {"scanned", "partial", "rejected"}:
+                raise ValueError("节点扫描快照中的目录状态无效")
+            counts[pid].setdefault((host, date), Counter())[state] += 1
+            # The same project can have readable and unavailable directories on one node.
+            root_id = sha256((host + "\0" + str(root.get("root") or "")).encode()).hexdigest()
+            if state != "scanned":
+                incomplete[pid].add(root_id)
+            if state == "rejected":
+                continue
             for source in root.get("sources", []):
                 for line in _excerpt_lines(source):
-                    if line not in found[pid] and len(found[pid]) < 32:
-                        found[pid].append(line)
+                    if len(found[pid]) < 32:
+                        found[pid].setdefault(line, dict(text=line, root=root_id, host=host, date=date))
     use_model = cfg.get("project_cards", {}).get("mode") == "api"
-    return {pid: _selection(cfg, pid, values) if use_model else values[:2]
-            for pid, values in found.items() if values}
+    projects = {}
+    for pid, groups in counts.items():
+        candidates = list(found[pid])
+        selected = _selection(cfg, pid, candidates) if candidates and use_model else candidates[:2]
+        items = [found[pid][line] for line in selected]
+        for prior in (previous or {}).get(pid, []):
+            if (incomplete[pid] and (prior.get("root") in incomplete[pid] or not prior.get("root"))
+                    and prior.get("text") not in candidates and _readable(prior.get("text"))):
+                items.append({**prior, "retained": True})
+        notes = [f"节点 {host}（{date}）已读 {n['scanned']} 个、部分可读 {n['partial']} 个、"
+                 f"未读 {n['rejected']} 个目录" for (host, date), n in sorted(groups.items())]
+        projects[pid] = {"items": items, "coverage": "目录扫描：" + "；".join(notes)}
+    return projects
+
+
+def evidence_caption(item):
+    origin = f"节点 {item['host']}，{item['date']}"
+    status = "历史摘录，本次未重新核实" if item.get("retained") else "扫描摘录"
+    return f"{status}（{origin}） · {item['text']}"

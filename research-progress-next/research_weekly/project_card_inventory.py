@@ -16,7 +16,7 @@ from .core import atomic_write_bytes, child, locked, read_text
 from .eln_api import load_registry, registry_root
 from .experiment_observations import _database
 from .project_card_observations import collect_observations
-from .project_inventory_evidence import project_evidence
+from .project_inventory_evidence import evidence_caption, project_evidence
 from .project_card_workbook import NOTE, SHEETS, update_parts
 from .research_results import EDITION
 
@@ -88,6 +88,7 @@ def _seed_tables(raw):
                         records.append({**row, "row": index})
             tables.append(records)
         previous = set()
+        scan_items = {}
         observed = defaultdict(set)
         for name in ("项目卡片", "卡片实验"):
             if name not in book.sheetnames:
@@ -100,12 +101,19 @@ def _seed_tables(raw):
                 row = dict(zip(columns, values))
                 if name == "项目卡片":
                     previous.update(json.loads(row.get("sources") or "[]"))
+                    if row.get("scan_evidence"):
+                        scan_items[row["project_id"]] = json.loads(row["scan_evidence"])
+                    else:
+                        # Earlier workbooks only recorded project-level snippets without scan timestamps.
+                        scan_items[row["project_id"]] = [
+                            {"text": text.removeprefix("扫描摘录 · "), "host": "未登记", "date": "日期未登记"}
+                            for text in json.loads(row.get("results") or "[]") if text.startswith("扫描摘录 · ")]
                 else:
                     source = (row.get("source_kind") or "").split("+")
                     previous.update(source)
                     if "observation" in source:
                         observed[row["project_id"]].add(row["experiment_id"])
-        return tables[0], tables[1], previous, observed
+        return tables[0], tables[1], previous, observed, scan_items
     finally:
         book.close()
 
@@ -264,7 +272,7 @@ def refresh_inventory(cfg, *, output=None):
     target = Path(output) if output is not None else canonical
     with locked(cfg, "project-card-inventory"):
         original = canonical.read_bytes() if canonical.is_file() else _empty_seed()
-        candidates, material_rows, previous, old_observed = _seed_tables(original)
+        candidates, material_rows, previous, old_observed, previous_scans = _seed_tables(original)
         framework = team_framework.read(cfg)
         if framework["state"] != "ready":
             raise ValueError("飞书人工主表缺失或无法核验，保留上一版盘点")
@@ -299,7 +307,7 @@ def refresh_inventory(cfg, *, output=None):
             raise ValueError("原盘点使用的扫描快照缺失，保留上一版盘点")
         if snapshots:
             sources.append("snapshots")
-        scan_evidence = project_evidence(cfg, set(projects), aliases)
+        scan_evidence = project_evidence(cfg, set(projects), aliases, previous_scans)
         experiments, metrics, figures, coverage = collect_observations(cfg, set(projects), aliases, material_paths)
         active = defaultdict(set)
         for row in experiments:
@@ -342,15 +350,17 @@ def refresh_inventory(cfg, *, output=None):
             dates = [f"飞书主表 {framework_date}"] if framework_date else []
             if catalogue_date:
                 dates.append(f"成果盘点 {catalogue_date}")
+            scanned = scan_evidence.get(pid, {})
+            excerpts = scanned.get("items", [])
             records["项目卡片"].append(dict(project_id=pid, name=raw["name"], level=level, section=raw["section"],
                 stage=raw["stage"], version=raw["version"], members=raw["members"], owners=_lines(raw.get("owners")),
                 overview=project.get("description") or raw["purpose"],
                 methods=_lines(project.get("route"), [r.get("model") for r in by_id]),
                 progress=raw["result"] or _join([r["progress"] for r in linked[pid]]),
                 results=_lines(project.get("conclusion"), [r.get("claim") for r in by_id],
-                               [r["result"] for r in linked[pid]], [f"扫描摘录 · {line}" for line in scan_evidence.get(pid, [])]),
+                               [r["result"] for r in linked[pid]], [evidence_caption(item) for item in excerpts]),
                 limitations=_lines(raw["limit"], project.get("limits")), next_steps=_lines(raw["next"]),
-                as_of=max(framework_date, catalogue_date), coverage=" · ".join([*dates, coverage_note]), sources=sources))
+                as_of=max(framework_date, catalogue_date), coverage=_join(*dates, coverage_note, scanned.get("coverage")), sources=sources, scan_evidence=excerpts))
         workbook = update_parts(original, records)
         if workbook != original or target != canonical or not target.exists():
             atomic_write_bytes(target, workbook)

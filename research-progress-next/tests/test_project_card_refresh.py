@@ -45,20 +45,21 @@ def test_snapshot_selection_grounded_in_registered_team_text(tmp_path, monkeypat
     note = "在同一留出集验证，前后两版的预测结果一致。"
     source = {"path": "/registered/README.md", "status": "verified", "sha256": "a"*64,
               "text": "1: " + note + "\n2: 结果存放在 /data/users/private/bench ，请核对。\n3: 使用 token.json 验证结果。"}
-    raw = {"roots": [{"project_id": "H-10", "status": "scanned", "sources": [source, source]},
+    raw = {"host": "47", "ended_at": "2026-12-01T08:00:00Z", "roots": [{"project_id": "H-10", "status": "scanned", "sources": [source, source]},
                      {"project_id": "unknown", "status": "scanned", "sources": [source]}]}
     file = tmp_path / "node.gz"
     file.write_bytes(gzip.compress(json.dumps(raw).encode()))
     cfg = {"roots": {"state": tmp_path}, "summary": {}, "results_agent": {"snapshots": [file]}}
     arguments = cfg, {"TEST"}, {"H-10": "TEST"}
-    assert evidence.project_evidence(*arguments) == {"TEST": [note]}
+    initial = evidence.project_evidence(*arguments)
+    assert [item["text"] for item in initial["TEST"]["items"]] == [note] and set(initial) == {"TEST"}
     cfg["project_cards"] = {"mode": "api"}
     requests = []
     def select(settings, messages, *, purpose):
         requests.append(json.loads(messages[-1]["content"]))
         return {"items": [0]}
     monkeypatch.setattr(evidence, "complete_json", select)
-    assert evidence.project_evidence(*arguments) == evidence.project_evidence(*arguments) == {"TEST": [note]}
+    assert evidence.project_evidence(*arguments) == evidence.project_evidence(*arguments) == initial
     assert requests == [{"project_id": "TEST", "候选原文": [note]}]
 
 
@@ -119,7 +120,7 @@ def test_api_reads_only_its_stage_on_a_loopback_provider(tmp_path, monkeypatch):
         "state": "ready", "observed_at": "2026-12-01", "levels": [{"label": "验证", "projects": [row]}]})
     file = tmp_path / "snapshot.gz"
     statement = "相同基准集上的两次验证，结果逐项一致。"
-    file.write_bytes(gzip.compress(json.dumps({"roots": [{"project_id": "TEST", "status": "scanned",
+    file.write_bytes(gzip.compress(json.dumps({"host": "47", "ended_at": "2026-12-01", "roots": [{"project_id": "TEST", "status": "scanned",
         "sources": [{"path": "/registered/summary.md", "status": "verified", "sha256": "f"*64,
                      "text": "3: " + statement}]}]}).encode()))
     with HTTPServer(("127.0.0.1", 0), Provider) as server:
@@ -137,5 +138,5 @@ def test_api_reads_only_its_stage_on_a_loopback_provider(tmp_path, monkeypatch):
             thread.join()
     assert len(calls) == 2
     assert calls[0] == {"project_id": "TEST", "候选原文": [statement]}
-    assert calls[1]["results"] == ["扫描摘录 · " + statement]
+    assert calls[1]["results"] == ["扫描摘录（节点 47，2026-12-01） · " + statement]
     assert "/registered" not in json.dumps(calls)

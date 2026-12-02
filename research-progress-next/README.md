@@ -176,6 +176,8 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 对新录入的训练或探索实验，在运行目录的 `run-manifest.json` 填写稳定的 `experiment_id`，可补充 `experiment_name`、`experiment_type`（`training` 或 `exploration`）、`run_id` 和 `protocol`。历史记录可通过已有实验登记关联。一个实验多次运行计为一项；只有输出目录时计入扫描范围，实验类型缺乏依据时显示「待核实」。文件修改日期单独用于采集记录。
 
+团队结果摘录标注来源节点和扫描日期。项目的登记目录有一部分不可读时，卡片仍使用已核实的材料，观测范围按节点列出已读、部分可读和未读的目录数。如沿用该目录上次核实的原句，卡片会标为历史摘录并保留当时的日期。快照文件整体丢失、损坏或结构异常时停止本次发布，保留上次工作簿。
+
 服务器可沿用已有的节点扫描及快照导入任务，并启用 `deploy/research-project-cards.service` 和同名 `.timer`，每小时盘点一次当前已同步的材料。飞书快照按上面的导出和安装步骤更新。服务读取私有配置和凭据，产物保存在原有进度服务的状态目录。
 
 ### 实验记录本的数据来源
