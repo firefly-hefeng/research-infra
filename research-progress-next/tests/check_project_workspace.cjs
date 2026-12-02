@@ -187,6 +187,11 @@ async function check(browser,width) {
   await board.locator('.hub-filter-details summary').waitFor();
   if (!await board.locator('.hub-filter-details').evaluate(d=>d.open)) await board.locator('.hub-filter-details summary').click();
   await board.getByRole('button',{name:'一级落地',exact:true}).waitFor();
+  const [levels,section,stage]=await Promise.all([
+    filters.getByRole('group',{name:'按落地层级筛选'}), filters.getByLabel('所属板块'), filters.getByLabel('当前流程阶段')
+  ].map(control=>control.boundingBox()));
+  assert.ok(levels.y+levels.height<=section.y && Math.abs(section.y-stage.y)<=1 && section.x+section.width<=stage.x,
+    `分类应单独占一行，两个下拉框在下方并排（${width}px）`);
   assert.equal(await page.locator('#view-team > section').first().getAttribute('id'),'team-hierarchy');
   assert.deepEqual(await board.locator('.manual-group h3').allTextContents(),['一级落地 · 1 项','二级落地 · 1 项']);
   assert.deepEqual(await board.locator('.stage-bars svg rect').evaluateAll(bars=>bars.map(bar=>bar.getAttribute('width'))),['100','100']);

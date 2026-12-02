@@ -10,9 +10,8 @@
 .hub-filter-details {grid-area:facets;border-radius:9px 9px 0 0}
 .hub-filter-details,.hub-recent {min-width:0;background:#f8f9fb;border:1px solid var(--line);padding:0 clamp(.8rem,1.4vw,1.2rem)}
 .hub-filter-details > summary,.hub-recent > summary {padding:.65rem 0;line-height:1.45}
-.project-filter-fields {display:flex;flex-wrap:wrap;align-items:flex-start;gap:.65rem 1.25rem;padding-bottom:.9rem}
-.project-level-field {flex:3 1 36rem;min-width:0}
-.project-filter-fields .manual-filters {flex:1 1 16rem;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+.project-filter-fields {display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;padding-bottom:.9rem}
+.project-filter-fields .manual-filters {width:min(100%,36rem);grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
 .project-level-field .manual-levels {display:flex;flex-wrap:wrap}
 .project-level-field h3 {font-size:.83rem;margin:0 0 4px;color:var(--muted);font-weight:600}
 .hub-filter-details,.stage-chart,.hub-recent {font-size:.89rem}
