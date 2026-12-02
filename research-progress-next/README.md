@@ -180,6 +180,8 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 服务器可沿用已有的节点扫描及快照导入任务，并启用 `deploy/research-project-cards.service` 和同名 `.timer`，每小时盘点一次当前已同步的材料。飞书快照按上面的导出和安装步骤更新。服务读取私有配置和凭据，产物保存在原有进度服务的状态目录。
 
+项目卡以只读方式查询实验索引。SQLite 使用 WAL 时可能需要在数据库旁创建共享内存文件，服务模板为采集器的 `/var/lib/rmp-experiment-collector/workspace` 预留了写入权限。自定义 `notebooks.capture_state` 的部署应在该服务的 `ReadWritePaths` 中指定实际索引目录。
+
 ### 实验记录本的数据来源
 
 记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本，已核实的来源关联可在记录本中查阅。

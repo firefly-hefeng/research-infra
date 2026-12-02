@@ -17,6 +17,8 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/data/rmp/research-progress/data/.state /data/rmp/research-progress/data/members /data/rmp/research-progress/data/team /data/rmp/research-progress/data/knowledge
+# SQLite readers may need to create the WAL shared-memory files beside the observation index.
+ReadWritePaths=-/var/lib/rmp-experiment-collector/workspace
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=45min
