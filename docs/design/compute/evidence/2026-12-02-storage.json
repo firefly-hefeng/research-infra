@@ -1,0 +1,428 @@
+{
+  "observed_date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "free_gib_rounded_at_1600": {
+    "shared_hot": 6.4,
+    "101_local_data": 18,
+    "47_local_data": 286
+  },
+  "nodes": {
+    "101": {
+      "entries_examined": 1804181,
+      "files_at_least_64_MiB": 4962,
+      "access_or_io_errors": 63,
+      "unvisited_directory_queue": 83202,
+      "start_epoch": 1796198444.7511127,
+      "end_epoch": 1796198649.851648,
+      "roots": {
+        "/data/users": {
+          "entries": 450002,
+          "dirs": 16193,
+          "large": 381,
+          "unvisited": 58481,
+          "permission_or_io_errors": 35,
+          "symlinks": 34308,
+          "excluded_dirs": 846,
+          "cross_mounts": 0
+        },
+        "/data/models": {
+          "alias": "/data/share/models"
+        },
+        "/data/datasets": {
+          "alias": "/data/share/datasets"
+        },
+        "/data/fmn": {
+          "alias": "/data/share/datasets/wuwangwo/fmn"
+        },
+        "/data/services": {
+          "entries": 32066,
+          "dirs": 3635,
+          "large": 9,
+          "unvisited": 0,
+          "permission_or_io_errors": 1,
+          "symlinks": 2591,
+          "excluded_dirs": 222,
+          "cross_mounts": 0
+        },
+        "/data/share/models": {
+          "entries": 88899,
+          "dirs": 7206,
+          "large": 65,
+          "unvisited": 0,
+          "permission_or_io_errors": 4,
+          "symlinks": 1242,
+          "excluded_dirs": 29,
+          "cross_mounts": 0
+        },
+        "/data/share/datasets": {
+          "entries": 367063,
+          "dirs": 31940,
+          "large": 3822,
+          "unvisited": 9492,
+          "permission_or_io_errors": 23,
+          "symlinks": 90961,
+          "excluded_dirs": 83,
+          "cross_mounts": 0
+        },
+        "/data/share/incoming": {
+          "entries": 308871,
+          "dirs": 5340,
+          "large": 645,
+          "unvisited": 9804,
+          "permission_or_io_errors": 0,
+          "symlinks": 3986,
+          "excluded_dirs": 70,
+          "cross_mounts": 0
+        },
+        "/data/share/public": {
+          "entries": 552225,
+          "dirs": 352,
+          "large": 33,
+          "unvisited": 5425,
+          "permission_or_io_errors": 0,
+          "symlinks": 22,
+          "excluded_dirs": 14,
+          "cross_mounts": 0
+        },
+        "/data/share/VITAL-RAG-ICLR27-revision": {
+          "entries": 5055,
+          "dirs": 300,
+          "large": 7,
+          "unvisited": 0,
+          "permission_or_io_errors": 0,
+          "symlinks": 1048,
+          "excluded_dirs": 38,
+          "cross_mounts": 0
+        }
+      }
+    },
+    "47": {
+      "entries_examined": 767743,
+      "files_at_least_64_MiB": 564,
+      "access_or_io_errors": 100,
+      "unvisited_directory_queue": 21858,
+      "start_epoch": 1796198444.7334929,
+      "end_epoch": 1796198446.7432418,
+      "roots": {
+        "/data/users": {
+          "entries": 747736,
+          "dirs": 7007,
+          "large": 564,
+          "unvisited": 21858,
+          "permission_or_io_errors": 76,
+          "symlinks": 15172,
+          "excluded_dirs": 1230,
+          "cross_mounts": 0
+        },
+        "/data/models": {
+          "entries": 7,
+          "dirs": 8,
+          "large": 0,
+          "unvisited": 0,
+          "permission_or_io_errors": 4,
+          "symlinks": 0,
+          "excluded_dirs": 0,
+          "cross_mounts": 0
+        },
+        "/data/datasets": {
+          "entries": 20,
+          "dirs": 21,
+          "large": 0,
+          "unvisited": 0,
+          "permission_or_io_errors": 3,
+          "symlinks": 0,
+          "excluded_dirs": 0,
+          "cross_mounts": 0
+        },
+        "/data/fmn": {
+          "entries": 0,
+          "dirs": 0,
+          "large": 0,
+          "unvisited": 0,
+          "permission_or_io_errors": 0,
+          "symlinks": 0,
+          "excluded_dirs": 0,
+          "cross_mounts": 0
+        },
+        "/data/services": {
+          "entries": 19980,
+          "dirs": 2055,
+          "large": 0,
+          "unvisited": 0,
+          "permission_or_io_errors": 17,
+          "symlinks": 2585,
+          "excluded_dirs": 174,
+          "cross_mounts": 0
+        }
+      }
+    }
+  },
+  "verified_groups": [
+    {
+      "sha256": "f61addf4747c94fedcaee059e5d9918ed15543beec494404139a99f2f86c9b31",
+      "bytes": 2866549964,
+      "copies": [
+        {
+          "node": "101",
+          "scope": "shared-incoming",
+          "basename": "model-00004-of-00004.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 2866552832
+        },
+        {
+          "node": "101",
+          "scope": "local-workspace",
+          "basename": "model-00004-of-00004.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 2866552832
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "model-00004-of-00004.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 2866556928
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "model-00004-of-00004.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 2866552832
+        }
+      ]
+    },
+    {
+      "sha256": "ae0c1e2ad4e1381d851fa9bf298ba13ebc9c5a914cdee2dbe427a6583869924d",
+      "bytes": 346404948,
+      "copies": [
+        {
+          "node": "101",
+          "scope": "shared-incoming",
+          "basename": "ast.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 346406912
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "model.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 346406912
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "ast_official_hf.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 346406912
+        }
+      ]
+    },
+    {
+      "sha256": "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9",
+      "bytes": 622329984,
+      "copies": [
+        {
+          "node": "101",
+          "scope": "local-workspace",
+          "basename": "model-00002-of-00002.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 622333952
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "model-00002-of-00002.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 622333952
+        }
+      ]
+    },
+    {
+      "sha256": "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5",
+      "bytes": 3441185608,
+      "copies": [
+        {
+          "node": "101",
+          "scope": "local-workspace",
+          "basename": "model-00001-of-00002.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 3441188864
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "model-00001-of-00002.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 3441188864
+        }
+      ]
+    },
+    {
+      "sha256": "53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db",
+      "bytes": 90868376,
+      "copies": [
+        {
+          "node": "101",
+          "scope": "local-workspace",
+          "basename": "model.safetensors",
+          "link_count": 3,
+          "allocated_bytes": 90869760
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "model.safetensors",
+          "link_count": 1,
+          "allocated_bytes": 90869760
+        }
+      ]
+    },
+    {
+      "sha256": "33efd8db4d8409c6742efaeddb392c01a67546fe1778e25c06c5fb0db35647f1",
+      "bytes": 168789025,
+      "copies": [
+        {
+          "node": "101",
+          "scope": "shared-public",
+          "basename": "checkpoint_epoch_2.pt",
+          "link_count": 1,
+          "allocated_bytes": 168796160
+        },
+        {
+          "node": "101",
+          "scope": "local-workspace",
+          "basename": "s1-fixed.pt",
+          "link_count": 1,
+          "allocated_bytes": 168792064
+        }
+      ]
+    },
+    {
+      "sha256": "c4ed5a106f9a7272a56cc20e48b080b07c666ca2645bc62a1da7a42aff131cee",
+      "bytes": 150314731,
+      "copies": [
+        {
+          "node": "101",
+          "scope": "local-workspace",
+          "basename": "b4-interface-lora.pt",
+          "link_count": 1,
+          "allocated_bytes": 150315008
+        },
+        {
+          "node": "47",
+          "scope": "local-workspace",
+          "basename": "b4-interface-lora.pt",
+          "link_count": 1,
+          "allocated_bytes": 150315008
+        }
+      ]
+    }
+  ],
+  "large_files": [
+    {
+      "name": "train.0.raw_semantic.part.npy",
+      "logical_bytes": 24000000128,
+      "allocated_bytes": 13401612288,
+      "mtime_ns": 1796198444805804602
+    },
+    {
+      "name": "train.1.raw_semantic.part.npy",
+      "logical_bytes": 24000000128,
+      "allocated_bytes": 13409292288,
+      "mtime_ns": 1796198444786805848
+    },
+    {
+      "name": "train.2.raw_semantic.part.npy",
+      "logical_bytes": 24000000128,
+      "allocated_bytes": 13332488192,
+      "mtime_ns": 1796198444688812272
+    },
+    {
+      "name": "train.3.raw_semantic.part.npy",
+      "logical_bytes": 24000000128,
+      "allocated_bytes": 13240332288,
+      "mtime_ns": 1796198444664813845
+    },
+    {
+      "name": "consolidated.safetensors.ranges",
+      "logical_bytes": 48022792280,
+      "allocated_bytes": 1219506176,
+      "mtime_ns": 1795368099868961975
+    }
+  ],
+  "runtime": {
+    "node": "47",
+    "world_size": 4,
+    "ranks": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "entry": "locate.py",
+    "used_mib_by_rank": {
+      "0": 18390,
+      "1": 18410,
+      "2": 18410,
+      "3": 18410
+    },
+    "persistent_model_file_mappings_seen": 0
+  },
+  "file_recheck": {
+    "at_local_time": "2026-12-02T16:10:56.086078",
+    "files": [
+      {
+        "name": "train.0.raw_semantic.part.npy",
+        "current_name": "train.0.raw_semantic.npy",
+        "same_inode": true,
+        "allocated_now": 24000008192,
+        "logical_now": 24000000128,
+        "mtime_changed": true,
+        "open_pid_count": 4,
+        "mapped_pid_count": 4
+      },
+      {
+        "name": "train.1.raw_semantic.part.npy",
+        "current_name": "train.1.raw_semantic.npy",
+        "same_inode": true,
+        "allocated_now": 24000008192,
+        "logical_now": 24000000128,
+        "mtime_changed": true,
+        "open_pid_count": 4,
+        "mapped_pid_count": 4
+      },
+      {
+        "name": "train.2.raw_semantic.part.npy",
+        "current_name": "train.2.raw_semantic.npy",
+        "same_inode": true,
+        "allocated_now": 24000008192,
+        "logical_now": 24000000128,
+        "mtime_changed": true,
+        "open_pid_count": 4,
+        "mapped_pid_count": 4
+      },
+      {
+        "name": "train.3.raw_semantic.part.npy",
+        "current_name": "train.3.raw_semantic.npy",
+        "same_inode": true,
+        "allocated_now": 24000008192,
+        "logical_now": 24000000128,
+        "mtime_changed": true,
+        "open_pid_count": 4,
+        "mapped_pid_count": 4
+      },
+      {
+        "name": "consolidated.safetensors.ranges",
+        "current_name": "consolidated.safetensors.ranges",
+        "same_inode": true,
+        "allocated_now": 1219506176,
+        "logical_now": 48022792280,
+        "mtime_changed": false,
+        "open_pid_count": 0,
+        "mapped_pid_count": 0
+      }
+    ]
+  }
+}

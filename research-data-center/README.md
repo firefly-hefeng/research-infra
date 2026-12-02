@@ -1,5 +1,7 @@
 # 科研数据统一管理中心
 
+**一期实现与迁移记录。** 当前门户维护从[现行门户 README](../research-data-center-next/README.md)进入，数据中心业务设计见[现行分册](../docs/design/data/README.md)。以下内容保留当时的部署与迁移上下文。
+
 一期提供本地持久化的公共科研资源目录：完整纳入原 `/data/datasets` 与 `/data/models` 所对应的两类公共资料库（CPFS canonical 目标为 `/data/share/datasets`、`/data/share/models`，复制期间仍使用旧来源），展示已有台账、目录发现与模型元数据。公共区中的原件、衍生特征、标注、业务数据及研究集合均纳入；不扫描成员工作目录。实际条目数以首页和 `/api/summary` 为准，记录数不是独立数据集或样本数。
 
 服务器部署目录：`/data/rmp/research-data-center`。SQLite 元数据、导入来源和源码均落盘；资料当前所在位置以迁移回执及逐项映射为准。无需第三方 Python 依赖，不占 GPU。

@@ -1,5 +1,7 @@
 # 科研进度
 
+[进度中心设计与五份子模块分册](../docs/design/progress/README.md) · [成员运行与交接规范](../docs/design/run-management.md)。正式项目分类读取飞书人工主表，实验结论沿运行和源文件核对。
+
 团队在飞书登记项目、分类和阶段。服务器按登记的项目和目录整理实验材料，写入《科研项目与成果盘点（含来源和负责人）.xlsx》。项目卡片从同一份工作簿取数。折叠时可读项目综述、当前阶段和最近进展，关键结果旁注明适用限制。展开后可对照图表、实测值和评测条件，按类型查阅实验、关键方法和下一步。维护人员可从「盘点原表」独立浏览和下载 Excel。
 
 [项目卡片工作规范与示例](docs/project-card-agent.md) · [电子实验记录本设计规范](docs/eln-design.md)（[打印版](docs/eln-design.pdf)） · [三个模块的分工](docs/three-agent-design.md) · [技术附录](docs/three-agent-design-details.md) · [旧设计归档](docs/archive/README.md) · [验收记录](experiments/README.md)

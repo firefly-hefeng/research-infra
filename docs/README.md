@@ -1,0 +1,11 @@
+# 文档索引与版本责任
+
+| 要解决的问题 | 现行入口 | 维护约定 |
+| --- | --- | --- |
+| 平台如何部署、各中心如何交接 | [架构、责任表与 16 份子模块设计](design/README.md) | 架构维护人核对真实入口、部署边界、身份键和上下游；修订时同步飞书阅读版。 |
+| 成员如何运行与移交代码 | [运行与资源管理规范](design/run-management.md) | 规范中的容量与重复核查注明节点、时间和覆盖；另有可回读的匿名数据。 |
+| 如何启动服务、修改页面、运行检查 | [本地开发](../dev/README.md)、[门户](../research-data-center-next/README.md)、[进度](../research-progress-next/README.md)、[文献](../paper-library-next/README.md) | 模块维护人保留实际命令、配置入口和兼容方式。 |
+| 如何核验已登记资料、实验本与报告 | [跨中心接口](../research-data-center-next/docs/agent-modules.md)、[实验本详细设计](../research-progress-next/docs/eln-design.md) | 阅读接口权限与原件权限分别核对；每个测量返回确定的来源。 |
+| 哪些变更已在生产核验 | [门户验收记录](../research-data-center-next/experiments/README.md)、[进度实验记录](../research-progress-next/experiments/README.md)、[文献部署](../paper-library-next/deploy/README.md) | 带日期记录保留原始观察，新版用新记录引用或修正。 |
+
+本目录中带 20261029、20261113 或 20261114 的部署说明、讨论稿和配图反映当时的环境。需要解释设计沿革时查阅这些材料。当前运行方式以对应模块的 README、服务配置和有日期的现网记录交叉核实。[平台使用与维护说明](platform-guide.md)保留成员操作入口。
