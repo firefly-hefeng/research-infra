@@ -204,6 +204,15 @@ def _choose(cfg, projects):
             continue
         text["facts"] = _reading_facts(project, text["overview"], text["results"])
         text["project_id"] = project["id"]
+        review_notes = cfg.get("project_cards", {}).get("review_notes", {})
+        if not isinstance(review_notes, dict):
+            raise ValueError("项目卡审阅意见须按项目编号登记")
+        note = review_notes.get(project["id"])
+        if note is not None:
+            if not isinstance(note, str) or not note.strip() or len(note) > 2000:
+                raise ValueError("项目卡审阅意见须为不超过2000字的文字")
+            # Review feedback guides wording; it is never an additional source of facts.
+            text["审阅意见"] = {"说明": "以下只指导改写，不提供新事实；仍须引用facts，不可把意见当作证据。", "内容": note}
         allowed = {key: list(range(len(text[key]))) for key in ("overview", "results")}
         text["可选编号"] = allowed
         provider = {key: settings.get(key) for key in ("api_base", "model", "api_key_env",
@@ -303,6 +312,8 @@ def refresh_cards(cfg, *, mode=None, force=False):
             settings = project_card_settings(cfg)
             identity["provider"] = sha256(json.dumps([settings.get(k) for k in (
                 "api_base", "model", "thinking", "reasoning_effort", "max_tokens")], sort_keys=True).encode()).hexdigest()
+            identity["review"] = sha256(json.dumps(options.get("review_notes", {}), sort_keys=True,
+                                                   ensure_ascii=False).encode()).hexdigest()
         reuse = not force and all(cached.get(k) == v for k, v in identity.items())
         if not reuse:
             selection = _choose(run_cfg, payload["projects"]) if mode == "api" else {}
