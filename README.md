@@ -8,7 +8,7 @@
 | 在服务器或 SSH 隧道中使用只读 MCP | [回环统一 MCP](research-data-center-next/docs/platform-mcp.md) · [设计合同](research-data-center-next/docs/mcp-loopback-design.md) |
 | 找数据、特征、模型和飞书台账 | [数据与模型](research-data-center-next/docs/data/README.md) |
 | 看方向和成员进展，提交日报或周报 | [科研进度](research-progress-next/README.md) |
-| 评审项目进度、实验记录与成果的维护方案 | [三个模块的 Agent 方案](research-progress-next/docs/three-agent-design.md) |
+| 评审项目进度、实验记录与成果的维护方案 | [三个模块的 Agent 方案](research-progress-next/docs/three-agent-design.md) · [电子实验记录本设计规范](research-progress-next/docs/eln-design.md) |
 | 查论文、原文依据和整理方式 | [文献管理](paper-library-next/README.md) |
 | 查算力、读重要文书、维护门户 | [科研资源门户](research-data-center-next/README.md) |
 | 约定研究协作和评审方式 | [基础学术委员会](research-data-center-next/docs/research-council.md) |

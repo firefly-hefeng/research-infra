@@ -1,0 +1,4 @@
+*.ai binary
+*.pdf binary
+*.png binary
+*.svg text eol=lf

@@ -2,7 +2,7 @@
 
 团队在飞书登记项目、分类和阶段。服务器按登记的项目和目录整理实验材料，写入《科研项目与成果盘点（含来源和负责人）.xlsx》。项目卡片从同一份工作簿取数。折叠时可读项目综述、当前阶段和最近进展，关键结果旁注明适用限制。展开后可对照图表、实测值和评测条件，按类型查阅实验、关键方法和下一步。维护人员可从「盘点原表」独立浏览和下载 Excel。
 
-[项目卡片工作规范与示例](docs/project-card-agent.md) · [三个模块的分工](docs/three-agent-design.md) · [技术附录](docs/three-agent-design-details.md) · [旧设计归档](docs/archive/README.md) · [验收记录](experiments/README.md)
+[项目卡片工作规范与示例](docs/project-card-agent.md) · [电子实验记录本设计规范](docs/eln-design.md)（[打印版](docs/eln-design.pdf)） · [三个模块的分工](docs/three-agent-design.md) · [技术附录](docs/three-agent-design-details.md) · [旧设计归档](docs/archive/README.md) · [验收记录](experiments/README.md)
 
 | 常用入口 | 使用方式 |
 | --- | --- |
@@ -183,6 +183,10 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 项目卡以只读方式查询实验索引。SQLite 使用 WAL 时可能需要在数据库旁创建共享内存文件，服务模板为采集器的 `/var/lib/rmp-experiment-collector/workspace` 预留了写入权限。自定义 `notebooks.capture_state` 的部署应在该服务的 `ReadWritePaths` 中指定实际索引目录。
 
 ### 实验记录本的数据来源
+
+101 和 47 上，成员在训练项目内请 Agent「接入 lab-mlflow skill」。[技能入口](skills/lab-mlflow/SKILL.md)解释如何绑定及接入日常命令；[操作指南](deploy/knowledge/mlflow.md)说明训练、管理端归档和本地取回的关系。与项目一起维护的 `.research-notebook.json` 只保存项目编号，实际成员在每次启动时核对。
+
+维护时用 [部署工具](deploy/install-lab-mlflow.py) 分发技能及同版本的 `tracking.py`。现有导入定时任务通过 `training_directory.py` 从登记目录、项目归并和成员表刷新双机共用的目录文件。47 的传输账户只允许从指定内网地址用固定公钥连接 101 的 5050；47 端监听回环。管理端 `mlflow_record.py` 将已接入运行的原生字段、逐页指标和递归产物目录加入终态实验本，读到的凭据字段作遮盖。新服务器安装顺序及验证见[本次验收记录](experiments/2026-12-02-lab-mlflow.md)。
 
 记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本，已核实的来源关联可在记录本中查阅。
 
