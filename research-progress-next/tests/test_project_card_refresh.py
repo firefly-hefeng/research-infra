@@ -164,7 +164,8 @@ def test_plain_reading_checks_quotes_numbers_and_preserves_limits():
         publication._validate_reading({"next_step": item}, facts)
 
 
-def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reference_format", ["evidence", "fact_ids"])
+def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch, reference_format):
     row = dict(id="P", name="迁移模型", section="工程", stage="验证", version="", members=[],
         purpose="比较搬到新机器后输出是否一致。", result="已经测试一批输入。", limit="", next="")
     monkeypatch.setattr(inventory.team_framework, "read", lambda cfg: {
@@ -172,17 +173,24 @@ def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch
     cfg = {"roots": {"state": tmp_path}, "summary": {"model": "test"}}
     def editor(settings, messages, **kwargs):
         facts = json.loads(messages[-1]["content"])["facts"]
-        return {"overview": [0], "results": [], "reading": {"overview": {
+        reply = {"overview": [0], "results": [], "reading": {"overview": {
             "text": "看看换了机器以后，模型给出的结果是否相同。",
             "evidence": [{"fact_id": "overview:0", "quote": facts["overview:0"]}]}, "progress": {
             "text": "已经用一批输入做了测试。",
             "evidence": [{"fact_id": "progress:0", "quote": facts["progress:0"]}]}}}
+        if reference_format == "fact_ids":
+            for item in reply["reading"].values():
+                item["fact_ids"] = [entry["fact_id"] for entry in item.pop("evidence")]
+        return reply
     monkeypatch.setattr(publication, "complete_json", editor)
     publication.refresh_cards(cfg, mode="api")
     payload = publication.apply_edition(cfg, build_cards(tmp_path / "team-inventory" / FILENAME))
     project = payload["projects"][0]
     assert project["overview"] == row["purpose"]
     assert project["reading"]["overview"]["evidence"][0]["quote"] == row["purpose"]
+    cache = json.loads(next((tmp_path / "project-card-reading-choices").glob("*.json")).read_text())
+    assert cache["selection"]["reading"] == project["reading"]
+    assert all(set(item) == {"text", "evidence"} for item in project["reading"].values())
 
 
 def test_source_selection_retries_format_and_index_then_caches(tmp_path, monkeypatch):
@@ -433,6 +441,66 @@ def test_card_retries_missing_overview_result_and_technical_body(tmp_path, monke
     assert set(selection['reading']) == {'overview', 'result', 'progress'}
     assert 'LDA' not in selection['reading']['result']['text']
     assert selection['reading']['result']['evidence'][0]['quote'] == facts['result']
+
+
+def test_reading_fact_ids_restore_full_originals_and_revalidate_cache(tmp_path, monkeypatch):
+    facts = ["同批 7 条输入得到相同结果。", "尚未检查新数据，不能据此判断实际效果。"]
+    project = {"id": "P", "name": "模型检查", "stage": "验证", "overview": "",
+               "results": facts, "experiments": []}
+    calls = []
+
+    def complete(settings, messages, **kwargs):
+        calls.append(messages)
+        return {"overview": [], "results": [0], "reading": {"result": {
+            "text": "同批 7 条输入得到相同结果，还需检查新数据。",
+            "fact_ids": ["results:0", "results:404"] if len(calls) == 1 else ["results:0", "results:1"]}}}
+
+    monkeypatch.setattr(publication, "complete_json", complete)
+    cfg = {"summary": {}, "roots": {"state": tmp_path}}
+    selected = publication._choose(cfg, [project])
+    assert len(calls) == 2
+    assert "fact_ids" in json.loads(calls[1][-1]["content"])["校验错误"]
+    assert selected["P"]["reading"]["result"]["evidence"] == [
+        {"fact_id": f"results:{index}", "quote": fact} for index, fact in enumerate(facts)]
+    assert publication._choose(cfg, [project]) == selected and len(calls) == 2
+
+
+@pytest.mark.parametrize("references", [[], ["results:0"] * 2, ["results:404"],
+    ["results:0", "results:404"], ["results:0"] * 3, "results:0", [0], [True], [{}], [None]])
+def test_reading_fact_ids_reject_unknown_duplicate_or_malformed_references(references):
+    text = {"overview": [], "results": ["已经完成同批输入的比较。"],
+            "facts": {"results:0": "已经完成同批输入的比较。"}}
+    reply = {"overview": [], "results": [], "reading": {"result": {
+        "text": "已经完成比较。", "fact_ids": references}}}
+    with pytest.raises(ValueError, match=r"reading.result.*fact_ids"):
+        publication._validate_selection(reply, text)
+
+
+@pytest.mark.parametrize("item", [
+    {"text": "已经完成比较。", "fact_ids": ["results:0"], "quote": "额外的引文"},
+    {"text": "已经完成比较。", "fact_ids": ["results:0"], "evidence": []},
+    {"text": "已经完成比较。"},
+])
+def test_reading_fact_ids_reject_mixed_or_extra_fields(item):
+    text = {"overview": [], "results": ["已经完成同批输入的比较。"],
+            "facts": {"results:0": "已经完成同批输入的比较。"}}
+    with pytest.raises(ValueError, match=r"reading.result.*text 和 fact_ids"):
+        publication._validate_selection({"overview": [], "results": [], "reading": {"result": item}}, text)
+
+
+@pytest.mark.parametrize("field,body,identity,error", [
+    ("result", "同批 8 条输入得到相同结果，还需检查新数据。", "results:0", "数字"),
+    ("result", "同批输入得到相同结果。", "results:0", "限制"),
+    ("result", "接下来检查新数据。", "next_step:0", "类型"),
+    ("next_step", "同批输入得到相同结果，还需检查新数据。", "results:0", "类型"),
+])
+def test_reading_fact_ids_keep_numbers_limits_and_group_checks(field, body, identity, error):
+    text = {"overview": [], "results": ["同批 7 条输入得到相同结果，尚未检查新数据。"],
+            "facts": {"results:0": "同批 7 条输入得到相同结果，尚未检查新数据。",
+                      "next_step:0": "接下来检查新数据。"}}
+    reply = {"overview": [], "results": [], "reading": {field: {"text": body, "fact_ids": [identity]}}}
+    with pytest.raises(ValueError, match=error):
+        publication._validate_selection(reply, text)
 
 
 def test_reading_only_requires_fields_with_usable_facts():
