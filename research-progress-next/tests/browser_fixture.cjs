@@ -17,6 +17,7 @@ function teamFixture(pathname) {
   if (pathname === '/progress/api/team/framework') return framework;
   if (pathname === '/progress/api/notebooks/observed') return {items:[],total:0};
   if (pathname === '/progress/api/team-inventory') return {filename:'测试.xlsx',sheets:[],candidates:[],projects:{},materials:{}};
-  if (pathname === '/progress/api/team/project-figures') return {};
+  if (pathname === '/progress/api/team/project-cards') return {mode:'generated',projects:[
+    {id:'voice',name:'声音基础研究',stage:'1-探索与提交',section:'声音',level:'第一层',overview:'研究声音',members:['甲同学']}]};
 }
 module.exports = {assets, browserOptions, teamFixture};

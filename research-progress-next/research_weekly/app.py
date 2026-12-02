@@ -17,6 +17,7 @@ from .notebooks import blueprint as notebooks
 from .eln_api import blueprint as eln
 from .team_inventory import blueprint as team_inventory
 from .project_figures import blueprint as project_figures
+from .project_cards import blueprint as project_cards
 from .research_results import blueprint as research_results
 from . import team_framework
 
@@ -35,6 +36,7 @@ def create_app(config_path=None):
     app.register_blueprint(eln)
     app.register_blueprint(team_inventory)
     app.register_blueprint(project_figures)
+    app.register_blueprint(project_cards)
     app.register_blueprint(research_results)
     app.config.update(MAX_CONTENT_LENGTH=cfg['summary'].get('max_upload_bytes', 20 * 1024 * 1024) + 100_000,
                       RESEARCH=cfg)

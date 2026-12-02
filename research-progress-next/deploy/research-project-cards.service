@@ -1,0 +1,22 @@
+[Unit]
+Description=Publish team project cards from registered research evidence
+After=network-online.target research-notebook-import.service
+RequiresMountsFor=/data/rmp/research-progress
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+WorkingDirectory=/data/rmp/research-progress
+EnvironmentFile=/etc/research-weekly/environment
+EnvironmentFile=-/etc/research-results-agent.env
+ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.cli --config /data/rmp/research-progress/config.server.json refresh-project-cards
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/data/rmp/research-progress/data/.state /data/rmp/research-progress/data/members /data/rmp/research-progress/data/team /data/rmp/research-progress/data/knowledge
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=45min

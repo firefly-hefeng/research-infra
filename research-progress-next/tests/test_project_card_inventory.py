@@ -1,0 +1,166 @@
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+import pytest
+
+from research_weekly import project_card_inventory as inventory
+from research_weekly import team_inventory
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    state = tmp_path.resolve()
+    cfg = {"roots": {"state": str(state)}}
+    info = dict(id="P", name="项目甲", stage="1-探索与提交", version="v4", members=["成员甲"],
+                section="实验", purpose="验证模型迁移", result="=1+1", limit="样本范围有限", next="复核")
+    framework = {"state": "ready", "observed_at": "2026-11-30", "levels": [{"label": "产品", "projects": [info]}]}
+    monkeypatch.setattr(inventory.team_framework, "read", lambda cfg: framework)
+    path = state / "team-inventory" / team_inventory.FILENAME
+    path.parent.mkdir()
+    return cfg, path, framework
+
+
+def rows(path, name):
+    workbook = load_workbook(path, read_only=True)
+    try:
+        sheet = iter(workbook[name].values)
+        next(sheet)
+        next(sheet)
+        header = next(sheet)
+        return [dict(zip(header, values)) for values in sheet]
+    finally:
+        workbook.close()
+
+
+def add_experiment(cfg, identifier="e001"):
+    root = Path(cfg["roots"]["state"]) / "eln" / "registry"
+    root.mkdir(parents=True)
+    record = dict(id=identifier, project_id="P",
+        basic=dict(name="迁移一致性验证", experiment={}, status="historical_result", times={"evidence_at": "2026-10-10"}),
+        design=dict(comparison=dict(protocol="同一批输入核对"), model="原网络"),
+        results=dict(metrics=[], metric_text="最大绝对误差 0"), interpretation=dict(conclusion="同批结果一致"),
+        datasets=[dict(name="测试批次", split="测试集")], evidence=[dict(source_id="r4")])
+    (root / "exp.json").write_text(json.dumps(record))
+    (root / "index.json").write_text(json.dumps({"experiments": [{"id": identifier, "path": "exp.json"}]}))
+    return root
+
+
+def test_owned_sheets_preserve_original_parts_manual_formula_and_staging(project, monkeypatch):
+    cfg, target, _ = project
+    book = load_workbook(BytesIO(inventory._empty_seed()))
+    sheet = book.create_sheet("团队补充")
+    sheet["C4"] = "=SUM(3,9)"
+    cols = list(team_inventory.CANDIDATE_FIELDS)
+    candidate = {"id": "H-03", "project_id": "P", "result": "登记结果", "progress": "旧进展"}
+    book["项目总表"].append([candidate.get(c) for c in cols])
+    book["关键成果和文件"].append(["模型", "仅供推理", "47", "/shared/model.bin", "已核验", "2026-11-20"])
+    book.save(target)
+    book.close()
+    (target.parent / "material-links.json").write_text(json.dumps({"version": 1, "links": [
+        {"name": "模型", "host": "47", "path": "/shared/model.bin", "project_id": "P"}]}))
+    with ZipFile(target, "a") as zipped:
+        zipped.writestr("xl/customOpaque.bin", b"Preserve me")
+    original = target.read_bytes()
+    def evidence(_cfg, ids, aliases):
+        assert ids == {"P"}
+        assert aliases == {"H-03": "P"}
+        return {"P": ["本批基准结果为 0。"]}
+    monkeypatch.setattr(inventory, "project_evidence", evidence)
+    staged = target.with_name("review.xlsx")
+    result = inventory.refresh_inventory(cfg, output=staged)
+    assert result["projects"] == 1
+    assert target.read_bytes() == original
+    with ZipFile(BytesIO(original)) as old, ZipFile(staged) as new:
+        for path in set(old.namelist()) - {"[Content_Types].xml", "xl/workbook.xml", "xl/_rels/workbook.xml.rels"}:
+            assert new.read(path) == old.read(path)
+    card = rows(staged, "项目卡片")[0]
+    assert card["progress"] == "=1+1"
+    assert json.loads(card["results"]) == ["登记结果", "扫描摘录 · 本批基准结果为 0。"]
+    book = load_workbook(staged)
+    assert book["团队补充"]["C4"].data_type == "f"
+    assert book["项目卡片"]["K4"].data_type == "s"
+    assert book["卡片图像"].sheet_state == "hidden"
+    book.close()
+    assert inventory.refresh_inventory(cfg)["workbook_revision"] == result["workbook_revision"]
+    assert inventory.refresh_inventory(cfg)["changed"] is False
+    assert target.read_bytes() == staged.read_bytes()
+
+
+def test_bootstrap_missing_input_or_reserved_name_keeps_team_workbook(project):
+    cfg, path, framework = project
+    staged = path.parent / "staged.xlsx"
+    inventory.refresh_inventory(cfg, output=staged)
+    assert staged.is_file() and not path.exists()
+    assert inventory._empty_seed() == inventory._empty_seed()
+    framework["state"] = "unavailable"
+    before = staged.read_bytes()
+    with pytest.raises(ValueError, match="飞书"):
+        inventory.refresh_inventory(cfg, output=staged)
+    assert staged.read_bytes() == before
+    framework["state"] = "ready"
+    book = load_workbook(BytesIO(inventory._empty_seed()))
+    book.create_sheet("卡片实验")["A1"] = "手工笔记"
+    book.save(path)
+    book.close()
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="同名"):
+        inventory.refresh_inventory(cfg)
+    assert path.read_bytes() == before
+
+
+def test_eln_metrics_repeated_runs_and_unavailable_sources(project, monkeypatch):
+    cfg, path, _ = project
+    registry = add_experiment(cfg)
+    exp = dict(project_id="P", experiment_id="e001", name="run-2", type="unknown", status="完成",
+               source="obs-run-2", run_refs=["run-2"], method="观测模型")
+    monkeypatch.setattr(inventory, "collect_observations",
+                        lambda *a: ([exp], [], [], {"P": "节点 47，1 个登记目录（已盘点）"}))
+    # The raw collector is mocked here; mark its virtual input present for the refresh source check.
+    monkeypatch.setattr(inventory, "_database", lambda c: registry / "exp.json")
+    summary = inventory.refresh_inventory(cfg)
+    assert summary["experiments"] == summary["metrics"] == 1
+    run = rows(path, "卡片实验")[0]
+    assert run["source_kind"] == "eln+observation" and run["type"] == "exploration"
+    assert run.get("date") is None and json.loads(run["run_refs"]) == ["run-2"]
+    assert run["result"] == "最大绝对误差 0 · 同批结果一致"
+    metric = rows(path, "卡片指标")[0]
+    assert metric["value"] == 0 and "测试批次" in metric["scope"]
+    before = path.read_bytes()
+    monkeypatch.setattr(inventory, "collect_observations", lambda *a: ([], [], [], {"P": "部分可读"}))
+    with pytest.raises(ValueError, match="采集不完整"):
+        inventory.refresh_inventory(cfg)
+    (registry / "index.json").unlink()
+    with pytest.raises(ValueError, match="记录本"):
+        inventory.refresh_inventory(cfg)
+    assert before == path.read_bytes()
+
+
+def test_explicit_unavailable_catalogue_or_node_source_keeps_publication(project):
+    cfg, path, _ = project
+    inventory.refresh_inventory(cfg)
+    before = sha256(path.read_bytes()).hexdigest()
+    cfg["results_agent"] = {"output": str(path.parents[1] / "missing-catalogue")}
+    with pytest.raises(ValueError, match="成果"):
+        inventory.refresh_inventory(cfg)
+    del cfg["results_agent"]
+    cfg["notebooks"] = {"capture_state": str(path.parents[1] / "missing-node")}
+    with pytest.raises(ValueError, match="节点"):
+        inventory.refresh_inventory(cfg)
+    assert sha256(path.read_bytes()).hexdigest() == before
+
+
+@pytest.mark.parametrize("text", ["AUC 0.767 [0.627, 0.886]", "MAE 7.806/100", "AUC 0.72 / 0.66",
+                                  "阈值 0.65：Macro-F1 0.796432；覆盖 84.92%"])
+def test_keep_ambiguous_historical_metrics_as_labeled_original_text(text):
+    assert inventory._literal_metrics(text) == []
+
+
+def test_conflicting_candidates_cannot_claim_formal_projects():
+    projects = {key: {} for key in ("P", "Q")}
+    records = [dict(id="H", project_id="P"), dict(id="H", project_id="Q"), dict(id="Q", project_id="P"),
+               dict(id="X", project_id="P"), dict(id="Y", project_id="retired")]
+    assert inventory._aliases(records, {"records": [{"id": "X", "project_id": "P"}]}, projects) == {"X": "P"}

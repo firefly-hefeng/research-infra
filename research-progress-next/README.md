@@ -1,10 +1,8 @@
 # 科研进度
 
-[独立电子实验记录本](experiments/README.md)
+团队在飞书登记项目、分类和阶段。服务器按登记的项目和目录整理实验材料，写入《科研项目与成果盘点（含来源和负责人）.xlsx》。项目卡片读取同一份工作簿，先展示项目综述、阶段和关键结果，展开可读实验、图表、局限及下一步。读者可以在卡内筛选实验、放大原图、查看绘图数值。维护人员可从「盘点原表」独立浏览和下载 Excel。
 
-进度总览按团队登记的落地层级展示项目。卡片按项目编号关联成果版本，列出实验介绍、关键方法及带有评估条件的结果。可按板块和阶段筛选，展开核对证据、关联图表和原表行。默认先展示项目目录与筛选；在“报告与复盘”中可查看近期项目进展、阶段分布、成员日报、周报和研究全景。
-
-点击“盘点原表”可浏览、搜索和下载工作簿。卡片中的原表行号会跳到对应工作表。顶部导航可切换到实验记录本、成果管理和报告提交。
+[项目卡片工作规范与示例](docs/project-card-agent.md) · [三个模块的分工](docs/three-agent-design.md) · [技术附录](docs/three-agent-design-details.md) · [旧设计归档](docs/archive/README.md) · [验收记录](experiments/README.md)
 
 | 常用入口 | 使用方式 |
 | --- | --- |
@@ -131,7 +129,7 @@ python3 -m venv .venv
 .venv/bin/python -m research_weekly.cli serve
 ```
 
-`demo` 使用 `config.demo.json` 与 `var/demo/`，生成可识别的演示报告。已有部署用现有配置直接 `serve`，按需用 `process-uploads --once` 处理原件，或 `summarize --week previous` 生成上一周摘要。`paths.members`、`paths.team`、`paths.knowledge` 和 `paths.state` 分别保存个人文件、团队摘要、共读说明和运行数据。迁移或备份时保留四个目录。原部署细节及兼容接口见 [历史部署说明](deploy/reference/README.previous.md)。
+`demo` 使用 `config.demo.json` 与 `var/demo/`，生成可识别的演示报告。已有部署用现有配置直接 `serve`，按需用 `process-uploads --once` 处理原件，或 `summarize --week previous` 生成上一周摘要。`paths.members`、`paths.team`、`paths.knowledge` 和 `paths.state` 分别保存个人文件、团队摘要、共读说明和运行数据。迁移或备份时保留四个目录。原部署细节及兼容接口见 [历史部署说明](docs/archive/2026-10-31-weekly-workflow.md)。
 
 页面按周次提供共享链接，先展示摘要和成员，再展开报告口径和来源。使用清楚的标题与原生输入组件，参照 [GOV.UK Service Manual 的界面写作](https://www.gov.uk/service-manual/design/writing-for-user-interfaces)和 [W3C 的可读内容设计指南](https://www.w3.org/TR/coga-usable/)。
 
@@ -161,15 +159,34 @@ python3 -m venv .venv
 
 「关键成果和文件」与正式项目的已核对关系存放在工作簿同目录的 `material-links.json`，连同原工作簿作为私有运行资料维护。文件格式为 `{"version":1,"links":[{"project_id":"<正式项目 ID>","name":"<项目材料或模型成果>","host":"<主机或来源>","path":"<关键文件或目录>"}]}`，三个来源字段均直接复制原单元格内容。替换工作簿时，旧映射只对成果名、来源和路径全部匹配的记录生效；新增材料或路径变更需核对实际归属后更新对应条目。缺文件、冲突、未登记项目及未获确认的材料均可在工作表中查阅。
 
+### 从飞书快照更新项目卡
+
+1. 团队在飞书「模型能力主表」维护项目编号、分类、阶段、版本和主力。用现有的 `research_weekly.sync_team_framework export` 从已登录的源视图导出，再用 `python -m research_weekly.sync_team_framework install --config config.server.json --file <快照文件>` 安装。页面保留主表登记的顺序。
+2. 节点采集器按注册目录读取实验清单、测量和可共享的结果说明。中心盘点程序合并已发布的成果目录、电子实验记录本和节点观测库。来源与正式项目的对应关系有歧义时，维护人员先在盘点表核对归属。项目用正式编号关联，实验用项目内的实验编号去重。
+3. 在进度服务目录执行下方命令。盘点程序保留原有工作表，生成「项目卡片」「卡片实验」「卡片指标」「卡片图表」，将原图分块保存在隐藏工作表「卡片图像」。卡片程序读取整份候选工作簿，校验项目、实验、数据行和图像后切换版本。两个阶段共用一次刷新锁。输入相同时沿用上次版本，生成失败时继续提供已发布的工作簿。
+4. 打开团队进度总览。筛选项目或在卡片内浏览实验、图表及条件。维护人员可在独立入口核对同版 Excel。阶段或主力有误时修订飞书，实验或指标有误时修订相应登记或来源文件，再同步并刷新。
+
+```sh
+python -m research_weekly.cli --config config.server.json refresh-project-cards
+```
+
+默认模式 `extractive` 使用表内原文和确定的选取顺序，适合本地和离线维护。使用模型选编时设置 `project_cards.mode` 为 `api`，或在上方命令后追加 `--mode api`。两步共用 `summary` 中的 API 配置，可在 `project_cards` 覆盖 `api_base`、`model`、`api_key_env`、`timeout_seconds` 和 `max_tokens`。远程调用沿用材料共享设置，另需 `summary.allow_remote_project_cards: true`。盘点阶段从登记目录的团队摘录中选原句，卡片阶段只从同版工作簿中选综述和结果。程序检查返回的编号，数字、阶段、实验与曲线点均来自原始记录。`--force` 可要求重新选编。
+
+`GET /progress/api/team/project-cards` 返回工作簿的 SHA-256 版本及项目清单。图片地址绑定同版工作簿及图片内容。图表使用 SVG，精确值以表格呈现，PNG/JPEG 原图随工作簿保存。已发布旧版工作簿仍支持读取明确归并的题项，运行刷新后即可获得完整卡片。后台读取和更新由 `project_card_inventory.py`、`project_cards.py` 和 `project_card_edition.py` 负责。
+
+对新录入的训练或探索实验，在运行目录的 `run-manifest.json` 填写稳定的 `experiment_id`，可补充 `experiment_name`、`experiment_type`（`training` 或 `exploration`）、`run_id` 和 `protocol`。历史记录可通过已有实验登记关联。一个实验多次运行计为一项；只有输出目录时计入扫描范围，实验类型缺乏依据时显示「待核实」。文件修改日期单独用于采集记录。
+
+服务器可沿用已有的节点扫描及快照导入任务，并启用 `deploy/research-project-cards.service` 和同名 `.timer`，每小时盘点一次当前已同步的材料。飞书快照按上面的导出和安装步骤更新。服务读取私有配置和凭据，产物保存在原有进度服务的状态目录。
+
 ### 实验记录本的数据来源
 
-记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本；如果盘点表有明确关联，且来源记录本已有输出目录，项目卡片和空的正式记录本都提供来源入口。
+记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本，已核实的来源关联可在记录本中查阅。
 
 本地预览要复现目录采集结果，需要与共享索引配套的项目清册、成员编号和 `experiment-observations.sqlite3`。仅导入项目卡片或手记库不会带入实验目录。使用时间点快照时，在采集库同目录保存 `preview-capture-snapshot.json`，其中 `last_observed_at` 是最后采集时间，`captured_at` 是导出时间，均使用带时区的 ISO 8601 时间。预览页显示采集时间，并提供线上记录本入口。
 
 ### 项目卡片里的图表
 
-在进度服务的 Python 环境中，从可读取的团队共享盘安装图表，然后刷新“团队进度”。下列命令在 `research-progress-next` 下执行。
+在进度服务的 Python 环境中，从可读取的团队共享盘安装图表，再运行项目卡刷新命令。下列命令在 `research-progress-next` 下执行。
 
 ```sh
 python -m research_weekly.project_figures --config config.server.json --public-root /data/share/public
@@ -182,4 +199,4 @@ python -m research_weekly.project_figures --config config.server.json --public-r
 - **AD 可解释性总包**。在 `dengjixuan/ad_explainability_20261128_v1/verification/` 核对 JUnit 测试记录与验收汇总，按套件统计通过数量。此图描述软件验收。
 - **MOSS 分轨转写**。展示 `yanzicheng/MOSS/assets/Model_Architecture.png` 中 OpenMOSS 发布的基础模型架构，并保留发行包的 Apache-2.0 许可证。换图时须核对新版本及图源。
 
-成功安装的材料随项目卡片展开显示。服务沿用团队进度的共享设置，只提供已收录的图表和绘图数据。重新执行安装命令即可更新。
+安装后的材料在下一次盘点时写入工作簿，随后可在项目卡中查看。

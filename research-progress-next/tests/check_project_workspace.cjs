@@ -8,6 +8,17 @@ const project = {id:'S20',name:'声音项目',section:'板块甲',stage:'试验�
 const other = {id:'Q2',name:'记忆项目',section:'板块乙',stage:'待评估',members:['成员乙']};
 const framework = {state:'ready',revision:'framework-current',view_name:'人工全景',observed_at:'2026-11-30',sections:[{id:'s1',label:'板块甲'},{id:'s2',label:'板块乙'}],
   levels:[{id:'first',label:'一级落地',projects:[project]},{id:'second',label:'二级落地',projects:[other]}]};
+const cardWorkbook = {mode:'generated',revision:'test',projects:[
+  {...project,level:'一级落地',overview:'短句检索准确率验证',methods:['五折评估'],
+    results:[project.result,...Array.from({length:27},(_,i)=>'对照结果 '+(i+1))],
+    experiments:[
+      ...Array.from({length:9},(_,i)=>({type:'training',id:'run-'+i,name:'对照 '+i,status:i?'完成':'中止',method:'微调'})),
+      {type:'exploration',id:'analysis',name:'错误复核',status:'完成',question:'专有名词有多少？',result:'3/4'},
+      {type:'unknown',id:'unclear',name:'类型未填写'}],
+    figures:[{kind:'line',title:'验证准确率',columns:['步数','验证'],rows:[[1,70],[2,null],[3,80]],unit:'%',alt:'三步验证实测'},
+      {kind:'bar',title:'结果分布',columns:['组','通过数'],rows:[['组甲',0],['组乙',5]]},
+      {kind:'table',title:'基线对照',columns:['模型','数值'],rows:[['基线',0],['微调',2]]}]},
+  {...other,level:'二级落地',overview:'收录的记忆实验',experiments:[]}]};
 const evidence = '已在保留验证集记录五折结果。';
 const sourceLink = '#team?week=2026-W48&member=m1&report=weekly';
 const source = {id:'weekly-one',kind:'weekly',title:'成员甲 · 2026-W48',member_id:'m1',member_name:'成员甲',date:'2026-11-27',week:'2026-W48',url:'/progress/'+sourceLink};
@@ -50,13 +61,13 @@ async function check(browser,width) {
     };
   });
   page.setDefaultTimeout(5000);
-  let frameworkAvailable=true, latestF1=.78, runValue=.3, digestRevision=framework.revision;
+  let cardsError=0, cardsPayload=cardWorkbook, latestF1=.78, runValue=.3, digestRevision=framework.revision;
   const prefix='https://lab.test/progress/';
   await page.route('https://lab.test/**',async route=>{
     const url=new URL(route.request().url()), key=url.pathname.replace('/progress/','');
     const json=(data,status=200)=>route.fulfill({status,json:data});
-    if (key==='api/research-results/project-briefs') return json({projects:{S20:{method:'五折评估',models:[],conclusion:project.result}}});
-    if (key==='api/team/framework') return json(frameworkAvailable?framework:{state:'unavailable'});
+    if (key==='api/team/project-cards') return cardsError ? json({error:'暂不可读'},cardsError) : json(cardsPayload);
+    if (key==='api/team/framework') return json(framework);
     if (key==='api/notebooks/observed') return json({items:[{id:'auto-1',title:'交叉验证',project_id:'S20',project_name:project.name,member_id:'m1',member_name:members[0].name}]});
     if (key==='api/notebooks') return json({projects:[{id:'S20',name:project.name,members},{id:'Q2',name:other.name,members:[]}]});
     if (key==='api/notebooks/S20/m1/entries') { const entry=route.request().postDataJSON(); assert.match(entry.request_id,/^[a-f0-9]{32}$/); entries.push({...entry,id:entry.request_id,created_at:new Date().toISOString()});return json({entry},201); }
@@ -168,8 +179,34 @@ async function check(browser,width) {
   assert.equal(await firstCard.evaluate(d=>d.open),true);
   assert.equal(await firstCard.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
   assert.equal(await firstCard.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
-  frameworkAvailable=false; await board.getByRole('button',{name:'刷新总览'}).click();
-  await board.getByText(/仍显示上次读取的快照/).waitFor();
+  await firstCard.getByRole('heading',{name:'全部实验 · 11'}).waitFor();
+  const moreResults=firstCard.locator('.card-other-results');
+  assert.equal(await moreResults.evaluate(el=>el.open),false);
+  const bodyOrder=await firstCard.locator('.workbook-body').evaluate(el=>Array.from(el.children,child=>child.className));
+  assert.deepEqual(bodyOrder.slice(0,2),['card-gallery','card-experiments']);
+  await moreResults.getByText('其他结果 · 27 条',{exact:true}).click();
+  await moreResults.getByText('对照结果 27',{exact:true}).waitFor();
+  await moreResults.locator('summary').click();
+  const training=firstCard.locator('.experiment-group').filter({hasText:'训练类'});
+  assert.equal(await training.locator('.workbook-experiment').count(),8);
+  await training.getByRole('button',{name:/继续显示训练类/}).click();
+  assert.equal(await training.locator('.workbook-experiment').count(),9);
+  await firstCard.getByText('错误复核',{exact:true}).click();
+  await firstCard.getByText('专有名词有多少？',{exact:true}).waitFor();
+  assert.equal(await firstCard.locator('.inventory-row-link, .manual-digest').count(),0);
+  await firstCard.getByRole('img',{name:'三步验证实测'}).waitFor();
+  const chart=firstCard.locator('figure').filter({hasText:'验证准确率'});
+  const zoom=chart.getByRole('button',{name:'放大图表 · 验证准确率'});
+  await zoom.click();
+  await chart.getByRole('dialog',{name:'验证准确率'}).getByRole('img',{name:'三步验证实测'}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await zoom.evaluate(el=>document.activeElement===el),true);
+  await chart.getByText('绘图数值',{exact:true}).click();
+  await chart.getByRole('cell',{name:'缺测',exact:true}).waitFor();
+  assert.equal(await firstCard.getByRole('table',{name:'基线对照'}).getByRole('cell',{name:'0',exact:true}).count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  cardsError=503; await board.getByRole('button',{name:'刷新总览'}).click();
+  await board.getByText(/仍显示上次读取的项目卡片/).waitFor();
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) await board.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'team-'+width+'.png')});
   await board.getByRole('link',{name:'查看成员运行与服务器日志'}).click();
   const book=page.locator('#view-notebooks'); await book.locator('svg[aria-label="loss 随训练步数的变化"]').waitFor();
@@ -251,7 +288,16 @@ async function check(browser,width) {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   await page.evaluate(()=>document.documentElement.style.fontSize='');
   await book.getByLabel('项目',{exact:true}).selectOption('Q2');await book.getByText('此项目尚未登记成员。').waitFor();
+  await page.evaluate(()=>{location.hash='team';});
+  cardsError=403;
+  await board.getByRole('button',{name:'刷新总览'}).click();
+  await board.getByText('尚无可展示的项目卡片。').waitFor();
+  assert.equal(await board.locator('.workbook-card').count(),0);
+  cardsError=0; cardsPayload={mode:'legacy',revision:'old',projects:[]};
+  await board.getByRole('button',{name:'刷新总览'}).click();
+  await board.getByText('尚无已归并到正式项目的盘点记录。').waitFor();
+  assert.equal(await board.locator('.workbook-card').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 }
-(async()=>{const browser=await chromium.launch({headless:true});try{for(const width of [1440,390,320]) await check(browser,width);}
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.RESEARCH_BROWSER_EXECUTABLE});try{for(const width of [1440,390,320]) await check(browser,width);}
   finally{await browser.close();} console.log('Project workspace passed at 1440, 390 and 320 pixels.');})().catch(e=>{console.error(e);process.exitCode=1;});

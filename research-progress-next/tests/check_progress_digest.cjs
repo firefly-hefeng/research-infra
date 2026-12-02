@@ -98,7 +98,8 @@ async function main() {
       assert.equal(await page.locator('#research-context, #digest-directions').count(),0);
       const project = page.locator('.manual-project[data-project="voice"]');
       await project.locator(':scope > summary').click();
-      assert.match(await project.locator('.manual-digest').innerText(),/近期报告进展与依据/);
+      assert.equal(await project.locator('.manual-digest').count(),0);
+      await project.getByText('研究声音',{exact:true}).waitFor();
       assert.equal(await page.locator('#digest-content img, #digest-content script').count(),0);
       assert.equal(await page.locator('#digest-content a[href*="untrusted.invalid"]').count(),0);
       assert.equal(await page.locator('#digest-content [data-digest-key^="direction:"]').count(),0);

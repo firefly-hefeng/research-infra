@@ -71,3 +71,24 @@ def test_proxy_rejects_unknown_write_and_large_payload():
     h.path='/progress/api/uploads';h.headers['Content-Length']='100001';proxy.proxy_progress(h);assert h.result[0]==413
     h.path='/progress/api/daily/uploads';h.headers.replace_header('Content-Length',str(proxy.DAILY_UPLOAD_MAX_BODY+1));proxy.proxy_progress(h);assert h.result[0]==413
     h=Handler();h.command='POST';h.path='/progress/api/notebooks/H-001/alice/entries';h.headers['Content-Length']='100001';proxy.proxy_progress(h);assert h.result[0]==413
+
+
+@pytest.mark.parametrize('path,limit', [
+    ('/api/team/project-cards', 8_000_000), ('/api/team-inventory/workbook', 32 * 1024 * 1024),
+    ('/api/team/project-cards/images/' + 'a' * 64 + '/' + 'b' * 64, 16 * 1024 * 1024),
+    ('/api/team/project-cards/images/custom/path', 2_000_000),
+])
+def test_card_reads_have_exact_route_budgets(monkeypatch, path, limit):
+    from unittest.mock import Mock
+    conn = Mock()
+    reply = conn.getresponse.return_value
+    reply.status = 200
+    reply.read.return_value = b'x'
+    reply.getheader.return_value = 'application/octet-stream'
+    monkeypatch.setattr(proxy, 'HTTPConnection', lambda *a, **kw: conn)
+    handler = Handler()
+    handler.path = '/progress' + path
+    proxy.proxy_progress(handler)
+    assert handler.result == (200, b'x')
+    reply.read.assert_called_once_with(limit + 1)
+    conn.request.assert_called_once_with('GET', path, body=None, headers={})

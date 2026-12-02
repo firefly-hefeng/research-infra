@@ -39,7 +39,7 @@ _PRIVATE_ROW = {"patient_id", "subject_id", "participant_id", "recording_id", "s
 _SAFE_LABEL = re.compile(r"[\w ./+:@-]{1,150}\Z")
 _STATE = {"running":"running", "training":"running", "in_progress":"running", "completed":"finished",
           "complete":"finished", "succeeded":"finished", "finished":"finished", "success":"finished",
-          "failed":"failed", "error":"failed", "aborted":"failed", "cancelled":"failed"}
+          "failed":"failed", "error":"failed", "aborted":"failed", "cancelled":"failed", "canceled":"failed", "stopped":"failed"}
 MAX_POINTS = 160
 
 
@@ -96,6 +96,7 @@ def _row(row, dest, metrics, prefix="", depth=0):
             continue
         if key in ("state", "status") and isinstance(value, str) and value.lower() in _STATE:
             dest["state"] = _STATE[value.lower()]
+            dest["card_state"] = "stopped" if value.lower() in {"cancelled", "canceled", "aborted", "stopped"} else dest["state"]
         if metric_name(key) and number(value) is not None:
             metrics[prefix + key] = number(value)
         v = _simple(value)
@@ -137,6 +138,15 @@ def parse_record(name, data, *, tail=False):
             rows = value if isinstance(value, list) else []
     if _PRIVATE_ROW.intersection(str(k).lower() for k in context):
         return None
+    if name in {"run-manifest.json", "run_manifest.json"}:
+        experiment_id = context.get("experiment_id")
+        if isinstance(experiment_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", experiment_id):
+            experiment = {"id": experiment_id}
+            for key in ("experiment_name", "experiment_type", "run_id", "protocol"):
+                label = _simple(context.get(key))
+                if isinstance(label, str) and "/" not in label:
+                    experiment[key] = label
+            record["card_experiment"] = experiment
     _row(context, record, record["metrics"])
     step_file = re.fullmatch(r"metrics-step-(\d+)\.json", name)
     if step_file:
@@ -162,4 +172,4 @@ def parse_record(name, data, *, tail=False):
             record["truncated"] = True
         record["history"][key] = sample(points)
     useful = any(record[k] for k in ("metrics","conditions","environment","dataset")) or record["state"] != "unknown"
-    return record if useful else None
+    return record if useful or record.get("card_experiment") else None

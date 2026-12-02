@@ -39,6 +39,24 @@ def _deepseek_options(settings, purpose):
     return options
 
 
+def selected_facts(values, choices):
+    """Materialize only text present in this exact workbook."""
+    if (not isinstance(choices, list) or len(choices) > 2 or
+            any(type(i) is not int or not 0 <= i < len(values) for i in choices)
+            or len(set(choices)) != len(choices)):
+        raise ValueError("卡片模型引用了无效的项目事实编号")
+    return [values[i] for i in choices]
+
+
+def project_card_settings(cfg):
+    settings = dict(cfg["summary"])
+    options = cfg.get("project_cards", {})
+    for key in ("api_base", "model", "api_key_env", "timeout_seconds", "max_tokens"):
+        if key in options:
+            settings[key] = options[key]
+    return settings
+
+
 def progress_settings(cfg):
     settings = dict(cfg['summary'])
     overrides = cfg.get('progress_digest', {})

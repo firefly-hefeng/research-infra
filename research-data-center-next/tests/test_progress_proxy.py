@@ -78,11 +78,15 @@ class ProgressProxyTests(unittest.TestCase):
                     self.assertEqual(handler.result[0], 413)
             conn.assert_not_called()
 
-    def test_only_exact_full_eln_reads_accept_larger_responses(self):
+    def test_only_listed_full_reads_accept_larger_responses(self):
         document = b'x' * 2_000_001
         cases = [
             ('/api/eln', 200), ('/api/eln/overview?project=S20', 200), ('/api/eln/export.json', 200),
             ('/api/eln/overview/', 502), ('/api/eln/export.csv', 502), ('/api/other', 502),
+            ('/api/team/project-cards', 200), ('/api/team/project-cards/', 502),
+            ('/api/team-inventory/workbook', 200),
+            ('/api/team/project-cards/images/' + 'a' * 64 + '/' + 'b' * 64, 200),
+            ('/api/team/project-cards/images/arbitrary/filename', 502),
         ]
         with mock.patch.object(progress_proxy, 'HTTPConnection') as connection:
             response = connection.return_value.getresponse.return_value

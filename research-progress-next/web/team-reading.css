@@ -171,48 +171,76 @@
 .project-stage[data-stage="4"] { background: #e2f3ea; color: #276046; }
 .project-stage[data-stage="5"] { background: #e6f2f4; color: #205861; }
 .project-stage[data-stage="6"] { background: #f7eaf0; color: #72314f; }
-.project-inventory, .project-figures:not(:empty) { margin: .85rem 1rem; }
-.project-inventory { border-top: 1px solid var(--line); padding-top: .7rem; }
-.project-inventory h4 { font-size: .94rem; margin: 0 0 .35rem; }
-.inventory-record { margin: 0; padding: .5rem 0; font-size: .89rem; }
-.inventory-record + .inventory-record { border-top: 1px solid #e6e8ec; }
-.inventory-record p { margin: .12rem 0; color: #495664; }
-.inventory-record summary { cursor: pointer; color: #2c3a49; }
-.inventory-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .3rem .85rem; margin: .65rem 0; }
-.inventory-facts dt { color: var(--muted); }
-.inventory-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.inventory-origins { display: flex; flex-wrap: wrap; gap: .25rem .8rem; color: var(--muted); font-size: .82rem; }
-.inventory-row-link { font: inherit; color: #254e74; background: transparent; border: 0; padding: .18rem 0; text-decoration: underline; text-underline-offset: 3px; }
 
-.project-figure {
-  margin: 1rem 0 0;
-  padding-top: .9rem;
-  border-top: 1px solid #dce2e6;
-  min-width: 0;
-}
-.project-figure figcaption,
-.project-figure summary { font-size: .85rem; }
-.project-figure svg,
-.project-figure img {
-  display: block;
-  width: 100%;
-  max-width: 640px;
-  height: auto;
-  margin: .65rem 0;
-}
-.project-figure table {
-  border-collapse: collapse;
-  font-size: .85rem;
-  font-variant-numeric: tabular-nums;
-}
-.project-figure th, .project-figure td {
-  padding: .25rem .5rem;
-  text-align: left;
-}
-.project-figure small {
-  display: block;
-  overflow-wrap: anywhere;
-  color: #526071;
+.workbook-card { container-type: inline-size; }
+.workbook-card > summary { gap: .65rem; }
+.workbook-card .project-tags { gap: .4rem .65rem; }
+.project-version, .card-date { color: #596675; font-size: .76rem; font-variant-numeric: tabular-nums; }
+.card-overview { font-size: .98rem; line-height: 1.64; color: #273646; white-space: pre-line; }
+.workbook-card .project-experiment:empty { display: none; }
+.workbook-card .project-preview-label { display: inline; margin-inline-end: .6rem; }
+.workbook-card .project-preview-value { white-space: pre-line; }
+.workbook-card .project-method { border: 0; padding: 0; }
+.workbook-card .project-limit { color: #58616b; font-size: .84rem; }
+.workbook-card .project-card-footer { justify-content: start; align-items: center; }
+.card-experiment-count { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .5rem; margin-inline-end:auto; color: #394b52; font-size: .79rem; }
+.card-experiment-count > span { color:#596675; font-size:.75rem; }
+.workbook-body { margin: 0 1rem 1rem; border-top: 1px solid #d8e0e4; padding-top: .9rem;
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 1.1rem; }
+.workbook-body h4 { margin: 0 0 .45rem; color: #263846; font-size: 1rem; }
+.workbook-body h5 { margin: .35rem 0; font-size: .9rem; font-weight: 600; }
+.workbook-body ul { margin: .3rem 0 0; padding-inline-start: 1.2rem; }
+.workbook-body li + li { margin-top: .25rem; }
+.card-other-results { padding-top:.7rem; border-top:1px solid #dce3e5; }
+.card-other-results > summary { cursor:pointer; width:fit-content; color:#375c68; font-size:.9rem; font-weight:600; }
+.card-related-books { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.workbook-card .text-link { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.card-facts { margin: 0; display: grid; grid-template-columns: minmax(4rem, max-content) minmax(0,1fr); gap: .35rem 1rem; }
+.card-facts dt { font-size: .82rem; color: #5b6b75; }
+.card-facts dd { margin: 0; white-space: pre-line; }
+.card-facts dd, .card-block li { font-size: .91rem; line-height: 1.6; }
+.experiment-group + .experiment-group { margin-top: 1rem; }
+.experiment-group > h5 { color: #486374; }
+.workbook-experiment { border-top: 1px solid #e0e5e9; }
+.workbook-experiment > summary { padding: .55rem 0; cursor: pointer; color: #243747; }
+.workbook-experiment > summary span:first-child { font-weight: 560; }
+.experiment-status, .workbook-experiment time { color: #5a6873; font-size: .78rem; margin-inline-start: .6rem; }
+.workbook-experiment .card-facts { margin: 0 0 .8rem .8rem; }
+.workbook-figure { margin: .4rem 0 0; padding: .8rem 1rem; background: #f7f9f9; border: 1px solid #dce5e5; border-radius: 8px; }
+.workbook-figure + .workbook-figure { margin-top: .8rem; }
+.workbook-figure figcaption, .workbook-figure small { display: block; margin-top: .4rem; font-size: .82rem; color: #53636c; }
+.workbook-figure img, .card-chart-plot svg { display: block; width: 100%; height: auto; max-width: 640px; margin: .55rem 0; }
+.workbook-figure pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.card-figure-dialog { width:min(96vw, 65rem); max-height:92vh; border:1px solid #b6c6ca; border-radius:10px; padding:1rem; color:#263846; }
+.card-figure-dialog::backdrop { background:rgb(22 34 42 / 52%); }
+.card-figure-dialog header { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem; }
+.card-figure-viewport { max-width:100%; overflow:auto; }
+.card-figure-viewport > .card-chart-plot, .card-figure-viewport > .card-bars { min-width:32rem; }
+.card-figure-viewport .card-chart-plot svg { max-width:100%; }
+.card-figure-viewport > img { width:auto; max-width:none; }
+.card-chart-axis { font-size: 12px; color: #536470; }
+.card-chart-grid line { stroke: #d9e2e5; }
+.card-chart-grid .domain { display:none; }
+.card-axis-label { font: 13px var(--rp-font); fill: #40525d; }
+.card-axis-name, .card-chart-legend { font-size: .8rem; color: #4a5d69; }
+.card-chart-legend { display: flex; gap: .35rem 1rem; flex-wrap: wrap; }
+.card-chart-legend span::before { content: ''; display:inline-block; width: 1.2rem; margin-inline-end: .35rem;
+  border-top: 2px solid var(--series-color); vertical-align: middle; }
+.card-chart-legend span[data-pattern="1"]::before, .card-chart-legend span[data-pattern="3"]::before {border-top-style:dashed}
+.card-chart-legend span[data-pattern="2"]::before, .card-chart-legend span[data-pattern="4"]::before {border-top-style:dotted}
+.card-figure-data > summary, .workbook-figure details > summary { width: fit-content; max-width: 100%; margin-top: .65rem; cursor: pointer; color: #375c68; font-size: .85rem; }
+.card-bars { display:grid; gap:.6rem; max-width:36rem; }
+.card-bar-row { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:.2rem .6rem; align-items: baseline; font-size:.84rem; }
+.card-bar-row svg { grid-column:1/-1; width:100%; height:6px; background:#e0e8e9; fill:#377a84; }
+.card-table-scroll { max-width: 100%; overflow-x: auto; margin: .4rem 0; }
+.card-table-scroll table { width: 100%; border-collapse: collapse; text-align: start; font-size:.83rem; font-variant-numeric: tabular-nums; }
+.card-table-scroll :is(td,th) { vertical-align: top; text-align: start; padding:.4rem .45rem; border-bottom:1px solid #dce3e5; overflow-wrap: anywhere; }
+.card-table-scroll th { color:#465b68; font-weight:600; }
+@container (max-width: 360px) {
+  .workbook-body {margin-inline:.75rem}
+  .workbook-figure {padding:.6rem}
+  .card-facts {grid-template-columns:minmax(0,1fr);gap:.05rem}
+  .card-facts dd+dt {margin-top:.35rem}
 }
 @media (max-width: 850px) {
   #hierarchy-board {
