@@ -174,7 +174,9 @@ def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch
         facts = json.loads(messages[-1]["content"])["facts"]
         return {"overview": [0], "results": [], "reading": {"overview": {
             "text": "看看换了机器以后，模型给出的结果是否相同。",
-            "evidence": [{"fact_id": "overview:0", "quote": facts["overview:0"]}]}}}
+            "evidence": [{"fact_id": "overview:0", "quote": facts["overview:0"]}]}, "progress": {
+            "text": "已经用一批输入做了测试。",
+            "evidence": [{"fact_id": "progress:0", "quote": facts["progress:0"]}]}}}
     monkeypatch.setattr(publication, "complete_json", editor)
     publication.refresh_cards(cfg, mode="api")
     payload = publication.apply_edition(cfg, build_cards(tmp_path / "team-inventory" / FILENAME))
@@ -267,3 +269,177 @@ def test_card_stages_never_retry_credentials_or_transport(tmp_path, monkeypatch,
             publication._choose(cfg, [{'id': 'P', 'name': '项目', 'stage': '核对',
                                       'overview': '原始项目介绍。', 'results': [], 'experiments': []}])
     assert len(calls) == 1
+
+
+def test_reading_number_feedback_locates_field_without_rejected_prose():
+    fact = "在 82 人新队列中，增益 0.0173，尚未通过验证。"
+    item = {"text": "REJECTED_PROSE_CANARY：82 人增益 1.73%，尚未通过。",
+            "evidence": [{"fact_id": "results:0", "quote": fact}]}
+    with pytest.raises(ValueError) as caught:
+        publication._validate_reading({"result": item}, {"results:0": fact})
+    error = str(caught.value)
+    assert "reading.result" in error
+    assert "新增数字=['1.73%']" in error
+    assert "引文允许数字=['0.0173', '82']" in error
+    assert "REJECTED_PROSE_CANARY" not in error and fact not in error
+    item["text"] = "82 人中增益 0.0173。"
+    with pytest.raises(ValueError, match=r"reading.result.*遗漏原文的限制"):
+        publication._validate_reading({"result": item}, {"results:0": fact})
+    item["text"] = "新队列中的增益尚未通过验证。"
+    assert publication._validate_reading({"result": item}, {"results:0": fact})["result"] == item
+
+
+def test_card_number_retry_passes_field_and_exact_numeric_allowlist(tmp_path, monkeypatch):
+    fact = "在同批输入上增益 0.0173，尚未验证新中心。"
+    project = {'id': 'AD-OOD-EXP', 'name': '跨中心比较', 'stage': '验证',
+               'overview': '', 'results': [fact], 'experiments': []}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        calls.append(json.loads(messages[-1]['content']))
+        return {'overview': [], 'results': [0], 'reading': {'result': {
+            'text': '增益 1.73%，尚未验证新中心。' if len(calls) == 1 else '增益 0.0173，尚未验证新中心。',
+            'evidence': [{'fact_id': 'results:0', 'quote': fact}]}}}
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    selected = publication._choose({'summary': {}, 'roots': {'state': tmp_path}}, [project])
+    assert len(calls) == 2
+    assert "reading.result" in calls[1]['校验错误']
+    assert "新增数字=['1.73%']" in calls[1]['校验错误']
+    assert "引文允许数字=['0.0173']" in calls[1]['校验错误']
+    assert selected['AD-OOD-EXP']['reading']['result']['text'] == '增益 0.0173，尚未验证新中心。'
+
+
+def test_successful_project_cache_survives_later_failure_without_partial_publication(tmp_path, monkeypatch):
+    rows = [dict(id=pid, name=pid, section="工程", stage="验证", version="", members=[],
+                 purpose="旧版项目说明。", result="", limit="", next="") for pid in ("P", "Q")]
+    monkeypatch.setattr(inventory.team_framework, "read", lambda cfg: {
+        "state": "ready", "observed_at": "2026-12-02", "levels": [{"label": "工程", "projects": rows}]})
+    cfg = {"roots": {"state": tmp_path}, "summary": {"model": "test"}}
+    publication.refresh_cards(cfg)
+    workbook = tmp_path / "team-inventory" / FILENAME
+    before = workbook.read_bytes()
+    editions = {p.name: p.read_bytes() for p in (tmp_path / "project-card-editions").glob("*.json")}
+    for row in rows:
+        row["purpose"] = "核对新机器上的模型结果。"
+    calls, fail_second = [], True
+    def complete(settings, messages, **kwargs):
+        text = json.loads(messages[1]["content"])
+        pid = text["project_id"]
+        calls.append(pid)
+        return {"overview": [999] if pid == "Q" and fail_second else [0], "results": []}
+    monkeypatch.setattr(publication, "complete_json", complete)
+    with pytest.raises(ValueError, match="项目 Q.*共 3 次"):
+        publication.refresh_cards(cfg, mode="api")
+    assert calls == ["P", "Q", "Q", "Q"]
+    # Success caches may remain; the published workbook and complete edition do not change.
+    assert len(list((tmp_path / "project-card-reading-choices").glob("*.json"))) == 1
+    assert workbook.read_bytes() == before
+    assert {p.name: p.read_bytes() for p in (tmp_path / "project-card-editions").glob("*.json")} == editions
+    assert all(p["overview"] == "旧版项目说明。" for p in build_cards(workbook)["projects"])
+    fail_second = False
+    calls.clear()
+    assert publication.refresh_cards(cfg, mode="api")["status"] == "published"
+    assert calls == ["Q"]
+    assert len(list((tmp_path / "project-card-reading-choices").glob("*.json"))) == 2
+    assert all(p["overview"] == "核对新机器上的模型结果。" for p in build_cards(workbook)["projects"])
+
+
+def test_reading_cache_binds_input_model_options_and_force(tmp_path, monkeypatch):
+    cfg = {"roots": {"state": tmp_path}, "summary": {"model": "test", "max_tokens": 4096}}
+    project = {"id": "P", "name": "项目", "stage": "验证", "overview": "核对模型结果。",
+               "results": [], "experiments": [], "progress": "模型已迁移。"}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        calls.append(True)
+        return {"overview": [0], "results": []}
+    monkeypatch.setattr(publication, "complete_json", complete)
+    publication._choose(cfg, [project])
+    publication._choose(cfg, [project])
+    assert len(calls) == 1
+    project["progress"] = "模型已迁移，还需核对结果。"
+    publication._choose(cfg, [project])
+    assert len(calls) == 2
+    cfg["project_cards"] = {"thinking": {"type": "disabled"}, "max_tokens": 2048}
+    publication._choose(cfg, [project])
+    assert len(calls) == 3
+    publication._choose(cfg, [project])
+    assert len(calls) == 3
+    cfg["project_cards"]["force_selection"] = True
+    publication._choose(cfg, [project])
+    assert len(calls) == 4
+    assert len(list((tmp_path / "project-card-reading-choices").glob("*.json"))) == 1
+
+
+@pytest.mark.parametrize("corruption", ["indices", "evidence", "oversized"])
+def test_reading_cache_is_bounded_and_revalidated(tmp_path, monkeypatch, corruption):
+    cfg = {"roots": {"state": tmp_path}, "summary": {}}
+    project = {"id": "P", "name": "项目", "stage": "验证", "overview": "核对模型结果。",
+               "results": [], "experiments": []}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        calls.append(True)
+        return {"overview": [0], "results": [], "reading": {"overview": {
+            "text": "检查模型的结果。", "evidence": [{"fact_id": "overview:0", "quote": project["overview"]}]}}}
+    monkeypatch.setattr(publication, "complete_json", complete)
+    publication._choose(cfg, [project])
+    path = next((tmp_path / "project-card-reading-choices").glob("*.json"))
+    cache = json.loads(path.read_text())
+    if corruption == "indices":
+        cache["selection"]["overview"] = [999]
+    elif corruption == "evidence":
+        cache["selection"]["reading"]["overview"]["evidence"][0]["quote"] = "编造结果不能命中缓存。"
+    else:
+        cache["padding"] = "X" * (256 * 1024)
+    path.write_text(json.dumps(cache))
+    publication._choose(cfg, [project])
+    assert len(calls) == 2
+    assert path.stat().st_size < 256 * 1024
+    publication._choose(cfg, [project])
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize('term', ['AUC', 'CI', 'LDA', '基线', '泛化', '消融', '配对差值'])
+def test_reading_rejects_technical_body_but_preserves_original_quote(term):
+    fact = f"{term}评估仅适用于同一批输入，尚未验证新数据。"
+    item = {'text': fact, 'evidence': [{'fact_id': 'results:0', 'quote': fact}]}
+    with pytest.raises(ValueError, match=r'reading.result.*日常语言'):
+        publication._validate_reading({'result': item}, {'results:0': fact})
+    item['text'] = '这次检查只用了同一批输入，还需用新数据验证。'
+    clean = publication._validate_reading({'result': item}, {'results:0': fact})
+    assert clean['result']['evidence'][0]['quote'] == fact
+
+
+def test_card_retries_missing_overview_result_and_technical_body(tmp_path, monkeypatch):
+    facts = {'overview': '比较旧方法与新方法的表现。', 'result': 'LDA在旧数据中通过检查，尚未验证新数据。',
+             'progress': '已经完成旧数据上的比较。'}
+    project = {'id': 'P', 'name': '比较', 'stage': '验证', 'overview': facts['overview'],
+               'results': [facts['result']], 'progress': facts['progress'], 'experiments': []}
+    calls = []
+    def item(field, text=None):
+        group = 'results' if field == 'result' else field
+        return {'text': text or facts[field], 'evidence': [{'fact_id': group+':0', 'quote': facts[field]}]}
+    def complete(settings, messages, **kwargs):
+        calls.append(json.loads(messages[-1]['content']))
+        reading = {'progress': item('progress')}
+        if len(calls) > 1:
+            reading['overview'] = item('overview')
+            reading['result'] = item('result', facts['result'] if len(calls) == 2 else '旧方法在旧数据中通过检查，还需验证新数据。')
+        return {'overview': [0], 'results': [0], 'reading': reading}
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    selection = publication._choose({'summary': {}, 'roots': {'state': tmp_path}}, [project])['P']
+    assert len(calls) == 3
+    assert "缺少 ['overview', 'result']" in calls[1]['校验错误']
+    assert 'reading.result' in calls[2]['校验错误'] and '日常语言' in calls[2]['校验错误']
+    assert set(selection['reading']) == {'overview', 'result', 'progress'}
+    assert 'LDA' not in selection['reading']['result']['text']
+    assert selection['reading']['result']['evidence'][0]['quote'] == facts['result']
+
+
+def test_reading_only_requires_fields_with_usable_facts():
+    text = {'overview': ['项目说明'], 'results': [],
+            'facts': {'overview:0': '项目说明', 'progress:0': '无'}}
+    reply = {'overview': [0], 'results': [], 'reading': {'overview': {
+        'text': '说明项目的用途。', 'evidence': [{'fact_id': 'overview:0', 'quote': '项目说明'}]}}}
+    assert publication._validate_selection(reply, text) == reply
+    # A legacy selector-only response remains readable, without claiming a plain-language rewrite.
+    legacy = {'overview': [0], 'results': []}
+    assert publication._validate_selection(legacy, text) == legacy

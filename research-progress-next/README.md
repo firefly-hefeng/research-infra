@@ -182,6 +182,8 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 `GET /progress/api/team/project-cards` 返回工作簿的 SHA-256 版本及项目清单。图片地址绑定同版工作簿及图片内容。图表使用 SVG，精确值以表格呈现，PNG/JPEG 原图随工作簿保存。已发布旧版工作簿仍支持读取明确归并的题项，运行刷新后即可获得完整卡片。后台读取和更新由 `project_card_inventory.py`、`project_cards.py` 和 `project_card_edition.py` 负责。
 
+通俗说明优先讲用途、做成的事情和仍待验证的地方；具体算法、指标和完整原文在展开后的依据区保留。`state/project-card-reading-choices/` 为每个项目保存一份通过校验的中间结果，指纹绑定提示词、模型设置和输入事实。其他项目失败时可复用成功项，但网页始终只读完整发布版；缓存读取也重新校验，`--force` 会跳过缓存。旧版工作簿新增结果工作表时使用未占用的组件编号，保留已有表格与手工内容。
+
 对新录入的训练或探索实验，在运行目录的 `run-manifest.json` 填写稳定的 `experiment_id`，可补充 `experiment_name`、`experiment_type`（`training` 或 `exploration`）、`run_id` 和 `protocol`。历史记录可通过已有实验登记关联。一个实验多次运行计为一项；只有输出目录时计入扫描范围，实验类型缺乏依据时显示「待核实」。文件修改日期单独用于采集记录。
 
 团队结果摘录标注来源节点和扫描日期。项目的登记目录有一部分不可读时，卡片仍使用已核实的材料，观测范围按节点列出已读、部分可读和未读的目录数。如沿用该目录上次核实的原句，卡片会标为历史摘录并保留当时的日期。快照文件整体丢失、损坏或结构异常时停止本次发布，保留上次工作簿。
