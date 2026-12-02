@@ -2,7 +2,7 @@
 
 团队在飞书登记项目、分类和阶段。服务器按登记的项目和目录整理实验材料，写入《科研项目与成果盘点（含来源和负责人）.xlsx》。项目卡片读取同一份工作簿，先展示项目综述、阶段和关键结果，展开可读实验、图表、局限及下一步。读者可以在卡内筛选实验、放大原图、查看绘图数值。维护人员可从「盘点原表」独立浏览和下载 Excel。
 
-[项目卡片工作规范与示例](docs/project-card-agent.md) · [三个模块的分工](docs/three-agent-design.md) · [技术附录](docs/three-agent-design-details.md) · [旧设计归档](docs/archive/README.md) · [验收记录](experiments/README.md)
+[项目卡片工作规范与示例](docs/project-card-agent.md) · [电子实验记录本设计规范](docs/eln-design.md)（[打印版](docs/eln-design.pdf)） · [三个模块的分工](docs/three-agent-design.md) · [技术附录](docs/three-agent-design-details.md) · [旧设计归档](docs/archive/README.md) · [验收记录](experiments/README.md)
 
 | 常用入口 | 使用方式 |
 | --- | --- |
