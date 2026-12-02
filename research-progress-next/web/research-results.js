@@ -147,50 +147,92 @@ const researchResults = (() => {
     if (!item) return null;
     const content = item.manual && !item.manual.needs_review ? item.manual : item.automatic;
     const block = node('section',undefined,'rr-algorithm-summary');
-    const label = kind === 'direction' ? row.name : '项目进展说明';
+    const head = node('header',undefined,'rr-summary-heading');
     const heading = node(compact ? 'h3' : 'h4');
-    if (compact) heading.append(link(label,route('direction',row.id))); else heading.textContent=label;
-    block.append(heading);
+    if (compact) heading.append(link(row.name,route('direction',row.id)));
+    else heading.textContent = kind === 'direction' ? '方向进展说明' : '项目进展说明';
+    head.append(heading); block.append(head);
+    const reading = node('div',undefined,'rr-summary-reading');
     if (item.manual) {
-      block.append(node('small',item.manual.author + ' · ' + item.manual.updated_at.slice(0,10) +
+      reading.append(node('small',item.manual.author + ' · ' + item.manual.updated_at.slice(0,10) +
         (item.manual.needs_review ? ' · 原始资料已更新，旧修订待核对' : ' · 管理者修订'),'rr-meta'));
       if (item.manual.needs_review && !compact) {
         const previous=details('查看上一版人工说明');
         previous.append(node('p',item.manual.summary),facts([['原版算法',item.manual.algorithm],['原版进展',item.manual.progress],['原版结果',item.manual.result],['原版限制',item.manual.limits],['原版下一步',item.manual.next_step]]),node('small','来源版号 '+item.manual.catalogue_revision));
-        block.append(previous);
+        reading.append(previous);
       }
     }
-    if (content.summary) block.append(node('p',content.summary));
-    block.append(facts([['代表算法',content.algorithm || '尚待确认'],['做到哪一步',content.progress || '进展待补充']]));
+    if (content.summary) reading.append(node('p',content.summary,'rr-summary-intro'));
+    const columns = node('div',undefined,compact ? '' : 'rr-summary-columns');
+    const main = node('div',undefined,'rr-summary-main');
+    main.append(facts([['代表算法',content.algorithm || '尚待确认'],['做到哪一步',content.progress || '进展待补充']]));
+    columns.append(main);
     if (!compact) {
-      block.append(facts([['取得的结果',content.result],['仍有哪些限制',content.limits],['接下来做什么',content.next_step]]));
+      main.append(facts([['取得的结果',content.result]]));
+      if (content.limits || content.next_step) {
+        const next = node('aside',undefined,'rr-summary-next');
+        for (const [label,value] of [['仍有哪些限制',content.limits],['接下来做什么',content.next_step]]) {
+          if (present(value)) next.append(facts([[label,value]]));
+        }
+        columns.append(next);
+      }
       for (const ref of array(content.result_refs)) {
         const project=catalog.projects.get(ref.project_id);
-        if (project) block.append(link('查看结果 · '+project.name,route('project',project.id)+'&result='+encodeURIComponent(ref.result_id),'rr-summary-result'));
+        if (project) main.append(link('查看结果 · '+project.name,route('project',project.id)+'&result='+encodeURIComponent(ref.result_id),'rr-summary-result'));
       }
-      cite(block,content.source_ids,'查看说明的依据');
-      if (management.can_manage) block.append(managementEditor(item));
+    }
+    reading.append(columns);
+    if (!compact) cite(reading,content.source_ids,'查看说明的依据');
+    block.append(reading);
+    if (!compact && management.can_manage) {
+      const actions=node('div',undefined,'rr-summary-actions');
+      actions.setAttribute('role','group'); actions.setAttribute('aria-label','维护进展说明');
+      let trigger;
+      const editor=managementEditor(item,()=>{
+        editor.element.hidden=true; reading.hidden=false; actions.hidden=false;
+        trigger?.focus();
+      });
+      const edit=button('修改说明',()=>show('edit',edit),'secondary');
+      const upload=button('上传修订',()=>show('upload',upload),'secondary');
+      function show(mode, source) {
+        trigger=source; reading.hidden=true; actions.hidden=true;
+        editor.show(mode);
+      }
+      actions.append(edit,upload);head.append(actions);block.append(editor.element);
+    } else if (!compact) {
+      const access=node('div',undefined,'rr-summary-access');
+      access.append(node('span','当前为只读。修改需使用已授权的飞书账号；已登录但无法修改时，请联系项目管理者。'));
+      const login=new URL('/auth/login',location.origin);
+      login.searchParams.set('return_to',location.pathname+location.search+location.hash);
+      access.append(link('登录 / 切换账号',login.href)); head.append(access);
     }
     return block;
   }
-  function managementEditor(item) {
-    const panel=details('修改说明或上传修订');
-    const fields=[['algorithm','代表算法'],['summary','项目要解决什么问题'],['progress','目前做到哪一步'],
+  function managementEditor(item, onBack) {
+    const panel=node('section',undefined,'rr-edit-panel'); panel.hidden=true;
+    const head=node('header',undefined,'rr-edit-heading');
+    const title=node('h4','修改进展说明'); title.tabIndex=-1;
+    head.append(title,button('返回说明',onBack,'secondary'));
+    const context=node('p',item.name+' · 修改后保存到当前成果版本','rr-meta');
+    const fields=[['summary','项目要解决什么问题'],['algorithm','代表算法'],['progress','目前做到哪一步'],
       ['result','取得了什么结果'],['limits','还有哪些限制'],['next_step','接下来做什么']];
     const content=item.manual || item.automatic;
-    const inputs={};
+    const inputs={}, fieldGrid=node('div',undefined,'rr-editor-fields');
     const form=node('form',undefined,'rr-editor');
-    for (const [key,title] of fields) {
-      const label=node('label',title), input=node('textarea'); input.rows=key==='result'?4:2;
-      input.maxLength=4000; input.value=content[key] || ''; inputs[key]=input; label.append(input); form.append(label);
+    for (const [key,labelText] of fields) {
+      const label=node('label',labelText), input=node('textarea'); input.rows=key==='result'?4:3;
+      if (key==='summary' || key==='result') label.className='rr-editor-wide';
+      input.maxLength=4000; input.value=content[key] || ''; inputs[key]=input; label.append(input); fieldGrid.append(label);
     }
-    let sourceIds=[...content.source_ids], resultRefs=[...content.result_refs];
-    const sourceLabel=node('label','依据编号（用英文逗号分隔，可从下方原始证据复制）');
-    const sources=node('input'); sources.value=sourceIds.join(', '); sourceLabel.append(sources); form.append(sourceLabel);
-    const hint=node('p','填写短句，写清已完成的工作、结果的测试范围和下一步。数值应能从所选依据中查到。','rr-note');
+    let resultRefs=[...content.result_refs];
+    const sourceLabel=node('label','依据编号（用英文逗号分隔）');
+    const sources=node('input'); sources.value=content.source_ids.join(', '); sourceLabel.append(sources);
+    const hint=node('p','写清已完成的工作、测试范围和下一步。数值应能从所选依据中查到。返回说明后，本页尚未保存的文字会保留。','rr-note');
     const status=node('p'); status.setAttribute('role','status');
+    const uploadBox=node('div',undefined,'rr-upload-panel');
     const uploadLabel=node('label','上传 JSON 修订文件'), upload=node('input'); upload.type='file'; upload.accept='.json,application/json';
     uploadLabel.append(upload);
+    uploadBox.append(uploadLabel,node('p','先下载当前模板，修改后上传。文件载入后可继续编辑，点击「保存修改」才会发布。','rr-note'));
     upload.onchange=async()=>{
       try {
         const file=upload.files[0]; if (!file) return;
@@ -211,6 +253,7 @@ const researchResults = (() => {
       const a=link('下载',url);a.download=item.target_id+'-summary.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     },'secondary'); download.type='button';
     const save=node('button','保存修改');save.type='submit';
+    const actions=node('div',undefined,'rr-editor-actions');actions.append(save,download);
     form.onsubmit=async event=>{
       event.preventDefault();save.disabled=true;
       try {
@@ -220,7 +263,19 @@ const researchResults = (() => {
       } catch(error) { status.textContent=error.message+'。可先下载 JSON 保存本次编辑。'; }
       finally { save.disabled=false; }
     };
-    form.append(hint,uploadLabel,download,save,status);panel.append(form);return panel;
+    form.append(uploadBox,hint,fieldGrid,sourceLabel,actions,status);
+    const evidence=details('核对可用的原始依据');
+    const available=new Set([...item.automatic.source_ids,...content.source_ids]);
+    for (const id of available) {
+      const source=catalog.sources.get(id);
+      if (source) {const entry=sourceEntry(source);entry.prepend(node('code',id));evidence.append(entry);}
+    }
+    panel.append(head,context,form,evidence);
+    return {element:panel,show(mode){
+      panel.hidden=false;uploadBox.hidden=mode!=='upload';
+      title.textContent=mode==='upload'?'上传修订 · '+item.name:'修改说明 · '+item.name;
+      title.focus({preventScroll:true});panel.scrollIntoView({block:'start'});
+    }};
   }
   function projectCard(p) {
     const article = node('article',undefined,'rr-project-card');
@@ -258,15 +313,16 @@ const researchResults = (() => {
     const title=node(dedicated ? 'h2' : 'h3');title.tabIndex=-1;title.append(link(d.name,route('direction',d.id)));
     const badges = node('div',undefined,'rr-direction-badges'); badges.append(evidenceBadge(d));
     copy.append(title,badges,node('p',d.question),node('p',d.conclusion,'rr-direction-result'));
-    const summary=algorithmSummary('direction',d); if (summary) copy.append(summary);
     copy.append(facts([['研究路线',d.route],['证据说明',d.evidence_note],['验证范围',d.reliability],['当前阶段',d.stage]]));
     cite(copy,d.source_ids,'方向结论的依据');
     head.append(copy);
     const lead=representative(d,members);
-    if (lead) { const side=node('aside',undefined,'rr-feature');side.append(lead); head.append(side); }
+    if (lead) { head.classList.add('rr-has-feature'); const side=node('aside',undefined,'rr-feature');side.append(lead); head.append(side); }
     const cards=node('div',undefined,'rr-nested-projects');
     members.forEach(p=>cards.append(projectCard(p)));
-    card.append(head,node('h4','所属项目 · '+members.length),cards);
+    card.append(head);
+    const summary=algorithmSummary('direction',d); if (summary) card.append(summary);
+    card.append(node('h4','所属项目 · '+members.length),cards);
     return card;
   }
   function directory(host, data) {

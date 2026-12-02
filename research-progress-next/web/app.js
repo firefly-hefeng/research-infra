@@ -478,13 +478,18 @@ document.addEventListener('click', event => {
 contentsMenu.addEventListener('focusout', event => {
   if (!contentsMenu.contains(event.relatedTarget)) contentsMenu.open = false;
 });
+let lastTeamHash = '#team';
 async function renderRoute() {
   const [slug, query] = location.hash.slice(1).split('?');
   if (slug === 'main-content') return;
   const params = new URLSearchParams(query);
+  if ((slug === 'team' || !slug) && params.get('project')) {
+    history.replaceState(null, '', '#project?' + new URLSearchParams({id:params.get('project')}));
+    return renderRoute();
+  }
   const legacy = slug === 'directions' && params.has('item');
   if (slug === 'directions' && !legacy) history.replaceState(null, '', '#research');
-  const view = slug === 'directions' ? 'research' : ['daily', 'upload', 'research', 'knowledge', 'notebooks'].includes(slug) ? slug : 'team';
+  const view = slug === 'directions' ? 'research' : ['daily', 'upload', 'research', 'knowledge', 'notebooks', 'project'].includes(slug) ? slug : 'team';
   directionEpoch++;
   $('direction-list').hidden = !legacy;
   $('results-download').hidden = legacy;
@@ -492,7 +497,8 @@ async function renderRoute() {
   $('results-live').hidden = legacy;
   if (view !== 'team') teamActivity.stop();
   document.querySelectorAll('.view').forEach(section => section.hidden = section.id !== 'view-' + view);
-  $('progress-sidebar').setAttribute('active-view', view);
+  $('progress-sidebar').setAttribute('active-view', view === 'project' ? 'team' : view);
+  if (view !== 'project') projectDetail.leave();
   $('registration-panel').hidden = !['daily', 'upload'].includes(view);
   const heading = document.querySelector('#view-' + view + ' h1');
   $('progress-crumb').textContent = heading.textContent;
@@ -500,16 +506,17 @@ async function renderRoute() {
   document.title = `${heading.textContent} · 科研管理平台`;
   try {
     if (view === 'team') {
+      lastTeamHash = location.hash || '#team';
       $('team-highlights').hidden = params.get('section') !== 'highlights';
       updateContentsLinks(params);
-      const project = params.get('project') || '';
-      const [activity] = await Promise.all([teamActivity.open(params), teamHierarchy.open(false,project ? '' : params.get('q') || '',project)]);
+      const [activity] = await Promise.all([teamActivity.open(params), teamHierarchy.open(false,params.get('q') || '')]);
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
       selectedMember = teamActivity.weeklyMember() || undefined;
       const archive = loadTeam(activity?.week ?? params.get('week'));
       if (!params.has('report') && !params.has('date')) goToSection(params.get('section'));
       await archive;
     }
+    if (view === 'project') await projectDetail.open(params, lastTeamHash);
     if (view === 'research') {
       if (legacy) await loadDirectionSource(params.get('item'));
       else await researchResults.open(params);

@@ -76,11 +76,32 @@ async function check(browser,width) {
   });
   page.setDefaultTimeout(5000);
   let cardsError=0, cardsPayload=cardWorkbook, latestF1=.78, runValue=.3, digestRevision=framework.revision;
+  let heldCardRequest;
+  function holdNextCards() {
+    assert.equal(heldCardRequest,undefined);
+    let release,seen;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const ready=new Promise(resolve=>{seen=resolve;});
+    heldCardRequest={gate,seen};
+    return {ready,release};
+  }
+  async function deliverHeldCards(held,request) {
+    const response=page.waitForResponse(reply=>reply.request()===request);
+    held.release();
+    await (await response).finished();
+    // Let the completed response and its next render reach the browser, without a fixed sleep.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  }
   const prefix='https://lab.test/progress/';
   await page.route('https://lab.test/**',async route=>{
     const url=new URL(route.request().url()), key=url.pathname.replace('/progress/','');
     const json=(data,status=200)=>route.fulfill({status,json:data});
-    if (key==='api/team/project-cards') return cardsError ? json({error:'暂不可读'},cardsError) : json(cardsPayload);
+    if (key==='api/team/project-cards') {
+      const error=cardsError,payload=cardsPayload,held=heldCardRequest;
+      heldCardRequest=undefined;
+      if (held) { held.seen(route.request()); await held.gate; }
+      return error ? json({error:'暂不可读'},error) : json(payload);
+    }
     if (key==='api/team/framework') return json(framework);
     if (key==='api/notebooks/observed') return json({items:[{id:'auto-1',title:'交叉验证',project_id:'S20',project_name:project.name,member_id:'m1',member_name:members[0].name}]});
     if (key==='api/notebooks') return json({projects:[{id:'S20',name:project.name,members},{id:'Q2',name:other.name,members:[]}]});
@@ -101,16 +122,146 @@ async function check(browser,width) {
     if (!asset || !/^[\w.-]+$/.test(asset)) return route.fulfill({status:404,body:''});
     return route.fulfill({path:path.join(web,asset)});
   });
+  const detail=page.locator('#view-project'), detailContent=detail.locator('#project-content');
+  const tabPanel=detail.locator('#project-tab-panel');
+  const tabLabels={overview:'项目介绍',experiments:'实验记录',results:'结果与图表',resources:'项目资源',sources:'原始依据'};
+  async function checkProjectView(tab='overview') {
+    await detail.waitFor();
+    await tabPanel.waitFor();
+    await detailContent.getByRole('tab',{name:tabLabels[tab],exact:true}).waitFor();
+    await detailContent.locator('.project-detail-tabs [role="tab"][aria-selected="true"]')
+      .filter({hasText:tabLabels[tab]}).waitFor();
+    assert.equal(await detailContent.getByRole('tab',{name:tabLabels[tab],exact:true}).getAttribute('aria-selected'),'true');
+    assert.equal(await page.locator('#view-team').isVisible(),false);
+    assert.equal(await page.locator('#progress-sidebar').count(),1,'项目详情应保留公共侧边栏');
+    assert.equal(await page.locator('.progress-topbar').isVisible(),true);
+    for (const [key,label] of Object.entries(tabLabels)) {
+      const link=detailContent.locator('.project-detail-tabs').getByRole('tab',{name:label,exact:true});
+      assert.equal(await link.evaluate(el=>el.tagName),'A');
+      const hash=new URL(await link.evaluate(el=>el.href)).hash;
+      assert.match(hash,/^#project\?/);
+      const params=new URLSearchParams(hash.split('?')[1]);
+      assert.equal(params.get('id'),'S20');
+      assert.equal(params.get('tab') || 'overview',key);
+    }
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,
+      `项目详情 ${tab} 不应横向溢出（${width}px）`);
+  }
+  async function selectProjectTab(tab) {
+    await detailContent.getByRole('tab',{name:tabLabels[tab],exact:true}).click();
+    await page.waitForURL(url=>url.hash.startsWith('#project?') &&
+      (new URLSearchParams(url.hash.split('?')[1]).get('tab') || 'overview')===tab);
+    await checkProjectView(tab);
+  }
+  async function returnToProjects() {
+    await detail.getByRole('link',{name:/返回项目目录/}).click();
+    await page.locator('#view-team').waitFor();
+    await detail.waitFor({state:'hidden'});
+    assert.match(new URL(page.url()).hash,/^#team(?:\?|$)/);
+  }
   await page.goto(prefix+'#team?project=S20');
+  await page.waitForURL(url=>url.hash.startsWith('#project?') &&
+    new URLSearchParams(url.hash.split('?')[1]).get('id')==='S20');
+  await checkProjectView();
+  await page.reload();
+  await checkProjectView();
+  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname==='/progress/api/team/project-cards');
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await refreshed;
+  await checkProjectView();
+  cardsError=503;
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await detail.locator('#project-status').getByText(/项目详情暂时无法读取/).waitFor();
+  assert.equal(await detailContent.getByRole('tab').count(),0);
+  assert.equal(await detailContent.getByText('检查录音能否帮助找到所需内容。',{exact:true}).count(),0,
+    '详情加载失败时不能把旧内容冒充为最新内容');
+  cardsError=0;
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await checkProjectView();
+  await page.evaluate(()=>{location.hash='project?id=UNKNOWN-PROJECT';});
+  await detail.locator('#project-status').getByText(/未收录此项目编号：UNKNOWN-PROJECT/).waitFor();
+  assert.equal(await detailContent.getByRole('tab').count(),0);
+  assert.equal(await detailContent.getByText('检查录音能否帮助找到所需内容。',{exact:true}).count(),0,
+    '未知项目不能继续显示上次打开项目的内容');
+  await page.evaluate(()=>{location.hash='project?id=S20';});
+  await checkProjectView();
+  const leaveRequest=holdNextCards();
+  try {
+    await page.evaluate(()=>{location.hash='project?id=Q2';});
+    const request=await leaveRequest.ready;
+    assert.equal(await detailContent.getByText('检查录音能否帮助找到所需内容。',{exact:true}).count(),0,
+      '等待另一个项目时应移除上一项目内容');
+    await page.evaluate(()=>{location.hash='daily';});
+    await page.locator('#view-daily').waitFor();
+    await deliverHeldCards(leaveRequest,request);
+    assert.equal(new URL(page.url()).hash,'#daily');
+    assert.equal(await page.locator('#view-daily').isVisible(),true);
+    assert.equal(await detail.isVisible(),false,'迟到的项目响应不能重新打开详情页');
+  } finally { leaveRequest.release(); }
+  await page.evaluate(()=>{location.hash='project?id=S20';});
+  await checkProjectView();
+  const switchRequest=holdNextCards();
+  try {
+    await page.evaluate(()=>{location.hash='project?id=Q2';});
+    const request=await switchRequest.ready;
+    await page.evaluate(()=>{location.hash='project?id=S20';});
+    await checkProjectView();
+    await deliverHeldCards(switchRequest,request);
+    await checkProjectView();
+    assert.equal(await detail.locator('#project-heading').innerText(),project.name);
+    assert.equal(await detailContent.getByText('收录的记忆实验',{exact:true}).count(),0,
+      '迟到的记忆项目响应不能覆盖当前声音项目');
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('id'),'S20');
+  } finally { switchRequest.release(); }
+  await selectProjectTab('results');
+  const refreshedIntroduction='这次刷新取得的新项目介绍。';
+  cardsPayload={...cardWorkbook,revision:'updated-during-refresh',projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,reading:{...item.reading,overview:{...item.reading.overview,text:refreshedIntroduction}}} : item)};
+  const refreshRequest=holdNextCards();
+  try {
+    await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+    const request=await refreshRequest.ready;
+    await page.goBack();
+    await checkProjectView();
+    await detailContent.getByText(refreshedIntroduction,{exact:true}).waitFor();
+    await deliverHeldCards(refreshRequest,request);
+    await checkProjectView();
+    await detailContent.getByText(refreshedIntroduction,{exact:true}).waitFor();
+    assert.equal(await detailContent.getByText('检查录音能否帮助找到所需内容。',{exact:true}).count(),0,
+      '刷新期间后退到项目介绍，应读取新数据，不能重新使用刷新前的快照');
+  } finally { refreshRequest.release(); }
+  cardsPayload=cardWorkbook;
+  await returnToProjects();
+  const updatedIntroduction='目录刷新后，这个项目已有新的介绍。';
+  cardsPayload={...cardWorkbook,revision:'updated-after-return',projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,reading:{...item.reading,overview:{...item.reading.overview,text:updatedIntroduction}}} : item)};
+  await page.locator('#team-hierarchy').getByRole('button',{name:'刷新总览'}).click();
+  const updatedCard=page.locator('.manual-project[data-project="S20"] a.project-card-link');
+  await updatedCard.getByText(updatedIntroduction,{exact:true}).waitFor();
+  await updatedCard.click();
+  await checkProjectView();
+  await detailContent.getByText(updatedIntroduction,{exact:true}).waitFor();
+  assert.equal(await detailContent.getByText('检查录音能否帮助找到所需内容。',{exact:true}).count(),0,
+    '目录刷新后重新打开同一项目，详情不能复用离开前的内容');
+  cardsPayload=cardWorkbook;
+  await returnToProjects();
+  await page.goto(prefix+'#project');
+  await page.reload();
+  await detail.waitFor();
+  await detail.getByRole('link',{name:/返回项目目录/}).waitFor();
+  assert.equal(await detailContent.getByRole('tab').count(),0,'缺少项目编号时不能展示其他项目');
+  assert.equal(await page.locator('#progress-sidebar').count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await returnToProjects();
   const board=page.locator('#team-hierarchy');
   const linked=board.locator('.manual-project[data-project="S20"]');
-  const linkedHeading=linked.locator(':scope > summary');
+  const linkedHeading=linked.locator('a.project-card-link');
   await linkedHeading.waitFor();
-  await page.waitForFunction(()=>document.querySelector('.manual-project[data-project="S20"]')?.open);
-  assert.equal(await linkedHeading.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await linked.evaluate(el=>el.tagName),'ARTICLE');
+  assert.equal(await linkedHeading.getAttribute('aria-label'),'查看项目详情 · '+project.name);
+  assert.equal(await linkedHeading.getAttribute('href'),'#project?id=S20');
   await linkedHeading.getByText('检查录音能否帮助找到所需内容。',{exact:true}).waitFor();
-  await linkedHeading.click();
-  await page.evaluate(()=>{location.hash='team';});
+  assert.equal(await linked.locator(':scope > summary, .workbook-body').count(),0);
   const highlights=board.locator('#team-highlights');
   await board.locator('.manual-project').first().waitFor();
   const layout=board.locator('#hierarchy-board');
@@ -193,12 +344,11 @@ async function check(browser,width) {
   await page.locator('#digest-refresh').click();
   await story.locator('.reading-statement').filter({hasText:evidence}).waitFor();
   const firstCard=board.locator('.manual-project').first();
-  assert.equal(await firstCard.evaluate(d=>d.open),false);
-  await firstCard.locator('summary .project-preview-value').filter({hasText:project.result}).waitFor();
-  await story.getByRole('button',{name:'查看项目详情 · '+project.name}).focus();
+  await firstCard.locator('.project-card-link .project-preview-value').filter({hasText:project.result}).waitFor();
+  await story.getByRole('link',{name:'查看项目详情 · '+project.name}).focus();
   await page.keyboard.press('Enter');
-  assert.equal(await firstCard.evaluate(d=>d.open && document.activeElement===d.firstElementChild),true);
-  await page.keyboard.press('Enter');
+  await checkProjectView();
+  await returnToProjects();
   await board.locator('.hub-filter-details summary').waitFor();
   if (!await board.locator('.hub-filter-details').evaluate(d=>d.open)) await board.locator('.hub-filter-details summary').click();
   await board.getByRole('button',{name:'一级落地',exact:true}).waitFor();
@@ -222,21 +372,26 @@ async function check(browser,width) {
   assert.equal(await board.locator('.stage-scope strong').innerText(),'1');
   await board.getByLabel('所属板块').selectOption('');
   await board.getByRole('button',{name:'一级落地',exact:true}).click();
-  await firstCard.locator(':scope > summary').focus();
+  await firstCard.locator('a.project-card-link').focus();
   await page.keyboard.press('Enter');
-  assert.equal(await firstCard.evaluate(d=>d.open),true);
-  assert.equal(await firstCard.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
-  assert.equal(await firstCard.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
-  await firstCard.getByRole('heading',{name:'全部实验 · 11'}).waitFor();
-  await firstCard.getByText('做到了什么',{exact:true}).waitFor();
-  const references=firstCard.locator('.card-result-evidence');
+  await checkProjectView();
+  assert.equal(await detail.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
+  assert.equal(await detail.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
+  await tabPanel.getByText('做到了什么',{exact:true}).waitFor();
+  assert.equal(await tabPanel.locator('.card-storage, .card-gallery, .card-experiments').count(),0);
+  if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) {
+    await detail.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'card-'+width+'.png')});
+  }
+  await selectProjectTab('sources');
+  const references=tabPanel.locator('.card-result-evidence');
   await references.getByText('同批录音核对完成。',{exact:true}).click();
   await references.getByText('验证准确率为 80%。',{exact:true}).waitFor();
   await references.getByText('另一批录音待补记录。',{exact:true}).click();
   await references.getByText('这条结果还缺原始记录，需要负责人补充。',{exact:true}).waitFor();
-  await firstCard.getByText('查看这段说明的原始依据',{exact:true}).click();
-  await firstCard.locator('.card-source-coverage blockquote').getByText('短句检索准确率验证',{exact:true}).waitFor();
-  const resources=firstCard.locator('.card-storage');
+  await tabPanel.getByText('查看这段说明的原始依据',{exact:true}).click();
+  await tabPanel.locator('.card-source-coverage blockquote').getByText('短句检索准确率验证',{exact:true}).waitFor();
+  await selectProjectTab('resources');
+  const resources=tabPanel.locator('.card-storage');
   await resources.locator('.resource-totals').getByText('1 GiB',{exact:true}).waitFor();
   await resources.getByText('使用的数据与模型文件',{exact:true}).click();
   await resources.getByText('数据 · 验证录音',{exact:true}).waitFor();
@@ -252,28 +407,26 @@ async function check(browser,width) {
   assert.deepEqual(await folderBars.evaluateAll(bars=>bars.map(b=>b.style.width)),['100%','33.3333%']);
   assert.ok((await folderBars.first().boundingBox()).width>0);
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) {
-    await firstCard.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'card-'+width+'.png')});
     await resources.getByText('使用的数据与模型文件',{exact:true}).click();
     await resources.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'resources-'+width+'.png')});
   }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
-
-  const moreResults=firstCard.locator('.card-other-results');
-  assert.equal(await moreResults.evaluate(el=>el.open),false);
-  const bodyOrder=await firstCard.locator('.workbook-body').evaluate(el=>Array.from(el.children,child=>child.className));
-  assert.deepEqual(bodyOrder.slice(0,3),['card-gallery','card-result-evidence','card-experiments']);
-  await moreResults.getByText('其他结果 · 27 条',{exact:true}).click();
-  await moreResults.getByText('对照结果 27',{exact:true}).waitFor();
-  await moreResults.locator('summary').click();
-  const training=firstCard.locator('.experiment-group').filter({hasText:'训练类'});
+  await selectProjectTab('experiments');
+  await tabPanel.getByRole('heading',{name:'全部实验 · 11'}).waitFor();
+  const training=tabPanel.locator('.experiment-group').filter({hasText:'训练类'});
   assert.equal(await training.locator('.workbook-experiment').count(),8);
   await training.getByRole('button',{name:/继续显示训练类/}).click();
   assert.equal(await training.locator('.workbook-experiment').count(),9);
-  await firstCard.getByText('错误复核',{exact:true}).click();
-  await firstCard.getByText('专有名词有多少？',{exact:true}).waitFor();
-  assert.equal(await firstCard.locator('.inventory-row-link, .manual-digest').count(),0);
-  await firstCard.getByRole('img',{name:'三步验证实测'}).waitFor();
-  const chart=firstCard.locator('figure').filter({hasText:'验证准确率'});
+  await tabPanel.getByText('错误复核',{exact:true}).click();
+  await tabPanel.getByText('专有名词有多少？',{exact:true}).waitFor();
+  assert.equal(await detail.locator('.inventory-row-link, .manual-digest').count(),0);
+  await selectProjectTab('results');
+  const moreResults=tabPanel.locator('.card-other-results');
+  await moreResults.getByRole('heading',{name:'已登记的结果',exact:true}).waitFor();
+  assert.equal(await moreResults.locator('li').count(),28);
+  await moreResults.getByText('对照结果 27',{exact:true}).waitFor();
+  await tabPanel.getByRole('img',{name:'三步验证实测'}).waitFor();
+  const chart=tabPanel.locator('figure').filter({hasText:'验证准确率'});
   const zoom=chart.getByRole('button',{name:'放大图表 · 验证准确率'});
   await zoom.click();
   await chart.getByRole('dialog',{name:'验证准确率'}).getByRole('img',{name:'三步验证实测'}).waitFor();
@@ -281,12 +434,24 @@ async function check(browser,width) {
   assert.equal(await zoom.evaluate(el=>document.activeElement===el),true);
   await chart.getByText('绘图数值',{exact:true}).click();
   await chart.getByRole('cell',{name:'缺测',exact:true}).waitFor();
-  assert.equal(await firstCard.getByRole('table',{name:'基线对照'}).getByRole('cell',{name:'0',exact:true}).count(),1);
+  assert.equal(await tabPanel.getByRole('table',{name:'基线对照'}).getByRole('cell',{name:'0',exact:true}).count(),1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await page.reload();
+  await checkProjectView('results');
+  await tabPanel.getByRole('img',{name:'三步验证实测'}).waitFor();
+  await selectProjectTab('overview');
+  await page.goBack();
+  await checkProjectView('results');
+  await page.goForward();
+  await checkProjectView();
+  await returnToProjects();
   cardsError=503; await board.getByRole('button',{name:'刷新总览'}).click();
   await board.getByText(/仍显示上次读取的项目卡片/).waitFor();
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) await board.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'team-'+width+'.png')});
-  await board.getByRole('link',{name:'查看成员运行与服务器日志'}).click();
+  cardsError=0;
+  await board.locator('.manual-project[data-project="S20"] a.project-card-link').click();
+  await checkProjectView();
+  await detail.getByRole('link',{name:'查看成员运行与服务器日志'}).click();
   const book=page.locator('#view-notebooks'); await book.locator('svg[aria-label="loss 随训练步数的变化"]').waitFor();
   assert.equal(await book.getByLabel('项目',{exact:true}).inputValue(),'S20');
   await book.getByRole('img',{name:'train_loss 随训练轮次的变化'}).waitFor();

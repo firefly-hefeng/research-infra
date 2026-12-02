@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="assets/progress-shell.css">
   <link rel="stylesheet" href="assets/progress-projects.css">
   <link rel="stylesheet" href="assets/team-reading.css">
+  <link rel="stylesheet" href="assets/project-detail.css">
   <link rel="stylesheet" href="assets/team-inventory.css">
   <link rel="stylesheet" href="assets/notebook-reading.css">
   <link rel="stylesheet" href="assets/eln.css">
@@ -23,6 +24,7 @@
   <script src="assets/team-inventory.js" defer></script>
   <script src="assets/project-figures.js" defer></script>
   <script src="assets/team-hierarchy.js" defer></script>
+  <script src="assets/project-detail.js" defer></script>
   <script src="assets/eln.js" defer></script>
   <script src="assets/notebooks.js" defer></script>
   <link rel="stylesheet" href="assets/research-results.css">
@@ -140,6 +142,12 @@
       </section>
     </section>
 
+    <section id="view-project" class="view" aria-labelledby="project-heading" hidden>
+      <a id="project-back" class="project-back" href="#team">← 返回项目目录</a>
+      <h1 id="project-heading" tabindex="-1">项目详情</h1>
+      <p id="project-status" class="workspace-status" role="status"></p>
+      <div id="project-content"></div>
+    </section>
     <section id="view-notebooks" class="view" aria-labelledby="notebooks-heading" hidden>
       <header class="page-heading"><div><h1 id="notebooks-heading">实验记录本</h1></div>
         <div class="project-actions">

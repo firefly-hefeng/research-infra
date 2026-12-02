@@ -1,6 +1,7 @@
 import datetime as dt
 import io
 import json
+import re
 import sys
 import shutil
 import pytest
@@ -204,6 +205,8 @@ def test_ssh_transport_and_relative_frontend(env,monkeypatch):
     p.write_text(json.dumps(raw));assert core.load_config(p)['security']['transport']=='ssh-tunnel'
     html=app.test_client().get('/').text
     assert 'href="assets/style.css"' in html and 'src="assets/app.js"' in html
+    for asset in set(re.findall(r'(?:href|src)="(assets/[\w.-]+)"', html)):
+        assert app.test_client().get('/' + asset).status_code == 200, asset
     from research_weekly import cli
     monkeypatch.setattr(sys,'argv',['weekly','--config',str(p),'serve','--host','0.0.0.0'])
     assert cli.main()==1
