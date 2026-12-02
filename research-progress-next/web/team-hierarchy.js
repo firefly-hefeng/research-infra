@@ -301,6 +301,65 @@ const teamHierarchy = (() => {
     return section;
   }
 
+  function folderSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '未测量';
+    const units=['B','KiB','MiB','GiB','TiB'];
+    let value=bytes, index=0;
+    while (value>=1024 && index<units.length-1) { value/=1024; index++; }
+    return value.toLocaleString('zh-CN',{maximumFractionDigits:2})+' '+units[index];
+  }
+
+  function storageSection(storage) {
+    const section=node('section',undefined,'card-block card-storage');
+    section.append(node('h4','主要文件夹与磁盘占用'));
+    if (!storage?.roots?.length) {
+      section.append(node('p',storage ? '尚无经核实的项目目录，容量未知。' : '暂无目录容量快照。'));
+      return section;
+    }
+    const measured=new Set(['complete','partial','limited']);
+    const labels={complete:'已统计',partial:'部分可读',limited:'达到扫描上限',link:'链接入口，未跟随',
+      missing:'路径不存在',unreadable:'无法读取',not_directory:'非目录'};
+    const at=new Date(storage.observed_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+    section.append(node('p','快照完成于 '+at+'（北京时间）。按磁盘占用排序；部分可读或达到上限的数值为已读下限。共享挂载和嵌套路径可能重叠，各行不相加。'));
+    function table(roots) {
+      const scroll=node('div',undefined,'card-table-scroll');
+      const t=node('table'); t.setAttribute('aria-label','项目目录、磁盘占用与扫描范围');
+      const header=t.createTHead().insertRow();
+      const columns=['节点与目录','已分配空间','文件逻辑大小','读取情况'];
+      for (const label of columns) {
+        const th=node('th',label); th.scope='col'; header.append(th);
+      }
+      const tbody=t.createTBody();
+      for (const r of roots) {
+        const row=tbody.insertRow(), name=node('th'); name.scope='row';
+        name.append(node('small','节点 '+r.node),node('code',r.path)); row.append(name);
+        for (const [index,bytes] of [r.disk_bytes,r.logical_bytes].entries()) {
+          const amount=row.insertCell(); amount.dataset.label=columns[index+1];
+          amount.textContent=measured.has(r.status) ? folderSize(bytes) : '未测量';
+        }
+        const status=row.insertCell(); status.dataset.label=columns[3]; status.append(node('span',labels[r.status] || '待核实'));
+        const started=new Date(r.observed_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+        status.append(node('small','采集开始 '+started));
+        if (measured.has(r.status)) {
+          status.append(node('small',r.files.toLocaleString('zh-CN')+' 个文件身份'));
+          if (r.links || r.errors || r.mount_boundaries) status.append(node('small','跳过链接 '+r.links+' · 读取错误 '+r.errors+' · 跨挂载 '+r.mount_boundaries));
+        }
+        if (r.children?.length) {
+          const detail=node('details'); detail.append(node('summary','占用较大的一级子目录'));
+          const list=node('ul');
+          for (const child of r.children) list.append(node('li',child.name+' · '+folderSize(child.disk_bytes)));
+          name.append(detail); detail.append(list);
+        }
+      }
+      scroll.append(t); return scroll;
+    }
+    section.append(table(storage.roots.slice(0,3)));
+    if (storage.roots.length>3) {
+      const rest=node('details'); rest.append(node('summary','其余 '+(storage.roots.length-3)+' 个目录入口'),table(storage.roots.slice(3))); section.append(rest);
+    }
+    return section;
+  }
+
   function projectRow(project) {
     const item=node('details',undefined,'manual-project workbook-card');
     item.dataset.project=project.id;
@@ -398,6 +457,7 @@ const teamHierarchy = (() => {
       }
       if (gallery.childElementCount) body.append(gallery);
       body.append(experimentList(experiments));
+      body.append(storageSection(project.storage));
       const facts=node('dl',undefined,'card-facts card-context');
       appendFacts(facts,[['关键方法',methods.join('\n')],['主力成员',project.owners?.length ? project.members : null]]);
       if (facts.childElementCount) body.append(facts);

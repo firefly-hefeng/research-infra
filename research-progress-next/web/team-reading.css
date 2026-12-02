@@ -348,3 +348,20 @@
   .workbook-card > summary { padding: .85rem .9rem; gap: .72rem; }
   .inventory-facts { grid-template-columns: minmax(0, 1fr); }
 }
+.card-storage .card-table-scroll { overflow-x:auto; }
+.card-storage table { border-collapse:collapse; width:100%; text-align:left; }
+.card-storage th,.card-storage td { padding:.45rem .6rem; vertical-align:top; border-bottom:1px solid var(--line,#ddd); }
+.card-storage th[scope=row] { font-weight:normal; }
+.card-storage small,.card-storage code { display:block; }
+.card-storage code { overflow-wrap:anywhere; }
+.card-storage details { margin-top:.35rem; }
+.card-storage summary { cursor:pointer; }
+.card-storage td:nth-child(2),.card-storage td:nth-child(3) { white-space:nowrap; }
+@media (max-width:650px) {
+  .card-storage thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .card-storage tbody,.card-storage table { display:block; }
+  .card-storage tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.65rem 0; border-bottom:1px solid #dce3e5; }
+  .card-storage .card-table-scroll :is(th,td) { padding:.23rem .35rem; border:0; }
+  .card-storage th[scope=row],.card-storage td:last-child { grid-column:1/-1; }
+  .card-storage td::before { content:attr(data-label); display:block; font-size:.75rem; color:#405264; }
+}

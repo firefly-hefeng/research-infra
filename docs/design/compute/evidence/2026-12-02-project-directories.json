@@ -1,0 +1,314 @@
+{
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "scope": "Registered project root observations on nodes 101 and 47, including historical catalogue entries; rows may overlap. Content verification used the first pass before six supplemental 101 directories.",
+  "root_observations": 136,
+  "root_statuses": {
+    "complete": 126,
+    "partial": 2,
+    "link": 2,
+    "missing": 6
+  },
+  "current_card_root_observations": 126,
+  "current_card_statuses": {
+    "complete": 116,
+    "partial": 2,
+    "link": 2,
+    "missing": 6
+  },
+  "current_cards": 17,
+  "cards_with_measured_directory": 16,
+  "large_file_sample_candidates": 190,
+  "full_hash_files": 43,
+  "extra_logical_bytes_in_hashed_groups": 4981746549,
+  "verified_groups": [
+    {
+      "sha256": "02f46e8430411ff6e43340722e6c4957554f731833ebcdd00b59c0ea86c412fe",
+      "bytes_each": 96295585,
+      "file_extension": ".so",
+      "nodes": [
+        "101",
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "1cd3c601bc4afe0fa87be3de4c13dd2cfadd249fac1e29acf74a9b296c3219bb",
+      "bytes_each": 614525833,
+      "file_extension": ".bin",
+      "nodes": [
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "31c2fbf0c286abb09f4d94ca0c58b5ba627993915fd32736bc15ea9f58242bc8",
+      "bytes_each": 1087186200,
+      "file_extension": ".bin",
+      "nodes": [
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "3541e8b74d5587f49be89dc8b3db7ad41364d3fbe9e4371713977f3ad543fe56",
+      "bytes_each": 68958756,
+      "file_extension": ".wav",
+      "nodes": [
+        "47",
+        "47"
+      ]
+    },
+    {
+      "sha256": "470e450023d8969a5d5944cb5944ba75b697ed71ae80dc471c7464c754e98d24",
+      "bytes_each": 77384216,
+      "file_extension": ".wav",
+      "nodes": [
+        "101",
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "4e9580b1099cfec3b5a03c3aa088a4d161f89ce64d4f96a8776654b5f49bb08d",
+      "bytes_each": 343915643,
+      "file_extension": ".pt",
+      "nodes": [
+        "101",
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "5193a015d7dd8d0e2e6820575afd0b760c826230dd3b38ef9173cca49735aa6a",
+      "bytes_each": 184937138,
+      "file_extension": ".jsonl",
+      "nodes": [
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db",
+      "bytes_each": 90868376,
+      "file_extension": ".safetensors",
+      "nodes": [
+        "101",
+        "47",
+        "47"
+      ]
+    },
+    {
+      "sha256": "5b0aa18047e37d62ff2dc88ebc107ed3991a462c5267806ad811e0086b9089ff",
+      "bytes_each": 142332072,
+      "file_extension": ".json",
+      "nodes": [
+        "101",
+        "101",
+        "47"
+      ]
+    },
+    {
+      "sha256": "733cc009e84a138b386c9e40adea741565db01074f73af4058fd039b42951726",
+      "bytes_each": 73655977,
+      "file_extension": ".jsonl",
+      "nodes": [
+        "101",
+        "47"
+      ]
+    },
+    {
+      "sha256": "7dd39ccca5e4de123c74c14af44c9bf2eb75df33b4614382af0134528e060d5d",
+      "bytes_each": 99630640,
+      "file_extension": ".safetensors",
+      "nodes": [
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "8db2767d5bc9813b6a2ddcbb0c01aa39b2d1e5b405c43469e570211ee8becaab",
+      "bytes_each": 127492609,
+      "file_extension": ".so",
+      "nodes": [
+        "101",
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "9cd91807b69ec928c92057adcb9c8b50df0e356296a5b7313e0ec00dd20fceec",
+      "bytes_each": 145388651,
+      "file_extension": ".gz",
+      "nodes": [
+        "101",
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "a0ac2548130ddf6bee7f571430776164bdc5c3a1357ec7e1c1f27aa46d0b6305",
+      "bytes_each": 323016128,
+      "file_extension": ".safetensors",
+      "nodes": [
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "b1a70887ad5c3e8cbf7006dd3add79eded41ed5202fdc2e3d1cbfb7c50bb8456",
+      "bytes_each": 127514817,
+      "file_extension": ".so",
+      "nodes": [
+        "101",
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "cc17aab494e32cdaec48777d4e8bd64a5debb242f0dd793789b8e4e25c75ae62",
+      "bytes_each": 70510124,
+      "file_extension": ".wav",
+      "nodes": [
+        "101",
+        "101",
+        "101"
+      ]
+    },
+    {
+      "sha256": "f634af7f5839140e349089ee67a4c6c138ad2c3234e2d7f22bc49d6a2dc99f07",
+      "bytes_each": 86431691,
+      "file_extension": ".npz",
+      "nodes": [
+        "101",
+        "101"
+      ]
+    }
+  ],
+  "directory_examples": [
+    {
+      "node": "101",
+      "projects": [
+        "RES-SPATIAL-AQA"
+      ],
+      "disk_bytes": 2328552504320,
+      "files": 580354,
+      "counters": {
+        "small_files": 398086,
+        "weight_files": 43,
+        "weight_bytes": 167148432180,
+        "archives": 539,
+        "archive_bytes": 1271702421238
+      },
+      "children": [
+        {
+          "name": "datasets",
+          "disk_bytes": 2161311885824,
+          "logical_bytes": 2160459894940
+        },
+        {
+          "name": "models",
+          "disk_bytes": 167213813760,
+          "logical_bytes": 167213471250
+        },
+        {
+          "name": "docs",
+          "disk_bytes": 20462592,
+          "logical_bytes": 20433108
+        },
+        {
+          "name": "code",
+          "disk_bytes": 6104576,
+          "logical_bytes": 5585427
+        },
+        {
+          "name": "references",
+          "disk_bytes": 231936,
+          "logical_bytes": 223930
+        }
+      ]
+    },
+    {
+      "node": "101",
+      "projects": [
+        "RES-PARALING-EBM"
+      ],
+      "disk_bytes": 769575862272,
+      "files": 1406434,
+      "counters": {
+        "archives": 569,
+        "archive_bytes": 81510761789,
+        "small_files": 1150651,
+        "weight_files": 69924,
+        "weight_bytes": 360291912717
+      },
+      "children": [
+        {
+          "name": "models",
+          "disk_bytes": 250019467264,
+          "logical_bytes": 249975341605
+        },
+        {
+          "name": "data",
+          "disk_bytes": 189637857280,
+          "logical_bytes": 189377519611
+        },
+        {
+          "name": "datasets",
+          "disk_bytes": 129915932672,
+          "logical_bytes": 129468643793
+        },
+        {
+          "name": "outputs",
+          "disk_bytes": 90330468352,
+          "logical_bytes": 88613169047
+        },
+        {
+          "name": "releases",
+          "disk_bytes": 48834301952,
+          "logical_bytes": 48818268088
+        }
+      ]
+    },
+    {
+      "node": "47",
+      "projects": [
+        "RES-SPATIAL-AQA"
+      ],
+      "disk_bytes": 108634382336,
+      "files": 199388,
+      "counters": {
+        "small_files": 80701,
+        "weight_files": 118598,
+        "weight_bytes": 107818547694
+      },
+      "children": [
+        {
+          "name": "cache-v2",
+          "disk_bytes": 103481106432,
+          "logical_bytes": 103427575059
+        },
+        {
+          "name": "text-cache-v2",
+          "disk_bytes": 4618080256,
+          "logical_bytes": 4390972635
+        },
+        {
+          "name": "results",
+          "disk_bytes": 373768192,
+          "logical_bytes": 59921389
+        },
+        {
+          "name": "manifests",
+          "disk_bytes": 152526848,
+          "logical_bytes": 152516762
+        },
+        {
+          "name": "runs",
+          "disk_bytes": 5615616,
+          "logical_bytes": 4947381
+        }
+      ]
+    }
+  ]
+}
