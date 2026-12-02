@@ -44,6 +44,8 @@
 
 开始训练、迁移权重或交接大型产物前，阅读[成员代码运行与计算资源管理规范](run-management.md)。其中收录双机完整哈希抽查、四卡作业核对和中间分片两次现场观测。
 
+算法成员可按《[科研算法管理与数据、模型入库手册](research-asset-workflow.md)》从项目登记走到结果评审，再将可复用的数据或权重交给资料维护人。
+
 人工项目表是项目分类的持续来源。项目组维护项目、成员和阶段，资料维护人核对资产与许可，文献维护人核对原文和引用，计算维护人核对节点及采样范围。结构、接口或统计口径改变时，同步修订对应中心和子模块分册，并按分册的验收例检查。现网情况与目标架构在相应设计中分别说明。
 
 [平台接口与模块索引](../../research-data-center-next/docs/agent-modules.md) · [统一只读 MCP](../../research-data-center-next/docs/platform-mcp.md) · [团队电子实验记录本设计规范](../../research-progress-next/docs/eln-design.md)
