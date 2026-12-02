@@ -1,5 +1,7 @@
 # 科研资源门户
 
+[数据中心设计](../docs/design/data/README.md) · [计算资源中心设计](../docs/design/compute/README.md) · [成员运行规范](../docs/design/run-management.md)。门户同时承载这两个业务中心，文献和进度使用独立服务。
+
 [使用入口](docs/README.md) · [数据与模型](docs/data/README.md) · [团队方向与进展](docs/progress/README.md) · [基础学术委员会](docs/research-council.md)
 
 该模块提供统一首页、分类资料浏览、服务器状态、研究成果和文书阅读。文献与科研进度是独立应用，分别从 `/papers/` 和 `/progress/` 进入。按模块更新可以沿用原资料 ID 和页面链接。

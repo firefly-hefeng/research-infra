@@ -18,6 +18,18 @@
 
 抽取一项增补和一次迁移，从更新日志回到目录或台账，检查前后位置、观察时间和挂载可用性。
 
+## 盘符、路径和文件身份
+
+先用 findmnt -T 路径核对挂载源，再区分本机工作盘、共享热盘和冷盘。一次扫描内按设备号和 inode 合并硬链接；跨主机先辨认同一 NFS 导出。不同路径仍可能指向同一份数据。
+
+## 来源变化怎样入账
+
+目录观测产出最近有效快照、追加事件及按资料类型区分的更新日志。它记录文件大小和修改时间，只对受限大小的 README 求哈希。发布模型前另存完整 SHA-256、版本与许可证。
+
+## 迁移与恢复演练
+
+维护人记录源路径、目标挂载、字节数量、校验值及引用资产 ID。先校验目标并让消费任务试读，再评估旧位置如何退役。目录权限错误、遍历中断或来源缺失时沿用上一有效快照。
+
 ## 工程依据
 
 - [research-data-center-next/docs/storage-catalog-workflow.md](https://github.com/firefly-hefeng/research-infra/blob/main/research-data-center-next/docs/storage-catalog-workflow.md)

@@ -18,6 +18,18 @@
 
 核对一个已结束周期的起止、节点、有效样本、活跃比例与账号峰值；月报应按原采样聚合，回溯时保留统计口径。
 
+## 周期与分母
+
+采样槽为 5 分钟；统计按北京时间自然周和自然月组织。报告对每个节点给出期望槽、有效槽和状态，以有效设备样本计算均值，保留峰值与覆盖率。当前周期显示尚未结束。
+
+## 活跃阈值和历史保留
+
+GPU 利用率达到 10% 计为该样本活跃，原始槽的保留策略为 400 天。跨月比较需对齐覆盖、节点范围和监测口径。账号的卡次不能直接折算为独享训练时长或成本。
+
+## 回读与异常
+
+通过 /api/platform/compute-reports 查看已保存周期。对一台节点核对预计槽数、有效槽和峰值；若设备样本存在但进程信息缺失，应分别报告设备覆盖与账号覆盖。
+
 ## 工程依据
 
 - [research-data-center-next/compute_history.py](https://github.com/firefly-hefeng/research-infra/blob/main/research-data-center-next/compute_history.py)

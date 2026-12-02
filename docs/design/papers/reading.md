@@ -18,6 +18,18 @@
 
 抽查一条方法描述与一条关键指标，核对 PDF 页码、实验条件和引文；抽查限制访问论文的原件与衍生内容访问。
 
+## 证据单位与缓存身份
+
+读取原文时保留分页标记，将解读与论文 ID、PDF 哈希和页码关联。正文、表格、补充材料与 OCR 摘录各有来源。打开缓存时先确认对应版本，必要时按单篇重读。
+
+## 精读报告交付内容
+
+方法描述给出输入、输出、核心假设和复现条件。结果描述写明任务、数据划分、评价指标、基线和限制。引用时保留页码，模型推断与作者原文分别表述。图表读数不足时列出缺项。
+
+## 错误恢复
+
+无文本层、受限原件和模型超时分别处理。核查原件权限与页码，可重试该篇解读。更新后用原文核查两处引文，并确认收藏、笔记、分类及先前可读记录仍可定位。
+
 ## 工程依据
 
 - [paper-library-next/skills/paper-curator/references/insight-contract.md](https://github.com/firefly-hefeng/research-infra/blob/main/paper-library-next/skills/paper-curator/references/insight-contract.md)

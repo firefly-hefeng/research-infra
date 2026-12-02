@@ -18,6 +18,18 @@
 
 比较源快照修订号、工作簿和页面项目集合；抽取一张图、一条指标和一条缺失项沿来源追溯。
 
+## 盘点工作簿怎样组织证据
+
+项目行按人工稳定 ID 归并；实验、结果指标、图表和材料通过项目或实验编号关联。对扫描来源记录节点与路径；同一路径对应多个项目时保留歧义，交给负责人核实。
+
+## 一次刷新包含哪些检查
+
+发布者先读有效框架及上版工作簿，再核对已登记的训练观测、历史实验和来源材料。核验后的整版工作簿供页面读取。上游缺失应保留原因和旧版，避免空表覆盖有效结果。
+
+## 核验一个修订
+
+检查工作簿中的项目集合与人工主表一致。逐一抽取一个实验、指标、图表，回查原始材料和实验条件。无材料项目可保留项目身份与待办，不能填入推断出来的实测值。
+
 ## 工程依据
 
 - [research-progress-next/research_weekly/project_card_inventory.py](https://github.com/firefly-hefeng/research-infra/blob/main/research-progress-next/research_weekly/project_card_inventory.py)
