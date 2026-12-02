@@ -230,6 +230,7 @@ def project_run(run, public_url=None):
         "eln_path": tags.get("research.eln_path"), "conclusion": tags.get("research.conclusion"),
         "backfill": {"true": True, "false": False}.get(tags.get("research.backfill")),
         "mlflow_experiment_id": experiment or None, "mlflow_run_url": link,
+        **({"integration": "lab-mlflow/v1"} if tags.get("research.integration") == "lab-mlflow/v1" else {}),
         "metric_metadata": metric_metadata(tags),
         "error": {"type": tags.get("research.error.type"), "summary": tags.get("research.error.summary")}
                  if tags.get("research.error.type") else None,

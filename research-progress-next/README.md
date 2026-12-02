@@ -163,6 +163,10 @@ python3 -m venv .venv
 
 ### 实验记录本的数据来源
 
+101 和 47 上，成员在训练项目内请 Agent「接入 lab-mlflow skill」。[技能入口](skills/lab-mlflow/SKILL.md)解释如何绑定及接入日常命令；[操作指南](deploy/knowledge/mlflow.md)说明训练、管理端归档和本地取回的关系。与项目一起维护的 `.research-notebook.json` 只保存项目编号，实际成员在每次启动时核对。
+
+维护时用 [部署工具](deploy/install-lab-mlflow.py) 分发技能及同版本的 `tracking.py`。现有导入定时任务通过 `training_directory.py` 从登记目录、项目归并和成员表刷新双机共用的目录文件。47 的传输账户只允许从指定内网地址用固定公钥连接 101 的 5050；47 端监听回环。管理端 `mlflow_record.py` 将已接入运行的原生字段、逐页指标和递归产物目录加入终态实验本，读到的凭据字段作遮盖。新服务器安装顺序及验证见[本次验收记录](experiments/2026-12-02-lab-mlflow.md)。
+
 记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本；如果盘点表有明确关联，且来源记录本已有输出目录，项目卡片和空的正式记录本都提供来源入口。
 
 本地预览要复现目录采集结果，需要与共享索引配套的项目清册、成员编号和 `experiment-observations.sqlite3`。仅导入项目卡片或手记库不会带入实验目录。使用时间点快照时，在采集库同目录保存 `preview-capture-snapshot.json`，其中 `last_observed_at` 是最后采集时间，`captured_at` 是导出时间，均使用带时区的 ISO 8601 时间。预览页显示采集时间，并提供线上记录本入口。

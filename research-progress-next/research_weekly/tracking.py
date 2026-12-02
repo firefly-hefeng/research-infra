@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import csv
 import hashlib
 from importlib import metadata
+from importlib.util import find_spec
 import json
 import math
 import os
@@ -14,6 +15,7 @@ import runpy
 import signal
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlsplit, urlunsplit
 
 
@@ -76,6 +78,34 @@ def record_failure(mlflow, exc):
         mlflow.set_tags(tags)
     except Exception:
         print("MLflow 未能记录安全失败摘要（" + type(exc).__name__ + "）。", file=sys.stderr)
+
+
+def project_notebook(mlflow, run_id, project, member, repository):
+    run = mlflow.get_run(run_id)
+    tags = run.data.tags
+    url = ("https://rmp.wuwangwo.top/progress/api/notebooks/" + project + "/" + member
+           + "/notebook.ipynb?run=" + run_id)
+    summary = {"run_id":run_id,"status":run.info.status,"project_id":project,"member_id":member,
+               "git_commit":tags.get("research.git.commit"),"data_version":tags.get("research.data_version"),
+               "evaluation_protocol":tags.get("research.evaluation_protocol"),
+               "metrics":{k:v for k,v in run.data.metrics.items() if math.isfinite(v)}}
+    doc = {"nbformat":4,"nbformat_minor":5,"metadata":{"research":{"run_id":run_id,"project_id":project,"member_id":member}},
+           "cells":[{"cell_type":"markdown","id":"experiment","metadata":{},
+                     "source":"## 训练结束记录\n\n[查看管理端完整实验本]("+url+")"},
+                    {"cell_type":"raw","id":"observed","metadata":{},"source":json.dumps(summary,ensure_ascii=False,indent=2)}]}
+    destinations = [Path(repository)/".lab-mlflow"/"notebooks", Path.home()/".local"/"state"/"lab-mlflow"/"notebooks"]
+    for directory in destinations:
+        try:
+            directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=directory,delete=False,mode="w",encoding="utf-8") as f:
+                json.dump(doc,f,ensure_ascii=False,allow_nan=False)
+            target = directory/(run_id+".ipynb")
+            os.replace(f.name,target)
+            print("本次训练实验本 " + str(target), file=sys.stderr)
+            return
+        except OSError:
+            if directory == destinations[-1]:
+                raise
 
 
 @contextmanager
@@ -325,12 +355,17 @@ def start_capture(project, member, repository, command, metadata=None):
         fields["environment"] = capture_environment()
     tags = {**provenance, **research_tags(project, member, **fields),
             "research.capture": "autolog", "research.training.entry": entry}
+    if os.getenv("LAB_MLFLOW_INTEGRATION") == "lab-mlflow/v1":
+        tags["research.integration"] = "lab-mlflow/v1"
     tags["research.git.commit"] = tags.get("mlflow.source.git.commit", "")
     # One declaration per tag keeps independent locators within MLflow's tag size limit.
     for i, row in enumerate(datasets):
         tags[f"research.input.{i}"] = json.dumps(row, ensure_ascii=False, separators=(",", ":"))
+    # MLflow creates the server-side run before it checks this optional dependency.
+    system_metrics = find_spec("psutil") is not None
+    tags["research.system_metrics.enabled"] = str(system_metrics).lower()
     run = mlflow.start_run(experiment_id=experiment.experiment_id, run_name=entry, tags=tags,
-                           log_system_metrics=True)
+                           log_system_metrics=system_metrics)
     try:
         if params:
             mlflow.log_params(params)
@@ -449,6 +484,11 @@ def main(arguments=None):
                 if failure is not None:
                     record_failure(mlflow, failure)
                 mlflow.end_run(status=status)
+                if os.getenv("LAB_MLFLOW_INTEGRATION") == "lab-mlflow/v1":
+                    try:
+                        project_notebook(mlflow,run_id,options.project,options.member,options.repository)
+                    except Exception as exc:
+                        print("本地实验本写入失败（" + type(exc).__name__ + "），可按 Run ID 从团队实验本取回。",file=sys.stderr)
         except Exception as exc:
             print("MLflow 未确认最终运行状态（" + type(exc).__name__ + "）。请以训练退出状态复核。",
                   file=sys.stderr)

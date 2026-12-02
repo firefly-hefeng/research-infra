@@ -19,6 +19,7 @@ from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_ur
 from .tracking import experiment_name
 from .notebook_projects import project_memberships
 from . import team_framework
+from . import mlflow_record
 
 
 def project_evidence(cfg):
@@ -326,7 +327,11 @@ def materialize_current(cfg, db, project, member, ref, entries):
     else:
         projection = {k:v for k,v in item.items() if k not in ('history','history_truncated','history_scope')}
         source = record_source(project,member,run_reference(projection),entries)
-    content = fingerprint([source,item.get('history'),item.get('history_truncated')]) if kind=='run' else source
+    appendix = None
+    if kind == 'run' and item.get('integration') == 'lab-mlflow/v1' and item.get('status') in ('FINISHED','FAILED','KILLED'):
+        reader = Reader(cfg,pid,uid)
+        appendix = mlflow_record.appendix(reader,ident,item['metrics'])
+    content = fingerprint([source,item.get('history'),item.get('history_truncated'),appendix]) if kind=='run' else source
 
     def document():
         timestamp = now(cfg).isoformat()
@@ -334,7 +339,15 @@ def materialize_current(cfg, db, project, member, ref, entries):
         if kind == 'run':
             for entry in linked_entries(entries, ident):
                 cells.extend([heading('note/'+entry['id'],entry['title']), raw('note/data/'+entry['id'],entry)])
-        return notebook(project,member,kind,timestamp,cells)
+        if appendix is not None:
+            cells.append(heading('mlflow/title','完整运行记录、逐步指标与产物目录'))
+            cells.append(raw('mlflow/record',appendix))
+        doc = notebook(project,member,kind,timestamp,cells)
+        if kind == 'run':
+            doc['metadata']['research']['run_id'] = ident
+        if appendix is not None:
+            mlflow_record.publish_copy(reader,appendix,doc)
+        return doc
     return save(cfg,db,path,key,source,content,document)
 
 

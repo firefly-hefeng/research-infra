@@ -643,10 +643,14 @@ const projectNotebooks = (() => {
   function trainingGuide(project, member) {
     const guide = node('details',undefined,'run-files');
     guide.append(node('summary','接入训练'));
+    const agent = node('p');
+    agent.append('在服务器的项目目录告诉 Agent：', node('strong','请接入 lab-mlflow skill。'),
+      ' 它会核对项目与成员，接入日常训练命令。训练结束后按 Run ID 打开本次实验本。');
+    guide.append(agent);
     const download = node('a','下载 tracking.py');
     download.href = 'api/notebooks/tracking.py'; download.download = 'tracking.py';
     const setup = node('p'); setup.append(download,'，放在训练脚本旁，在训练环境中运行 ',node('code','python -m pip install mlflow==3.18.0'),'。');
-    const server = node('p'); server.append('101 号机在启动训练前运行 ',node('code','export MLFLOW_TRACKING_URI=http://127.0.0.1:5050'),'。47 号机先建立到 101 号机的 SSH 隧道，再将该变量设为本机转发端口的地址。');
+    const server = node('p'); server.append('手动接入时，101、47 均使用 ',node('code','export MLFLOW_TRACKING_URI=http://127.0.0.1:5050'),'。47 由系统连接团队实验本服务。');
     const code = [
       'import mlflow',
       'from tracking import notebook_run',
@@ -680,7 +684,7 @@ const projectNotebooks = (() => {
     const runs = data.runs;
     if (data.tracking_status !== 'ok') panel.append(node('p', trackingNotes[data.tracking_status] || '运行记录暂不可用。','muted'));
     if (!runs.length) {
-      if (data.tracking_status === 'ok') panel.append(node('p', '当前没有已登记的运行。','muted'));
+      if (data.tracking_status === 'ok') panel.append(node('p', '团队 MLflow 已识别这个项目和成员，正在等待首次训练记录。','muted'));
       panel.append(trainingGuide(project,member));
       return panel;
     }
