@@ -6,7 +6,7 @@ const teamHierarchy = (() => {
   const status = document.getElementById('hierarchy-status');
   let current, digest, request = 0, pending = false, levelId = '', selectedSection = '', selectedStage = '';
   let query = '', recent, recentRequest = 0;
-  let filtersOpen = window.matchMedia('(min-width: 851px)').matches, recentOpen = filtersOpen;
+  let filtersOpen = window.matchMedia('(min-width: 851px)').matches, recentOpen = false;
   let workbook, cardError = '';
   let visibleProjects = [], selectedStory = '';
 
@@ -251,13 +251,15 @@ const teamHierarchy = (() => {
         for (const e of page) {
           const row=node('details',undefined,'workbook-experiment');
           const header=node('summary');
-          const name=node('span',e.name || e.id);
+          const name=node('strong',e.name || e.id,'experiment-title');
           const state=node('span',e.status || '状态待核实','experiment-status');
-          header.append(name,state);
-          if (e.date) header.append(node('time',dayLabel(e.date) || e.date));
+          const meta=node('span',undefined,'experiment-meta');
+          meta.append(state);
+          if (e.date) meta.append(node('time',dayLabel(e.date) || e.date));
+          header.append(name,meta);
           const info=node('dl',undefined,'card-facts');
-          appendFacts(info,[['验证问题',e.question],['方法',e.method],['数据',e.dataset],['评测条件',e.protocol],
-            ['结果',e.result],['适用范围与限制',e.limitation],['对应版本',e.version],['实验编号',e.id]]);
+          appendFacts(info,[['验证问题',e.question],['结果',e.result],['评测条件',e.protocol],['数据',e.dataset],
+            ['方法',e.method],['适用范围与限制',e.limitation],['对应版本',e.version],['实验编号',e.id]]);
           row.append(header,info); items.append(row);
         }
         rendered+=page.length;
@@ -289,24 +291,29 @@ const teamHierarchy = (() => {
     const item=node('details',undefined,'manual-project workbook-card');
     item.dataset.project=project.id;
     const summary=node('summary');
-    const identity=node('span',undefined,'project-identity');
-    identity.append(node('small',project.id),node('b',project.name));
-    const tags=node('span',undefined,'project-tags');
-    if (project.section) tags.append(node('span',project.section,'project-section-name'));
+    const head=node('span',undefined,'card-heading');
+    const identity=node('span',undefined,'card-reference');
+    identity.append(node('small',project.id,'card-code'));
+    if (project.section) identity.append(node('span',project.section,'project-section-name'));
     const stage=node('span',project.stage || '阶段待登记','project-stage');
     stage.dataset.stage=/^\s*(\d+)/.exec(project.stage || '')?.[1] || '';
-    tags.append(stage);
-    if (project.version) tags.append(node('span',project.version,'project-version'));
-    const overview=node('span',project.overview || '项目综述待补充。','card-overview');
+    head.append(identity,stage);
+    const introduction=node('span',undefined,'card-introduction');
+    introduction.append(node('strong',project.name,'card-project-name'),
+      node('span',project.overview || '项目综述待补充。','card-overview'));
     const reading=node('span',undefined,'project-experiment');
     const methods=project.methods || [], results=project.results || [], metrics=project.metrics || [];
-    if (methods.length) reading.append(previewLine('关键方法',methods[0], 'project-method'));
-    if (project.progress) reading.append(previewLine('最近进展',project.progress,'project-progress'));
     const primary=results.filter(result => result !== project.progress && result !== project.overview).slice(0,1);
-    if (primary.length) reading.append(previewLine('关键结果',primary.join('\n'),'project-result'));
-    if (project.limitations?.length && (primary.length || project.progress)) {
-      reading.append(previewLine('当前限制',project.limitations[0],'project-limit'));
+    const finding=node('span',undefined,'card-finding');
+    if (primary.length) finding.append(previewLine('关键结果',primary[0],'project-result'));
+    if (project.progress && project.progress !== project.overview) {
+      reading.append(previewLine('最近进展',project.progress,'project-progress'));
     }
+    if (project.limitations?.length && (primary.length || project.progress)) {
+      const limit=previewLine('当前限制',project.limitations[0],'project-limit');
+      (primary.length ? finding : reading).append(limit);
+    }
+    if (primary.length) reading.prepend(finding);
     const experiments=project.experiments || [];
     const footer=node('span',undefined,'project-card-footer');
     const counts=node('span',undefined,'card-experiment-count');
@@ -319,45 +326,67 @@ const teamHierarchy = (() => {
     const mix=Object.entries(experimentTypes).filter(([type])=>grouped.has(type))
       .map(([type,label])=>label+' '+grouped.get(type));
     if (mix.length) counts.append(node('span',mix.join(' · ')));
-    footer.append(counts);
+    const attribution=node('span',undefined,'card-attribution');
     const people=project.owners?.length ? '负责人 · '+project.owners.join('、') :
       project.members?.length ? '主力 · '+project.members.join('、') : '';
-    if (people) footer.append(node('span',people,'project-contributors'));
-    if (project.as_of) footer.append(node('time',dayLabel(project.as_of) || project.as_of,'card-date'));
-    summary.append(identity,tags,overview,reading,footer); item.append(summary);
+    if (people) attribution.append(node('span',people,'project-contributors'));
+    if (project.version) attribution.append(node('span',project.version,'project-version'));
+    if (project.as_of) {
+      const date=node('time',dayLabel(project.as_of) || project.as_of,'card-date');
+      date.dateTime=project.as_of;
+      date.title='资料日期';
+      attribution.append(date);
+    }
+    const action=node('span',undefined,'card-disclosure');
+    action.setAttribute('aria-hidden','true');
+    action.append(node('span','查看详情','when-folded'),node('span','收起详情','when-open'));
+    if (attribution.childElementCount) footer.append(attribution);
+    footer.append(counts,action);
+    summary.append(head,introduction,reading,footer); item.append(summary);
     const body=node('div',undefined,'workbook-body');
     item.append(body);
     item.addEventListener('toggle',()=>{
       if (!item.open || body.hasChildNodes()) return;
       const figures=project.figures || [];
+      const gallery=node('section',undefined,'card-gallery');
+      const experimentsById=new Map(experiments.map(e=>[e.id,e.name || e.id]));
       if (figures.length) {
-        const gallery=node('section',undefined,'card-gallery');
-        gallery.append(node('h4','图表与对照'));
-        const experimentsById=new Map(experiments.map(e=>[e.id,e.name || e.id]));
-        figures.forEach(figure=>gallery.append(workbookFigures.render(figure,experimentsById.get(figure.experiment_id))));
-        body.append(gallery);
+        const plots=node('div',undefined,'card-figure-grid');
+        for (const figure of figures) plots.append(workbookFigures.render(figure,experimentsById.get(figure.experiment_id)));
+        gallery.append(node('h4','图表与对照'),plots);
       }
-      body.append(experimentList(experiments));
-      const facts=node('dl',undefined,'card-facts');
-      appendFacts(facts,[['主力成员',project.owners?.length ? project.members : null],
-        ['其他方法',methods.slice(1)],['观测范围',project.coverage]]);
-      if (facts.childElementCount) body.append(facts);
       if (metrics.length) {
-        const values=node('section',undefined,'card-block');
+        const values=node('section',undefined,'card-metrics');
         values.append(node('h4','关键指标'));
         const scroll=node('div',undefined,'card-table-scroll');
         const table=node('table'), header=table.createTHead().insertRow();
-        ['指标','实测值','评测条件','实验编号'].forEach(label=>{
+        table.setAttribute('aria-label','关键指标及对应评测条件');
+        ['指标','实测值','评测条件与实验'].forEach(label=>{
           const th=node('th',label); th.scope='col'; header.append(th);
         });
         const rows=table.createTBody();
         for (const m of metrics) {
           const row=rows.insertRow();
-          [m.name,[m.value,m.unit].filter(v=>v!=null && v!=='').join(' '),m.scope,m.experiment_id].forEach(
-            value=>row.insertCell().textContent=value ?? '待补');
+          const metric=node('th',m.name);
+          metric.scope='row';
+          row.append(metric);
+          row.insertCell().textContent=m.value == null || m.value === '' ? '缺测' : [m.value,m.unit].filter(v=>v!=null && v!=='').join(' ');
+          const context=row.insertCell();
+          if (m.scope) context.append(node('span',m.scope));
+          if (m.experiment_id) {
+            const name=experimentsById.get(m.experiment_id);
+            const source=node('small',name && name!==m.experiment_id ? name+' · '+m.experiment_id : m.experiment_id);
+            context.append(source);
+          }
+          if (!context.childElementCount) context.textContent='未登记';
         }
-        scroll.append(table); values.append(scroll); body.append(values);
+        scroll.append(table); values.append(scroll); gallery.append(values);
       }
+      if (gallery.childElementCount) body.append(gallery);
+      body.append(experimentList(experiments));
+      const facts=node('dl',undefined,'card-facts card-context');
+      appendFacts(facts,[['关键方法',methods.join('\n')],['主力成员',project.owners?.length ? project.members : null]]);
+      if (facts.childElementCount) body.append(facts);
       const otherLimits=(project.limitations || []).slice(primary.length || project.progress ? 1 : 0);
       if (otherLimits.length) body.append(statements('适用范围与限制',otherLimits,'card-block'));
       if (project.next_steps?.length) body.append(statements('下一步',project.next_steps,'card-block'));
@@ -368,6 +397,11 @@ const teamHierarchy = (() => {
         remaining.forEach(text=>list.append(node('li',text)));
         more.append(node('summary','其他结果 · '+remaining.length+' 条'),list);
         body.append(more);
+      }
+      if (project.coverage) {
+        const coverage=node('details',undefined,'card-source-coverage');
+        coverage.append(node('summary','资料来源与观测范围'),node('p',project.coverage));
+        body.append(coverage);
       }
       const notebook=node('a','打开项目实验记录本','text-link');
       notebook.href='#notebooks?'+new URLSearchParams({project:project.id,view:'project'});
@@ -505,12 +539,14 @@ const teamHierarchy = (() => {
         results.append(node('p','请联系盘点维护人确认记录归属并重新生成盘点表，完成后刷新总览。','muted'));
       }
     }
-    const side = node('aside',undefined,'hub-library-sidebar');
     const controls = node('details',undefined,'hub-filter-details');
     controls.open = filtersOpen;
-    controls.append(node('summary','筛选项目'),node('h3','落地层级'),overview,filters);
+    const levelField = node('div',undefined,'project-level-field');
+    levelField.append(node('h3','落地层级'),overview);
+    const fields = node('div',undefined,'project-filter-fields');
+    fields.append(levelField,filters);
+    controls.append(node('summary','筛选项目'),fields);
     controls.ontoggle = () => { if (controls.isConnected) filtersOpen = controls.open; };
-    side.append(controls);
     const latest = node('details',undefined,'hub-recent');
     latest.open = recentOpen;
     latest.ontoggle = () => { if (latest.isConnected) recentOpen = latest.open; };
@@ -518,7 +554,7 @@ const teamHierarchy = (() => {
     const notice=node('span',undefined,'reading-notice');
     notice.setAttribute('role','status');
     highlights.replaceChildren(brief,chart,notice);
-    board.replaceChildren(side,results,latest);
+    board.replaceChildren(controls,latest,results);
     renderBrief();
     recentContent();
     if (focusLabel) {

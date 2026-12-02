@@ -1,10 +1,4 @@
 /* The project directory is the default view; reports are opened from the page menu. */
-#hierarchy-board {
-  grid-template-columns: minmax(190px, 21%) minmax(0, 1fr);
-  grid-template-areas: "facets results" "recent results";
-  grid-template-rows: min-content 1fr;
-  column-gap: clamp(20px, 2.4vw, 36px);
-}
 .team-reading {
   display: grid;
   grid-template-columns: minmax(0, 1.58fr) minmax(290px, 1fr);
@@ -119,42 +113,20 @@
 .team-reading .stage-track { height: 7px; background: #e7ebf0; }
 .team-reading .stage-track svg { fill: #617a97; }
 .team-reading .stage-bars b { text-align: end; min-width: 2.25em; }
-.manual-results .hub-results-title { margin: 0 0 .85rem; }
-.manual-results .manual-group { gap: .9rem; align-items: stretch; }
-.manual-results .manual-group h3 { color: #576575; font-size: .87rem; margin: .3rem 0 0; }
-.manual-project {
-  background: #fff; border: 1px solid #dbe1e6; border-radius: 11px;
-  box-shadow: 0 1px 2px #15283b08; min-width: 0;
+.manual-results { container: project-directory / inline-size; }
+.manual-results .hub-results-title { margin: 0 0 .9rem; }
+.manual-results .manual-group { grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: stretch; }
+@container project-directory (min-width: 43rem) {
+  .manual-results .manual-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.manual-project:hover, .manual-project:focus-within { border-color: #9baeb9; }
-.manual-project > summary {
-  display: flex; flex-flow: column nowrap; position: relative; gap: .83rem;
-  height: 100%; padding: .95rem 1.05rem .8rem; line-height: 1.55; font-weight: 400;
+.manual-results .manual-group h3 {
+  display: flex; align-items: center; gap: .8rem; margin: .55rem 0 .1rem;
+  color: #455368; font-size: .9rem; font-weight: 620;
 }
-.manual-project[open] > summary { height: auto; }
-.manual-project > summary::after { position: absolute; inset: .95rem .9rem auto auto; }
-.manual-project .project-identity { display: grid; gap: .15rem; padding-right: 1.4rem; }
-.project-identity small {
-  width: fit-content; background: none; color: #647182; letter-spacing: .035em;
-  padding: 0; font: 600 .74rem/1.4 ui-monospace, Menlo, Consolas, monospace;
+.manual-results .manual-group h3::after {
+  content: ""; flex: 1; border-top: 1px solid #e1e5eb;
 }
-.manual-project .project-identity b { color: #172a3a; font-size: 1.15rem; line-height: 1.4; }
-.project-experiment { display: grid; gap: .7rem; min-width: 0; }
-.project-preview { display: block; color: #304357; font-size: .93rem; line-height: 1.63; overflow-wrap: anywhere; }
-.project-preview-label { display: block; width: max-content; font-size: .77rem; font-weight: 650; color: #556678; }
-.project-purpose { color: #243747; }
-.project-method { border-top: 1px solid #edf0f3; padding-top: .5rem; }
-.project-models { display: block; color: #315979; font-size: .82rem; font-weight: 550; margin-top: .18rem; }
-.project-result { padding: .46rem .66rem; background: #f2f7f6; border-inline-start: 2px solid #779d92; }
-.project-result .project-preview-label { color: #3c6258; }
-.project-unreported { color: #667381; }
-.project-card-footer {
-  display: flex; flex-flow: row wrap; align-items: baseline; justify-content: space-between;
-  gap: .3rem .6rem; margin-top: auto; padding-top: .55rem; border-top: 1px solid #edf0f3;
-}
-.project-contributors, .project-tags .project-section-name { color: #596675; font-size: .77rem; }
-.project-tags { align-items: baseline; }
-.project-tags .project-section-name { border: 0; border-radius: 0; background: none; padding: 0; }
+
 .project-edition { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .75rem; padding: .4rem 1rem .7rem; }
 .project-edition p { width: 100%; font-size: .89rem; }
 .project-edition small { color: #677482; }
@@ -172,42 +144,123 @@
 .project-stage[data-stage="5"] { background: #e6f2f4; color: #205861; }
 .project-stage[data-stage="6"] { background: #f7eaf0; color: #72314f; }
 
-.workbook-card { container-type: inline-size; }
-.workbook-card > summary { gap: .65rem; }
-.workbook-card .project-tags { gap: .4rem .65rem; }
-.project-version, .card-date { color: #596675; font-size: .76rem; font-variant-numeric: tabular-nums; }
-.card-overview { font-size: .98rem; line-height: 1.64; color: #273646; white-space: pre-line; }
+.workbook-card {
+  container-type: inline-size; min-width: 0; border: 1px solid #d7dfe7; border-radius: 12px;
+  background: #fff; color: #213044; box-shadow: 0 2px 6px rgb(35 55 78 / 4%);
+}
+.workbook-card:hover { border-color: #adbcca; }
+.workbook-card[open] { border-color: #a3b6cb; }
+.workbook-card > summary {
+  display: flex; flex-direction: column; gap: .85rem; box-sizing: border-box; height: 100%;
+  padding: 1.1rem 1.2rem .85rem; font-weight: 400; text-align: start;
+}
+.workbook-card[open] > summary { height: auto; }
+.workbook-card > summary::after, .workbook-card[open] > summary::after { content: none; }
+.workbook-card > summary:focus-visible {
+  outline: 2px solid var(--rp-focus, #2563a5); outline-offset: 2px; border-radius: inherit;
+}
+.card-heading, .card-reference, .card-attribution, .card-experiment-count {
+  display: flex; align-items: baseline; flex-wrap: wrap;
+}
+.card-heading { justify-content: space-between; align-items: flex-start; gap: .4rem .65rem; }
+.card-reference { flex: 1 1 10rem; gap: .28rem .55rem; min-width: 0; }
+.card-code { font: 600 .77rem/1.6 ui-monospace, Menlo, Consolas, monospace; color: #485a71; }
+.card-reference .project-section-name {
+  border: 0; padding: 0; background: transparent; color: #576676; font-size: .77rem; line-height: 1.6;
+}
+.card-introduction { display: grid; align-content: start; gap: .28rem; }
+.card-project-name { color: #172637; font-size: clamp(1.15rem, 1.03rem + .26vw, 1.38rem); line-height: 1.38; }
+.card-overview { font-size: .93rem; line-height: 1.65; color: #49586a; white-space: pre-line; }
+.workbook-card .project-experiment { display: grid; gap: .7rem; min-width: 0; }
 .workbook-card .project-experiment:empty { display: none; }
-.workbook-card .project-preview-label { display: inline; margin-inline-end: .6rem; }
-.workbook-card .project-preview-value { white-space: pre-line; }
-.workbook-card .project-method { border: 0; padding: 0; }
-.workbook-card .project-limit { color: #58616b; font-size: .84rem; }
-.workbook-card .project-card-footer { justify-content: start; align-items: center; }
-.card-experiment-count { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .5rem; margin-inline-end:auto; color: #394b52; font-size: .79rem; }
-.card-experiment-count > span { color:#596675; font-size:.75rem; }
-.workbook-body { margin: 0 1rem 1rem; border-top: 1px solid #d8e0e4; padding-top: .9rem;
-  display: grid; grid-template-columns: minmax(0,1fr); gap: 1.1rem; }
-.workbook-body h4 { margin: 0 0 .45rem; color: #263846; font-size: 1rem; }
-.workbook-body h5 { margin: .35rem 0; font-size: .9rem; font-weight: 600; }
+.project-preview { display: block; font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
+.project-preview-value { white-space: pre-line; }
+.project-preview-label { font-weight: 650; font-size: .78rem; margin-inline-end: .55rem; }
+.card-finding {
+  display: grid; gap: .28rem; padding: .62rem .76rem; border-inline-start: 3px solid #6087ac;
+  background: #f2f6fa; border-radius: 0 6px 6px 0; color: #24394f;
+}
+.project-result .project-preview-label { display: block; color: #325978; }
+.project-limit, .project-progress { color: #536273; }
+.project-limit { font-size: .83rem; }
+.project-progress .project-preview-label { color: #394a5e; }
+.workbook-card .project-card-footer {
+  margin-top: auto; border-top: 1px solid #e4e8ed; padding-top: .58rem;
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .24rem .5rem;
+  font-size: .78rem; color: #526274;
+}
+.card-attribution { grid-column: 1/-1; gap: .12rem .75rem; }
+.card-attribution .project-version, .card-attribution .card-date {
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.card-experiment-count { gap: .12rem .55rem; }
+.card-experiment-count strong { color: #34465b; font-weight: 650; }
+.card-disclosure {
+  display: inline-flex; align-items: center; gap: .38rem; white-space: nowrap;
+  color: #315d85; font-weight: 600; font-size: .8rem;
+}
+.card-disclosure::after {
+  content: ""; width: .43em; height: .43em; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; transform: translateY(-.1em) rotate(45deg);
+}
+.workbook-card[open] .card-disclosure::after { transform: translateY(.1em) rotate(225deg); }
+.card-disclosure .when-open, .workbook-card[open] .card-disclosure .when-folded { display: none; }
+.workbook-card[open] .card-disclosure .when-open { display: inline; }
+@container (min-width: 48rem) {
+  .workbook-card > summary {
+    display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    align-content: start; align-items: start; column-gap: clamp(1rem, 3cqi, 3rem);
+  }
+  .card-heading, .project-card-footer { grid-column: 1 / -1; }
+  .card-introduction:has(+ .project-experiment:empty) { grid-column: 1 / -1; }
+}
+.workbook-body {
+  margin: 0;
+  padding: 1.35rem clamp(.9rem, 3cqi, 2rem);
+  border-top: 1px solid #dce1e6;
+  color: #283747;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.35rem;
+}
+.workbook-body > * { min-width: 0; }
+.workbook-body h4 { margin: 0 0 .65rem; color: #18283b; font-size: 1.05rem; line-height: 1.45; }
+.workbook-body h5 { margin: 0 0 .5rem; font-size: .94rem; font-weight: 650; line-height: 1.5; }
 .workbook-body ul { margin: .3rem 0 0; padding-inline-start: 1.2rem; }
-.workbook-body li + li { margin-top: .25rem; }
-.card-other-results { padding-top:.7rem; border-top:1px solid #dce3e5; }
-.card-other-results > summary { cursor:pointer; width:fit-content; color:#375c68; font-size:.9rem; font-weight:600; }
-.card-related-books { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.workbook-body li + li { margin-top: .42rem; }
+.card-other-results, .card-source-coverage { padding-top: .7rem; border-top: 1px solid #e1e5ea; }
+.card-other-results > summary, .card-source-coverage > summary {
+  width: fit-content; cursor: pointer; color: #37546e; font-size: .88rem; font-weight: 600;
+}
+.card-source-coverage p { margin: .4rem 0 0; font-size: .85rem; line-height: 1.65; color: #566373; }
+.card-related-books { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-top: 1px solid #e1e5ea; padding-top: .55rem; }
 .workbook-card .text-link { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.card-facts { margin: 0; display: grid; grid-template-columns: minmax(4rem, max-content) minmax(0,1fr); gap: .35rem 1rem; }
+.card-facts { margin: 0; display: grid; grid-template-columns: 6.25rem minmax(0,1fr); column-gap: 1rem; row-gap: .5rem; align-items: baseline; }
 .card-facts dt { font-size: .82rem; color: #5b6b75; }
 .card-facts dd { margin: 0; white-space: pre-line; }
-.card-facts dd, .card-block li { font-size: .91rem; line-height: 1.6; }
-.experiment-group + .experiment-group { margin-top: 1rem; }
-.experiment-group > h5 { color: #486374; }
-.workbook-experiment { border-top: 1px solid #e0e5e9; }
-.workbook-experiment > summary { padding: .55rem 0; cursor: pointer; color: #243747; }
-.workbook-experiment > summary span:first-child { font-weight: 560; }
-.experiment-status, .workbook-experiment time { color: #5a6873; font-size: .78rem; margin-inline-start: .6rem; }
-.workbook-experiment .card-facts { margin: 0 0 .8rem .8rem; }
-.workbook-figure { margin: .4rem 0 0; padding: .8rem 1rem; background: #f7f9f9; border: 1px solid #dce5e5; border-radius: 8px; }
-.workbook-figure + .workbook-figure { margin-top: .8rem; }
+.card-facts dd, .card-block li { font-size: .94rem; line-height: 1.68; }
+.experiment-group + .experiment-group { margin-top: 1.1rem; }
+.experiment-group > h5 { color: #596979; font-size: .83rem; }
+.experiment-group > div { border-block: 1px solid #dce2e9; }
+.workbook-experiment + .workbook-experiment { border-top: 1px solid #e6eaee; }
+.workbook-experiment > summary {
+  display: grid; grid-template-columns: .45rem minmax(0, 1fr) auto; align-items: baseline; gap: .3rem .65rem;
+  padding: .7rem .45rem; list-style: none; cursor: pointer; color: #243747; line-height: 1.55;
+}
+.workbook-experiment > summary::-webkit-details-marker { display: none; }
+.workbook-experiment > summary::before {
+  content: ''; width: .39rem; height: .39rem; border: solid #6a7c8d; border-width: 1.5px 1.5px 0 0;
+  transform: translateY(-.12rem) rotate(45deg);
+}
+.workbook-experiment[open] > summary::before { transform: translateY(-.22rem) rotate(135deg); }
+.workbook-experiment > summary:hover { background: #f4f7fa; }
+.experiment-title { font-size: .94rem; font-weight: 610; }
+.experiment-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .55rem; font-size: .78rem; color: #536578; }
+.experiment-meta time { font-variant-numeric: tabular-nums; }
+.workbook-experiment .card-facts { margin: 0 0 .75rem 1.45rem; padding: .8rem 1rem; background: #f7f8fa; border-inline-start: 2px solid #b6c9d9; }
+.card-figure-grid { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+.workbook-figure { min-width: 0; margin: 0; padding: .9rem 1rem; background: #fafaf8; border: 1px solid #dfe3e6; border-radius: 7px; }
+.card-gallery .card-metrics:not(:first-child) { margin-top: 1rem; }
 .workbook-figure figcaption, .workbook-figure small { display: block; margin-top: .4rem; font-size: .82rem; color: #53636c; }
 .workbook-figure img, .card-chart-plot svg { display: block; width: 100%; height: auto; max-width: 640px; margin: .55rem 0; }
 .workbook-figure pre { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -233,28 +286,47 @@
 .card-bar-row { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:.2rem .6rem; align-items: baseline; font-size:.84rem; }
 .card-bar-row svg { grid-column:1/-1; width:100%; height:6px; background:#e0e8e9; fill:#377a84; }
 .card-table-scroll { max-width: 100%; overflow-x: auto; margin: .4rem 0; }
-.card-table-scroll table { width: 100%; border-collapse: collapse; text-align: start; font-size:.83rem; font-variant-numeric: tabular-nums; }
-.card-table-scroll :is(td,th) { vertical-align: top; text-align: start; padding:.4rem .45rem; border-bottom:1px solid #dce3e5; overflow-wrap: anywhere; }
-.card-table-scroll th { color:#465b68; font-weight:600; }
-@container (max-width: 360px) {
-  .workbook-body {margin-inline:.75rem}
-  .workbook-figure {padding:.6rem}
-  .card-facts {grid-template-columns:minmax(0,1fr);gap:.05rem}
-  .card-facts dd+dt {margin-top:.35rem}
+.card-table-scroll table { width: 100%; border-collapse: collapse; text-align: start; font-size:.88rem; line-height:1.55; font-variant-numeric: tabular-nums; }
+.card-table-scroll :is(td,th) { vertical-align: top; text-align: start; padding:.5rem .65rem; border-bottom:1px solid #dce3e5; overflow-wrap: anywhere; }
+.card-table-scroll thead { background: #eff2f5; }
+.card-table-scroll th { color:#405264; font-weight:600; }
+.card-table-scroll .card-number { text-align: end; white-space: nowrap; }
+.card-metrics table { background: #fff; }
+.card-metrics thead th:first-child { width: 21%; }
+.card-metrics thead th:nth-child(2) { width: 18%; }
+.card-metrics tbody td:nth-child(2) { font-weight: 650; color: #25496d; }
+.card-metrics td small { display: block; margin-top: .2rem; color: #5e6d7b; font-size: .8rem; }
+@container (max-width: 32rem) {
+  .workbook-body { padding: 1rem .85rem; gap: 1.1rem; }
+  .workbook-figure { padding: .7rem; }
+  .workbook-experiment > summary { grid-template-columns: .45rem minmax(0,1fr); }
+  .experiment-meta { grid-column: 2; }
+  .workbook-experiment .card-facts { margin-left: .4rem; padding: .7rem; }
+  .card-facts { grid-template-columns: minmax(0,1fr); gap: .06rem; }
+  .card-facts dd+dt { margin-top: .45rem; }
+  .card-metrics thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .card-metrics tbody, .card-metrics tr { display: block; }
+  .card-metrics table { display: block; }
+  .card-metrics tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    align-items: baseline; gap: .28rem .7rem; padding-block: .65rem; border-block-start: 1px solid #dce3e5;
+  }
+  .card-metrics tbody :is(th, td) { padding: 0; border: 0; }
+  .card-metrics tbody td:nth-child(2) { text-align: end; }
+  .card-metrics tbody td:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 850px) {
-  #hierarchy-board {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "facets" "recent" "results";
-    grid-template-rows: auto;
-    gap: .65rem;
-  }
   .team-reading { grid-template-columns: minmax(0, 1.25fr) minmax(230px, 1fr); margin-bottom: .3rem; }
 }
 @media (max-width: 650px) {
   #hierarchy-board:not(:has(.hub-filter-details[open], .hub-recent[open])) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas: "facets recent" "results results";
+    column-gap: .55rem;
+  }
+  #hierarchy-board:not(:has(.hub-filter-details[open], .hub-recent[open])) > details {
+    border: 1px solid var(--line);
+    border-radius: 7px;
   }
   .team-reading { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .reading-brief, .team-reading .stage-chart { padding: .8rem .95rem; border-radius: 9px; }
@@ -273,6 +345,6 @@
 }
 
 @media (max-width: 650px) {
-  .manual-project > summary { padding: .83rem .85rem; }
+  .workbook-card > summary { padding: .85rem .9rem; gap: .72rem; }
   .inventory-facts { grid-template-columns: minmax(0, 1fr); }
 }
