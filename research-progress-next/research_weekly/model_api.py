@@ -51,7 +51,8 @@ def selected_facts(values, choices):
 def project_card_settings(cfg):
     settings = dict(cfg["summary"])
     options = cfg.get("project_cards", {})
-    for key in ("api_base", "model", "api_key_env", "timeout_seconds", "max_tokens"):
+    for key in ("api_base", "model", "api_key_env", "timeout_seconds", "max_tokens",
+                "thinking", "reasoning_effort"):
         if key in options:
             settings[key] = options[key]
     return settings

@@ -1,9 +1,53 @@
 import io
 import json
+import copy
 
 import pytest
 
 from research_weekly import model_api
+
+
+def test_project_card_thinking_overrides_are_isolated_and_sent(monkeypatch):
+    cfg = {
+        'summary': _settings(thinking={'type': 'enabled'}, reasoning_effort='max', max_tokens=65536),
+        'progress_digest': {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high'},
+        'project_cards': {'thinking': {'type': 'disabled'}, 'reasoning_effort': 'low', 'max_tokens': 4096},
+    }
+    original = copy.deepcopy(cfg)
+    settings = model_api.project_card_settings(cfg)
+    monkeypatch.setenv('TEST_PROGRESS_KEY', 'synthetic-key')
+    class Opener:
+        def open(self, request, timeout):
+            payload = json.loads(request.data)
+            assert payload['model'] == cfg['summary']['model']
+            assert payload['thinking'] == {'type': 'disabled'}
+            assert payload['reasoning_effort'] == 'low'
+            assert payload['max_tokens'] == 4096
+            assert payload['response_format'] == {'type': 'json_object'}
+            return io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}]}')
+    monkeypatch.setattr(model_api.urllib.request, 'build_opener', lambda *handlers: Opener())
+    assert model_api.complete_json(settings, [], purpose='summary') == {}
+    assert model_api.progress_settings(cfg)['thinking'] == {'type': 'enabled'}
+    assert model_api.progress_settings(cfg)['reasoning_effort'] == 'high'
+    assert model_api.progress_settings(cfg)['max_tokens'] == 65536
+    assert cfg == original
+
+
+def test_project_card_settings_inherit_when_not_overridden():
+    cfg = {'summary': _settings(thinking={'type': 'enabled'}, reasoning_effort='max', max_tokens=65536)}
+    assert model_api.project_card_settings(cfg) == cfg['summary']
+    assert model_api.project_card_settings(cfg) is not cfg['summary']
+
+
+@pytest.mark.parametrize('options', [{'thinking': {'type': 'automatic'}}, {'reasoning_effort': 'medium'}])
+def test_invalid_project_card_thinking_override_does_not_send(monkeypatch, options):
+    cfg = {'summary': _settings(), 'project_cards': options}
+    monkeypatch.setenv('TEST_PROGRESS_KEY', 'synthetic-key')
+    def unexpected_request(*args):
+        pytest.fail('Invalid card model settings must be rejected before opening a connection')
+    monkeypatch.setattr(model_api.urllib.request, 'build_opener', unexpected_request)
+    with pytest.raises(model_api.ModelUnavailable):
+        model_api.complete_json(model_api.project_card_settings(cfg), [], purpose='summary')
 
 
 @pytest.mark.parametrize('finish,content,error', [
