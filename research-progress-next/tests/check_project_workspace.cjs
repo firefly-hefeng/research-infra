@@ -91,6 +91,27 @@ async function check(browser,width) {
   const board=page.locator('#team-hierarchy');
   const highlights=board.locator('#team-highlights');
   await board.locator('.manual-project').first().waitFor();
+  const layout=board.locator('#hierarchy-board');
+  const filters=layout.locator('.hub-filter-details'), recent=layout.locator('.hub-recent');
+  async function checkTopPanels() {
+    const [grid,directory,filterBox,recentBox]=await Promise.all(
+      [layout,layout.locator('.manual-results'),filters,recent].map(item=>item.boundingBox())
+    );
+    for (const panel of [filterBox,recentBox]) {
+      assert.ok(panel.y+panel.height<=directory.y+1,`顶部面板应位于项目目录上方（${width}px）`);
+    }
+    assert.ok(Math.abs(directory.width-grid.width)<=1,`项目目录应占满内容栏（${width}px）`);
+  }
+  assert.equal(await filters.evaluate(el=>el.open),width>850);
+  assert.equal(await recent.evaluate(el=>el.open),false);
+  await checkTopPanels();
+  await recent.locator('summary').press('Enter');
+  const recentLink=recent.getByRole('link',{name:'交叉验证'});
+  await recentLink.waitFor();
+  assert.equal(await recentLink.getAttribute('href'),'#notebooks?project=S20&member=m1&observation=auto-1');
+  await checkTopPanels();
+  await recent.locator('summary').press('Enter');
+  assert.equal(await recentLink.isVisible(),false);
   assert.equal(await highlights.isVisible(),false);
   assert.equal(await highlights.evaluate(el=>el.getBoundingClientRect().height),0);
   const contents=board.locator('#team-contents');

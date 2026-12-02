@@ -9,15 +9,21 @@ const workbookFigures = (() => {
     const table = node('table');
     table.setAttribute('aria-label', title);
     const header = table.createTHead().insertRow();
-    columns.forEach(column => {
+    const numeric = columns.map((_, i) => rows.every(row => row[i] == null || Number.isFinite(row[i])));
+    columns.forEach((column, i) => {
       const th = node('th', column);
       th.scope = 'col';
+      if (numeric[i]) th.className = 'card-number';
       header.append(th);
     });
     const body = table.createTBody();
     for (const values of rows) {
       const tr = body.insertRow();
-      columns.forEach((_, i) => tr.insertCell().textContent = values[i] ?? '缺测');
+      columns.forEach((_, i) => {
+        const cell = tr.insertCell();
+        cell.textContent = values[i] ?? '缺测';
+        if (numeric[i]) cell.className = 'card-number';
+      });
     }
     scroll.append(table);
     return scroll;
