@@ -397,7 +397,8 @@ def test_reading_cache_is_bounded_and_revalidated(tmp_path, monkeypatch, corrupt
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize('term', ['AUC', 'CI', 'LDA', '基线', '泛化', '消融', '配对差值'])
+@pytest.mark.parametrize('term', ['AUC', 'CI', 'LDA', '基线', '泛化', '消融', '配对差值',
+    '推理链路', '推理代码', '一致性校验', '逐位', '临床拟合', '盲测', '黄金样本', '二分类阈值', '采集队列', '分类器'])
 def test_reading_rejects_technical_body_but_preserves_original_quote(term):
     fact = f"{term}评估仅适用于同一批输入，尚未验证新数据。"
     item = {'text': fact, 'evidence': [{'fact_id': 'results:0', 'quote': fact}]}
@@ -443,3 +444,23 @@ def test_reading_only_requires_fields_with_usable_facts():
     # A legacy selector-only response remains readable, without claiming a plain-language rewrite.
     legacy = {'overview': [0], 'results': []}
     assert publication._validate_selection(legacy, text) == legacy
+
+
+def test_technical_progress_requires_daily_language_while_quote_remains_verbatim(tmp_path, monkeypatch):
+    original = '模型文件和推理代码迁入公司服务器并通过一致性校验；单条公开录音跑通推理链路。'
+    plain = '模型已搬到公司的机器，检查后得到的结果相同。另用一条公开录音，试通了从输入到得到结果的流程。'
+    project = {'id': 'P', 'name': '迁移', 'stage': '验证', 'overview': '检查模型搬到新机器后的表现。',
+               'results': [], 'progress': original, 'experiments': []}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        calls.append(json.loads(messages[-1]['content']))
+        return {'overview': [0], 'results': [], 'reading': {
+            'overview': {'text': project['overview'], 'evidence': [{'fact_id': 'overview:0', 'quote': project['overview']}]},
+            'progress': {'text': original if len(calls) == 1 else plain,
+                         'evidence': [{'fact_id': 'progress:0', 'quote': original}]}}}
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    selection = publication._choose({'summary': {}, 'roots': {'state': tmp_path}}, [project])['P']
+    assert len(calls) == 2
+    assert 'reading.progress' in calls[1]['校验错误'] and '日常语言' in calls[1]['校验错误']
+    assert selection['reading']['progress']['text'] == plain
+    assert selection['reading']['progress']['evidence'][0]['quote'] == original

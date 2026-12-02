@@ -51,7 +51,10 @@ def _validate_reading(reading, facts):
         text, evidence = item["text"], item["evidence"]
         if not isinstance(text, str) or not text.strip() or len(text) > 220:
             raise ValueError(f"reading.{field}：通俗说明须使用简短句子")
-        technical = re.findall(r"(?<![a-z])(?:AUC|CI|LDA)(?![a-z])|基线|泛化|消融|配对差值", text, re.I)
+        technical = re.findall(
+            r"(?<![a-z])(?:AUC|CI|LDA)(?![a-z])|基线|泛化|消融|配对差值|"
+            r"推理链路|推理代码|一致性校验|逐位|临床拟合|盲测|黄金样本|二分类阈值|采集队列|分类器",
+            text, re.I)
         if technical:
             raise ValueError(f"reading.{field}：请用日常语言解释，不要在正文直接使用 {sorted(set(technical))}；"
                              "术语和指标保留在原文依据中，不得删除数据条件和适用范围")
@@ -110,11 +113,16 @@ def _validate_selection(reply, text):
 def _choose(cfg, projects):
     settings = project_card_settings(cfg)
     instructions = (
-        "你为完全不懂算法的同事写项目卡。用最简单的日常中文回答：做什么、做到了什么、还差什么。"
-        "每栏一到两句、最多220字，让读者不用查任何技术名词就能理解。只说明材料支持的实际用途和进展。"
+        "你为从未接触这个项目、完全不懂算法的普通同事写项目卡。用最简单的日常中文回答：做什么、做到了什么、还差什么。"
+        "每栏一到两句，优先60至100字、最多220字；意思简单就更短，不为凑字数添加内容。"
+        "读者不应需要查技术名词才能理解。只说明材料支持的实际用途和进展，不直接复制技术原句。"
         "具体算法名、测量指标和数字已在原始结果与方法区展示，reading 不需要重复。"
-        "正文不要直接使用 AUC、CI、LDA、基线、泛化、消融、配对差值。原文 quote 仍须逐字保留，不改术语。"
+        "正文不要直接使用 AUC、CI、LDA、基线、泛化、消融、配对差值、推理链路、推理代码、一致性校验、逐位、"
+        "临床拟合、盲测、黄金样本、二分类阈值、采集队列、分类器。具体术语和操作步骤保留在原记录中。"
+        "原文 quote 仍须逐字保留，不改术语。"
         "按材料原意可说旧方法、换一批数据后仍不确定有没有提升、还需新的独立数据验证；这些只是表达方式，不能据此新增事实。"
+        "也可按原意说输入到结果的流程、检查是否得到相同结果、用事先没参与试验的新数据再测一次。"
+        "这些只是改写方向，只能重述原文已有含义；不能据此添加未记录的测试、结果、数据或承诺。"
         "把迁移一致性写成同一批输入得到相同结果，把权重写成模型文件。"
         "保留测试数据与适用范围，具体测量数值留在原始结果区；通俗正文只说能从这些数据得出什么、不能得出什么。"
         "数字和百分号必须照 evidence.quote 保留：不得换算百分比、四舍五入或改写数字形式。"
@@ -243,7 +251,7 @@ def refresh_cards(cfg, *, mode=None, force=False):
         edition_path = _edition_path(cfg, revision)
         cached = json.loads(read_text(edition_path, 8 * 1024 * 1024)) if edition_path.exists() else {}
         # Bump when changing the selector prompt or candidate ordering.
-        identity = {"revision": revision, "mode": mode, "editor_version": 3}
+        identity = {"revision": revision, "mode": mode, "editor_version": 4}
         if mode == "api":
             settings = project_card_settings(cfg)
             identity["provider"] = sha256(json.dumps([settings.get(k) for k in (
