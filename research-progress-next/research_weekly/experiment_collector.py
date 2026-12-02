@@ -29,7 +29,7 @@ _SKIP = set("""env venv node_modules __pycache__ site-packages .git raw data dat
  videos images patients subjects participants predictions samples checkpoints_cache cache wandb-media
  private recordings transcripts exports backups secrets credentials""".split())
 _PRIVATE = re.compile(r"(?:^|[-_.])(?:private|patient|patients|per[-_]sample|per[-_]subject|per[-_]patient|predictions|transcripts|secrets)(?:$|[-_.])",re.I)
-_FORMAT_KEY = str(FORMAT_VERSION) + ":2"
+_FORMAT_KEY = str(FORMAT_VERSION) + ":3"
 
 
 def utc(stamp=None):
@@ -168,21 +168,25 @@ def observations(rule, files):
     for directory, records in sorted(files.items()):
         events = [r for r in records if r["role"] != "context"
                   and (r["metrics"] or r["history"] or r["state"] != "unknown")]
-        if not events:
+        identities = [r["card_experiment"] for r in records if r.get("card_experiment")]
+        if not events and not identities:
             continue
         # Use context written in the same run directory. Parent/sibling configurations can belong to another run.
         records = sorted(records, key=lambda r:(r["source"]["mtime"], r["source"]["name"]))
         path = str(Path(rule["path"]) / directory)
         observation_id = digest(encoded([rule["root_id"],directory]))[:32]
         item = {"id":observation_id, "node":rule["node"], "project_id":rule["project_id"], "member_id":rule["member_id"],
-                "directory":path, "title":Path(path).name, "updated_at":max(r["source"]["mtime"] for r in events),
+                "directory":path, "title":Path(path).name, "updated_at":max(r["source"]["mtime"] for r in (events or records)),
                 "state":"unknown", "metrics":{}, "history":{}, "conditions":{}, "dataset":{}, "environment":{},
                 "sources":[], "truncated":False}
+        if identities and all(value == identities[0] for value in identities):
+            item["card_experiment"] = identities[0]
         for record in records:
             item["sources"].append(record["source"])
             item["truncated"] |= record["truncated"]
             if record["state"] != "unknown":
                 item["state"] = record["state"]
+                item["card_state"] = record.get("card_state", record["state"])
             for field in ("conditions","dataset","environment"):
                 item[field].update(record[field])
             if record["role"] == "context":

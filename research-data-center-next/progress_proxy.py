@@ -3,7 +3,8 @@ from http.client import HTTPConnection, HTTPException
 import re
 from urllib.parse import urlsplit
 
-ELN_FULL_READS = {'/api/eln', '/api/eln/overview', '/api/eln/export.json'}
+FULL_JSON_READS = {'/api/eln', '/api/eln/overview', '/api/eln/export.json', '/api/team/project-cards'}
+CARD_IMAGE = re.compile(r'/api/team/project-cards/images/[0-9a-f]{64}/[0-9a-f]{64}\Z')
 DAILY_UPLOAD_MAX_BODY = 20 * 1024 * 1024 + 100_000
 NOTEBOOK_ENTRIES = re.compile(r'/api/notebooks/[A-Za-z0-9][A-Za-z0-9_-]{0,95}/[a-z][a-z0-9_-]{1,31}/entries\Z')
 
@@ -43,7 +44,14 @@ def proxy_progress(handler):
     try:
         conn.request(handler.command, path+('?' + parsed.query if parsed.query else ''), body=body, headers=headers)
         response=conn.getresponse()
-        response_limit = 8_000_000 if handler.command == 'GET' and path in ELN_FULL_READS else 2_000_000
+        response_limit = 2_000_000
+        if handler.command == 'GET':
+            if path in FULL_JSON_READS:
+                response_limit = 8_000_000
+            elif CARD_IMAGE.fullmatch(path):
+                response_limit = 16 * 1024 * 1024
+            elif path == '/api/team-inventory/workbook':
+                response_limit = 32 * 1024 * 1024
         data=response.read(response_limit + 1)
         if len(data)>response_limit:
             return handler._json({'error':'模块响应超过限制'},502)

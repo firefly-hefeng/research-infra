@@ -1,0 +1,9 @@
+[Unit]
+Description=Update project cards hourly from the latest imported snapshots
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

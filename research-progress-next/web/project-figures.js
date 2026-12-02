@@ -1,160 +1,165 @@
-(() => {
-  const endpoint = 'api/team/project-figures';
-  const projectIds = new Set(['AD-S20', 'RES-SPATIAL-AQA', 'AD-EXPLAIN', 'PIPE-MOSS-DIAR']);
-  let request;
+'use strict';
 
-  function load() {
-    if (!request) {
-      request = fetch(endpoint).then(response => {
-        if (!response.ok) throw new Error('项目图表暂不可用');
-        return response.json();
-      }).catch(error => {
-        request = null;
-        throw error;
-      });
-    }
-    return request;
-  }
+const workbookFigures = (() => {
+  const colors = ['#286d7b', '#985525', '#66539b', '#a63f68', '#526736'];
+  const dashes = ['', '6 3', '2 3', '8 3 2 3', '10 4'];
 
-  function element(tag, text) {
-    const result = document.createElement(tag);
-    if (text !== undefined) result.textContent = text;
-    return result;
-  }
-
-  function sourceTable(headers, rows) {
-    const details = element('details'), table = element('table');
-    details.append(element('summary', '查看绘图数据'));
+  function valueTable(columns, rows, title) {
+    const scroll = node('div', undefined, 'card-table-scroll');
+    const table = node('table');
+    table.setAttribute('aria-label', title);
     const header = table.createTHead().insertRow();
-    for (const text of headers) {
-      const th = element('th', text);
+    columns.forEach(column => {
+      const th = node('th', column);
       th.scope = 'col';
       header.append(th);
-    }
+    });
     const body = table.createTBody();
     for (const values of rows) {
       const tr = body.insertRow();
-      for (const value of values) tr.insertCell().textContent = value;
+      columns.forEach((_, i) => tr.insertCell().textContent = values[i] ?? '缺测');
     }
-    details.append(table);
-    return details;
+    scroll.append(table);
+    return scroll;
   }
 
-  function canvas(width, height, label) {
-    return d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`)
-      .attr('role', 'img').attr('aria-label', label).attr('font-family', 'inherit');
-  }
-
-  function label(svg, x, y, text, align = 'start') {
-    return svg.append('text').attr('x', x).attr('y', y).attr('text-anchor', align)
-      .attr('fill', '#374557').attr('font-size', 15).text(text);
-  }
-
-  function rmsChart(figure, rows) {
-    figure.append(element('strong', '空间定位与空间关系的验证准确率'));
-    figure.append(element('figcaption', 'w_only · 阶段 C · 种子 3407。两个任务各用 128 条固定验证样本，统计 grounded Stage-2 准确率。'));
-    const svg = canvas(420, 192, '两个任务的准确率随训练步数变化，具体数值见下方绘图数据。');
-    const x = d3.scaleLinear().domain(d3.extent(rows, d => d[0])).range([47, 390]);
-    const y = d3.scaleLinear().domain([0, 1]).range([149, 16]);
-    for (const pct of [0, 0.25, 0.5, 0.75, 1]) {
-      svg.append('line').attr('x1', 45).attr('x2', 392).attr('y1', y(pct)).attr('y2', y(pct))
-        .attr('stroke', '#dce1e7');
-      label(svg, 42, y(pct) + 4, `${pct * 100}%`, 'end');
+  function lineChart(spec) {
+    if (!window.d3 || spec.columns.length < 2) return null;
+    const valid = Number.isFinite;
+    const rows = spec.rows.filter(row => valid(row[0]));
+    const ys = rows.flatMap(row => row.slice(1).filter(valid));
+    if (!ys.length || new Set(rows.map(row => row[0])).size < 2) return null;
+    const width = 480, height = 218, left = 52, right = 18, top = 12, bottom = 50;
+    const x = d3.scaleLinear().domain(d3.extent(rows, row => row[0])).range([left, width - right]);
+    const y = d3.scaleLinear().domain(d3.extent(ys)).range([height - bottom, top]);
+    if (spec.unit === '%' && Math.min(...y.domain()) >= 0 && Math.max(...y.domain()) <= 100) y.domain([0, 100]);
+    if (y.domain()[0] === y.domain()[1]) {
+      const v = y.domain()[0], margin = Math.abs(v) * .05 || 1;
+      y.domain([v-margin,v+margin]);
     }
-    const mid = rows[Math.floor(rows.length / 2)][0];
-    for (const step of new Set([rows[0][0], mid, rows[rows.length - 1][0]])) {
-      label(svg, x(step), 169, step, 'middle');
-    }
-    label(svg, 216, 188, '训练步数', 'middle');
-    for (const [index, name, color] of [[1, '声源定位（SL）', '#235b8b'], [2, '空间关系（SR）', '#9a531b']]) {
-      const line = d3.line().x(d => x(d[0])).y(d => y(d[index] / 128));
-      svg.append('path').attr('d', line(rows)).attr('fill', 'none').attr('stroke', color)
-        .attr('stroke-dasharray', index === 2 ? '6 3' : null).attr('stroke-width', 2.6);
-      for (const row of rows) {
-        svg.append('circle').attr('cx', x(row[0])).attr('cy', y(row[index] / 128)).attr('r', 2.8)
-          .attr('fill', color).append('title').text(`${name} · ${row[0]} 步 · ${row[index]}/128`);
+    y.nice(4);
+    const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`)
+      .attr('role','img').attr('aria-label', spec.alt || spec.title);
+    svg.append('g').attr('class','card-chart-axis')
+      .attr('transform',`translate(0,${height-bottom})`).call(d3.axisBottom(x).ticks(4).tickSize(4));
+    svg.append('g').attr('class','card-chart-axis card-chart-grid')
+      .attr('transform',`translate(${left},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(width - right - left)));
+    svg.append('text').attr('class','card-axis-label').attr('x',(width+left-right)/2).attr('y',height-6)
+      .attr('text-anchor','middle').text(spec.x_label || spec.columns[0]);
+    const legend = node('div',undefined,'card-chart-legend');
+    for (let i=1; i<spec.columns.length; i++) {
+      const color=colors[(i-1)%colors.length], dash=dashes[(i-1)%dashes.length];
+      const entry=node('span', spec.columns[i]);
+      entry.style.setProperty('--series-color',color);
+      entry.dataset.pattern=String((i-1)%dashes.length);
+      legend.append(entry);
+      // Keep explicit missing samples and reset boundaries in the supplied order.
+      const observed = [];
+      let previous;
+      for (const row of spec.rows) {
+        if (previous !== undefined && valid(row[0]) && row[0] < previous) observed.push(null);
+        observed.push(row);
+        previous = row[0];
+      }
+      const path=d3.line().defined(row=>row && valid(row[0]) && valid(row[i]))
+        .x(row=>x(row[0])).y(row=>y(row[i]));
+      svg.append('path').attr('d',path(observed)).attr('fill','none')
+        .attr('stroke',color).attr('stroke-width',2.25).attr('stroke-dasharray',dash);
+      // Single-point segments must remain visible when neighbouring values are absent.
+      for (const row of rows.filter(row=>valid(row[i]))) {
+        svg.append('circle').attr('cx',x(row[0])).attr('cy',y(row[i])).attr('r',2.3).attr('fill',color)
+          .append('title').text(`${spec.columns[i]} · ${row[0]} · ${row[i]}${spec.unit || ''}`);
       }
     }
-    figure.append(svg.node(), element('small', '蓝色实线为声源定位（SL），棕色虚线为空间关系（SR）。'));
-    const readable = rows.map(([step, sl, sr]) =>
-      [step, ...[sl, sr].map(n => `${n}/128（${(n / 128 * 100).toFixed(1)}%）`)]);
-    figure.append(sourceTable(['训练步数', '声源定位', '空间关系'], readable),
-      element('small', '来源 · rms-aqa-spatial-omni-20261025 / runs / moss-w_only-s3407-C / metrics-step-*.json'));
+    const plot=node('div', undefined, 'card-chart-plot');
+    const axisName = spec.y_label || '';
+    const unit = spec.unit || '';
+    const axisTitle = unit && axisName && !axisName.includes(unit) ? axisName + '（' + unit + '）' : (axisName || unit);
+    if (axisTitle) plot.append(node('span',axisTitle,'card-axis-name'));
+    plot.append(svg.node(),legend);
+    return plot;
   }
 
-  function packageChart(figure, rows) {
-    const totalBytes = d3.sum(rows, d => d[2]), files = d3.sum(rows, d => d[1]);
-    const size = bytes => (bytes / 1e9).toFixed(2) + ' GB';
-    figure.append(element('strong', 'S20 发布包的存储构成'),
-      element('figcaption', `版本 ad_s20_20261111 · 清单共 ${files} 个文件，合计 ${size(totalBytes)}。条形长度按文件大小绘制。`));
-    const svg = canvas(420, rows.length * 40 + 5, 'S20 运行文件的磁盘占用，按组件大小排列，完整分项见绘图数据。');
-    const scale = d3.scaleLinear().domain([0, d3.max(rows, d => d[2])]).range([0, 410]);
-    rows.forEach(([name, , bytes], i) => {
-      const y = 15 + i * 40;
-      label(svg, 2, y, name);
-      label(svg, 411, y, size(bytes), 'end');
-      svg.append('rect').attr('x', 2).attr('y', y + 6).attr('width', scale(bytes))
-        .attr('height', 7).attr('rx', 2).attr('fill', '#41719a');
-    });
-    figure.append(svg.node(), sourceTable(['组件', '文件数', '大小（字节）'],
-      rows.map(([name, count, bytes]) => [name, count, bytes.toLocaleString('zh-CN')])),
-      element('small', '来源 · ad_s20_20261111 / manifests / weights_runtime.manifest.json、acceptance.json'));
+  function bars(spec) {
+    if (!window.d3 || spec.columns.length !== 2) return null;
+    const values=spec.rows.map(row => row[1]).filter(Number.isFinite);
+    if (!values.length) return null;
+    const extent = [Math.min(0,...values),Math.max(0,...values)];
+    if (extent[0] === extent[1]) extent[1] = 1;
+    const x=d3.scaleLinear().domain(extent).range([0,100]);
+    const plot=node('div',undefined,'card-bars');
+    for (const [name,value] of spec.rows) {
+      const label=node('span', name), number=node('strong', value == null ? '缺测' : [value,spec.unit].filter(v=>v != null).join(' '));
+      const track=d3.create('svg').attr('viewBox','0 0 100 6').attr('preserveAspectRatio','none').attr('aria-hidden','true');
+      if (Number.isFinite(value)) track.append('rect').attr('x',Math.min(x(0),x(value)))
+        .attr('width',Math.abs(x(value)-x(0))).attr('height',6).attr('rx',1);
+      const row=node('div',undefined,'card-bar-row');
+      row.append(label, number, track.node()); plot.append(row);
+    }
+    return plot;
   }
 
-  function testChart(figure, rows) {
-    const total = d3.sum(rows, d => d[1]);
-    figure.append(element('strong', '离线包验收通过的测试'),
-      element('figcaption', `共 ${total} 项，按测试套件统计。覆盖范围为软件接口和报告格式。`));
-    const height = 21 + rows.length * 40;
-    const svg = canvas(420, height, '通过的软件验收测试数量，分项数据见下方。');
-    const x = d3.scaleLinear().domain([0, total]).range([0, 284]);
-    rows.forEach(([name, number], i) => {
-      const y = 10 + i * 40;
-      label(svg, 4, y + 16, name);
-      svg.append('rect').attr('x', 86).attr('y', y).attr('width', x(number)).attr('height', 21)
-        .attr('rx', 2).attr('fill', '#41719a');
-      label(svg, 94 + x(number), y + 16, `${number} 项`);
-    });
-    figure.append(svg.node(), sourceTable(['测试套件', '通过数量'], rows),
-      element('small', '来源 · ad_explainability_20261128_v1 / verification / test_results.xml、summary.json'));
+  function enlarge(figure, visual, spec) {
+    const open=node('button','放大图表','text-link');
+    open.type='button';
+    open.setAttribute('aria-haspopup','dialog');
+    open.setAttribute('aria-label','放大图表 · '+spec.title);
+    open.onclick=()=>{
+      if (!visual.isConnected) return;
+      const dialog=node('dialog',undefined,'card-figure-dialog');
+      dialog.setAttribute('aria-label',spec.title || '图表');
+      const heading=node('header');
+      const close=node('button','关闭','secondary');
+      close.type='button'; close.onclick=()=>dialog.close();
+      heading.append(node('h4',spec.title),close);
+      const viewport=node('div',undefined,'card-figure-viewport');
+      viewport.tabIndex=0; viewport.append(visual.cloneNode(true));
+      dialog.append(heading,viewport);
+      if (spec.caption) dialog.append(node('p',spec.caption));
+      dialog.addEventListener('close',()=>{ dialog.remove(); open.focus({preventScroll:true}); },{once:true});
+      figure.append(dialog); dialog.showModal(); close.focus();
+    };
+    figure.append(open);
+    return open;
   }
 
-  function architecture(figure) {
-    const path = `${endpoint}/PIPE-MOSS-DIAR`;
-    figure.append(element('strong', 'MOSS-Transcribe-Diarize 基础模型架构'),
-      element('figcaption', 'OpenMOSS 上游模型示意图，收录于双说话人分轨转写工具的共享发布包。'));
-    const image = element('img');
-    image.loading = 'lazy';
-    image.alt = 'OpenMOSS 转写和说话人分离模型架构原图';
-    image.src = `${path}/architecture.png`;
-    const original = element('a');
-    original.href = image.src;
-    original.target = '_blank';
-    original.rel = 'noopener';
-    original.append(image);
-    const source = element('small', '来源 · MOSS / assets / Model_Architecture.png · ');
-    const license = element('a', 'Apache-2.0 许可');
-    license.href = `${path}/LICENSE.txt`;
-    source.append(license);
-    figure.append(original, source);
-  }
-
-  function render(projectId) {
-    if (!projectIds.has(projectId)) return null;
-    const figure = element('figure');
-    figure.className = 'project-figure';
-    figure.hidden = true;
-    load().then(catalog => {
-      const data = catalog[projectId];
-      if (!data) return;
-      if (projectId === 'AD-S20') packageChart(figure, data.rows);
-      if (projectId === 'RES-SPATIAL-AQA') rmsChart(figure, data.rows);
-      if (projectId === 'AD-EXPLAIN') testChart(figure, data.rows);
-      if (projectId === 'PIPE-MOSS-DIAR') architecture(figure);
-      figure.hidden = false;
-    }).catch(() => {});
+  function render(spec,experimentName) {
+    const figure=node('figure',undefined,'workbook-figure');
+    figure.append(node('h5',spec.title || '实验图表'));
+    const caption=node('figcaption',spec.caption || '');
+    if (spec.kind === 'image' && spec.image_url?.startsWith('api/team/project-cards/images/')) {
+      const image=node('img');
+      image.loading='lazy'; image.alt=spec.alt || spec.title;
+      image.src=spec.image_url;
+      figure.append(image);
+      const zoom=enlarge(figure,image,spec);
+      image.onerror=()=>{
+        zoom.remove();
+        image.replaceWith(node('p','图像暂时无法加载。','muted'));
+      };
+    }
+    if (spec.columns?.length && spec.rows?.length) {
+      const plot=spec.kind === 'line' ? lineChart(spec) : spec.kind === 'bar' ? bars(spec) : null;
+      if (plot) {
+        figure.append(plot);
+        enlarge(figure,plot,spec);
+      }
+      const table=valueTable(spec.columns,spec.rows,spec.title);
+      if (plot) {
+        const disclosure=node('details',undefined,'card-figure-data');
+        disclosure.append(node('summary','绘图数值'),table); figure.append(disclosure);
+      } else figure.append(table);
+    }
+    if (caption.textContent) figure.append(caption);
+    if (experimentName) figure.append(node('small','关联实验 · '+experimentName));
+    const credit=[spec.attribution,spec.license].filter(Boolean).join(' · ');
+    if (credit) figure.append(node('small',credit));
+    if (spec.license_text) {
+      const terms=node('details');
+      terms.append(node('summary','许可说明'),node('pre',spec.license_text));
+      figure.append(terms);
+    }
     return figure;
   }
-
-  window.TeamProjectFigures = {render};
+  return {render};
 })();

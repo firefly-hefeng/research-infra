@@ -59,6 +59,9 @@ def main():
     progress.add_argument('--force', action='store_true', help='立即重试当前输入')
     results = sub.add_parser('refresh-results', help='扫描后生成带原文依据的团队成果版本')
     results.add_argument('--force', action='store_true', help='即使输入指纹未变也重新整理')
+    cards = sub.add_parser('refresh-project-cards', help='按人工主表盘点项目，从同一版工作簿发布项目卡片')
+    cards.add_argument('--mode', choices=['extractive', 'api'], help='按原文整理，或使用配置的模型选编')
+    cards.add_argument('--force', action='store_true', help='重新整理相同版本的卡片')
     sub.add_parser('sync-eln-registry', help='按当前冻结成果版本同步历史实验索引')
     eln_report = sub.add_parser('build-eln-report', help='生成便携、可下钻的静态 ELN 报告')
     eln_report.add_argument('--registry', help='ELN registry；缺省为 notebooks.eln_registry 或状态目录下的 eln/registry')
@@ -122,6 +125,9 @@ def main():
             if result.get('status') in {'ready', 'unchanged'}:
                 result['eln_registry'] = sync_registry(cfg)
             print(json.dumps(result, ensure_ascii=False))
+        elif args.cmd == 'refresh-project-cards':
+            from .project_card_edition import refresh_cards
+            print(json.dumps(refresh_cards(cfg, mode=args.mode, force=args.force), ensure_ascii=False))
         elif args.cmd == 'sync-eln-registry':
             from .eln_sync import sync_registry
             print(json.dumps(sync_registry(cfg), ensure_ascii=False))
