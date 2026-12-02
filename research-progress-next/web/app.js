@@ -502,7 +502,8 @@ async function renderRoute() {
     if (view === 'team') {
       $('team-highlights').hidden = params.get('section') !== 'highlights';
       updateContentsLinks(params);
-      const [activity] = await Promise.all([teamActivity.open(params), teamHierarchy.open(false,params.get('q') || '')]);
+      const project = params.get('project') || '';
+      const [activity] = await Promise.all([teamActivity.open(params), teamHierarchy.open(false,project ? '' : params.get('q') || '',project)]);
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
       selectedMember = teamActivity.weeklyMember() || undefined;
       const archive = loadTeam(activity?.week ?? params.get('week'));

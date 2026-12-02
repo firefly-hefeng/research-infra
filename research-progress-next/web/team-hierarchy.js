@@ -8,6 +8,7 @@ const teamHierarchy = (() => {
   let query = '', recent, recentRequest = 0;
   let filtersOpen = window.matchMedia('(min-width: 851px)').matches, recentOpen = false;
   let workbook, cardError = '';
+  let linkedProject = '';
   let visibleProjects = [], selectedStory = '';
 
   function dayLabel(value) {
@@ -117,6 +118,19 @@ const teamHierarchy = (() => {
 
   function visibleCard(id) {
     return [...board.querySelectorAll('.manual-project')].find(el=>el.dataset.project===id);
+  }
+
+  function revealLinkedProject() {
+    if (!linkedProject || document.getElementById('view-team').hidden) return;
+    const card = visibleCard(linkedProject);
+    if (card) {
+      card.open = true;
+      card.querySelector('summary').focus({preventScroll:true});
+      card.scrollIntoView({block:'start'});
+    } else if (workbook) {
+      status.textContent = '当前项目盘点未收录此项目编号：'+linkedProject;
+    }
+    linkedProject = '';
   }
 
   function renderBrief() {
@@ -562,14 +576,19 @@ const teamHierarchy = (() => {
       (field || [...overview.children].find(b=>b.getAttribute('aria-label')===focusLabel))?.focus({preventScroll:true});
     }
   }
-  async function open(refresh = false, searchQuery = query) {
-    const changed = searchQuery !== query;
+  async function open(refresh = false, searchQuery = query, project = '') {
+    linkedProject = project;
+    const changed = searchQuery !== query || Boolean(project && (levelId || selectedSection || selectedStage));
+    if (project) levelId = selectedSection = selectedStage = '';
     query = searchQuery;
     const find = document.querySelector('progress-sidebar input[type="search"]');
     if (find && find.value !== query) find.value = query;
     if (changed && workbook) draw();
     if (refresh || !recentRequest) readRecent();
-    if (!refresh && (workbook || pending)) return;
+    if (!refresh && (workbook || pending)) {
+      if (workbook) revealLinkedProject();
+      return;
+    }
     const serial=++request;
     pending=true;
     status.textContent='正在读取项目卡片…';
@@ -593,6 +612,7 @@ const teamHierarchy = (() => {
       document.getElementById('hierarchy-date').textContent =
         data.as_of ? '盘点更新于 '+dayLabel(data.as_of) : data.mode==='legacy' ? '已归并的盘点项目' : '项目盘点';
       draw();
+      revealLinkedProject();
     } catch (error) {
       if (serial !== request) return;
       if ([401,403,404].includes(error.status)) workbook=undefined;

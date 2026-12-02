@@ -87,8 +87,15 @@ async function check(browser,width) {
     if (!asset || !/^[\w.-]+$/.test(asset)) return route.fulfill({status:404,body:''});
     return route.fulfill({path:path.join(web,asset)});
   });
-  await page.goto(prefix+'#team');
+  await page.goto(prefix+'#team?project=S20');
   const board=page.locator('#team-hierarchy');
+  const linked=board.locator('.manual-project[data-project="S20"]');
+  const linkedHeading=linked.locator(':scope > summary');
+  await linkedHeading.waitFor();
+  await page.waitForFunction(()=>document.querySelector('.manual-project[data-project="S20"]')?.open);
+  assert.equal(await linkedHeading.evaluate(el=>el===document.activeElement),true);
+  await linkedHeading.click();
+  await page.evaluate(()=>{location.hash='team';});
   const highlights=board.locator('#team-highlights');
   await board.locator('.manual-project').first().waitFor();
   const layout=board.locator('#hierarchy-board');

@@ -10,7 +10,7 @@ from uuid import uuid4
 from . import team_framework as framework
 
 
-def capture(url, port):
+def capture(url, port, tab_id=None):
     framework.source_base(url)
     session = 'progress-framework-' + uuid4().hex
 
@@ -27,7 +27,11 @@ def capture(url, port):
         return data['data']
 
     tabs = call('list_browser_tabs', {})['tabs']
-    chosen = next((tab for tab in tabs if tab['url'].split('#')[0] == url), None)
+    matches = [tab for tab in tabs if tab['url'].split('#')[0] == url and
+               (tab_id is None or tab['tabId'] == tab_id)]
+    if len(matches) > 1:
+        raise ValueError('多个标签页打开了同一视图，请刷新目标页并用 --tab-id 指定，避免导入旧分类')
+    chosen = matches[0] if matches else None
     if chosen is None:
         raise ValueError('请在已登录浏览器打开指定飞书视图后重试')
     call('attach_tab', {'tabId': chosen['tabId']})
@@ -88,12 +92,13 @@ def main():
     export.add_argument('--url', required=True)
     export.add_argument('--out', required=True, type=Path)
     export.add_argument('--port', type=int, default=10086)
+    export.add_argument('--tab-id', type=int, help='选择已刷新且完整加载的源标签页')
     install = commands.add_parser('install')
     install.add_argument('--config', required=True)
     install.add_argument('--file', required=True, type=Path)
     args = parser.parse_args()
     if args.action == 'export':
-        snapshot = capture(args.url, args.port)
+        snapshot = capture(args.url, args.port, args.tab_id)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode='w', dir=args.out.parent, encoding='utf8', delete=False) as tmp:
             name = tmp.name
