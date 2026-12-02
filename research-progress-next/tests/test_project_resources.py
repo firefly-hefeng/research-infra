@@ -36,3 +36,15 @@ def test_scan_captures_weight_and_shared_reference_without_following(tmp_path):
     assert row['links']==1
     assert {r['kind'] for r in row['resources']}=={'weight','dataset'}
     assert row['counters']['weight_bytes']==6
+
+
+def test_dependency_files_count_as_disk_usage_not_model_resources(tmp_path):
+    folder=tmp_path/'envs'/'python'/'site-packages'
+    folder.mkdir(parents=True)
+    (folder/'dependency.pth').write_bytes(b'path')
+    (folder/'nfkc.bin').write_bytes(b'tokenizer')
+    (tmp_path/'model.pth').write_bytes(b'weight')
+    row=measure(root(str(tmp_path.resolve())),[],100)
+    assert row['logical_bytes']==19 and row['files']==3
+    assert [r['name'] for r in row['resources']]==['model.pth']
+    assert row['counters']['weight_files']==1

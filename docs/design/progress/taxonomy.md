@@ -91,4 +91,4 @@ if (card) console.table(card.metrics.map(({experiment_id, name, value, unit, sco
 | `referenced_by / reuse` | 按同节点、同链接目标或设备与 inode 确认哪些项目引用了同一对象。多项目标 `shared_reference`，单项目标 `single_reference`。同名文件保留独立身份，模型科学效果仍按各实验核对。 |
 | `coverage / observed_at / note` | 记录登记目录的采集范围、时间及重叠说明。原 `storage.roots[]` 保留每个根的大小、最大子目录、扫描状态、文件计数与错误计数。 |
 
-网页请求从已发布快照读取这些字段。维护者运行 `project_storage scan` 更新节点记录，再用 `combine` 核对登记版本并发布。采集只读取文件元数据和链接目标，训练文件与权重由项目成员管理。原快照也能继续显示已记录容量，资源清单在下一次采集后补齐。
+网页请求从已发布快照读取这些字段。维护者运行 `project_storage scan` 更新节点记录，再用 `combine` 核对登记版本并发布。采集只读取文件元数据和链接目标，训练文件与权重由项目成员管理。环境和依赖目录（如 `envs`、`.venv`、`site-packages`）计入空间，但其中的 `.bin`、`.pth` 等文件不列为模型资源。原快照也能继续显示已记录容量，资源清单在下一次采集后补齐。

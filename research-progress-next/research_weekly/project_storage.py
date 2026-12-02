@@ -109,10 +109,11 @@ def measure(root, evidence, limit):
                     except OSError:
                         result['errors'] += 1
                         continue
+                    dependency = bool({'envs', '.venv', 'venv', 'site-packages', 'node_modules', '.git'} & set(current.parts))
                     if stat.S_ISLNK(st.st_mode):
                         result['links'] += 1
                         target = os.path.normpath(os.path.join(str(current), os.readlink(entry.path if isinstance(entry.path, str) and entry.path.startswith('/') else current / entry.name)))
-                        if len(result['resources']) < 80 and target.startswith(('/data/share/datasets/', '/data/share/models/')):
+                        if not dependency and len(result['resources']) < 80 and target.startswith(('/data/share/datasets/', '/data/share/models/')):
                             result['resources'].append(dict(kind='dataset' if '/datasets/' in target else 'model',
                                 name=entry.name, path=str(current / entry.name), target=target,
                                 basis='symlink', logical_bytes=None, parameter_count=None))
@@ -146,7 +147,7 @@ def measure(root, evidence, limit):
                     if logical < 65536:
                         counters['small_files'] += 1
                     ext = entry.name.lower()
-                    if ext.endswith(('.ckpt', '.pt', '.pth', '.safetensors', '.bin')):
+                    if not dependency and ext.endswith(('.ckpt', '.pt', '.pth', '.safetensors', '.bin')):
                         counters['weight_files'] += 1
                         counters['weight_bytes'] += logical
                         result['resources'].append(dict(kind='weight', name=entry.name,
