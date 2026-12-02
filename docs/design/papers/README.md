@@ -27,6 +27,19 @@
 
 维护者可手动发起整理或配置定时任务，可选仅 Agent、仅 API，或 Agent 失败后转 API。批次日志记录逐篇处理结果及失败原因，可在整理工作区复核并重试。手工修订已入库的卡片会沿用原件、归档位置和收藏关系。
 
+### 用哪个编号关联数据
+
+同一篇馆藏论文在目录、图谱、专题和精读报告中共用 `paper_id`，在目录响应中字段名是 `id`。题名改写、归档文件夹改名或一篇论文属于多个专题时，用这个编号回查。各入口使用的编号范围如下。
+
+| 对象 | 识别方式 | 回查时看什么 |
+| --- | --- | --- |
+| 已有原件 | 正常 PDF 入库时用文件内容的 SHA-256 作为编号。修改 PDF 字节可能得到新编号，即使 DOI 相同。 | 查目录记录的 `available` 确认文件存在，再查 `fulltext_available` 判断阅读入口是否可用。 |
+| 仅有题录 | 初筛导入在无开放原件时也能根据 DOI、规范化题名或候选键生成 64 位编号。 | 先按 `id` 定位，读 `bibliography` 的 DOI、来源链接和来源记录号。只凭编号的长度无法判定有 PDF。 |
+| 初筛候选 | `C1`、`C2` 等编号只在一次初筛运行内有意义。 | 核对运行、候选题名、DOI 和来源，导入后再用返回的馆藏编号。 |
+| 专题与图谱 | 专题独立于论文，一篇可归入多个专题。图谱把论文编号连到研究方向、主题或原始作者署名。 | 同专题表示成员将论文编在一起。图谱边的 `fields` 给出关系来自哪个字段，同名署名不足以认定为同一位作者。 |
+
+服务在 `PAPER_ROOT/.paperlib/catalog.sqlite3` 保存索引。读取一篇论文时，以 `papers.id` 关联 `bibliographic_imports.paper_id` 和 `paper_insights.paper_id`。正常的只读查询直接使用馆藏接口，后台表名用于维护时追溯来源。[馆藏存储实现](../../../paper-library-next/paperlib/library.py) · [初筛候选入库](../../../paper-library-next/paperlib/screening.py)
+
 ## 3. 点开一篇论文后看到什么
 
 | 内容 | 展示规则 |
@@ -36,7 +49,32 @@
 | 中文导读与证据 | 按已有材料说明研究问题、方法、发现和局限，注明阅读覆盖的是摘要、部分页还是全文。可展开来源引文并定位 PDF 物理页，核对表头、对照组和结论条件。 |
 | 深度精读 | 配置精读模型后，打开详情可生成方法、评估和结果解释。成功报告缓存在 SQLite 中，后续打开可直接复用。生成失败可重试；超长原文的报告保留实际纳入的页数。 |
 
-## 4. 谁能看到什么
+### AI 核对一条结论的顺序
+
+1. **先认准论文。** 比对题名、作者、发表年份及 DOI，保留目录的 `id`。导入年份与论文发表年份可能不同。对于历史题录，可从 `bibliography.provenance` 的 `label` 和 `record_id` 追到原索引里的那一行。
+2. **再看结论出自哪层材料。** `bibliography` 是导入题录，`card` 是整理后的阅读卡，`insight` 是另行校验过的原文摘要和中文导读。历史论文可能只有其中一层。报告应点明使用的是哪层材料。旧索引的一句话可以帮助判断相关性，引用完整摘要则应查 `insight.abstract.status`、`text` 和 `pages`。若状态为 `missing`，可从 `reason` 了解原因。
+3. **核对关键词和引文。** 作者自列的词取 `insight.author_keywords.terms`，按其 `evidence` 返回的页码与引文核对。整理者挑选的词取 `insight.keywords`，来源标记为 `curated`。中文导读由 `insight.evidence[].field` 对应到具体总结字段。页码从 PDF 第一张物理页起算，即使页面印刷页码不同，仍按物理页定位。
+4. **核对结论能覆盖的范围。** `insight.coverage` 的三个取值分别是 `abstract`（摘要）、`selected_pages`（部分页）和 `full_text`（全文）。保存导读时服务计算 PDF 内容的 SHA-256，核对论文编号，并验证引文能在指定页找到。即使引文匹配，指标提升是否来自同一测试集、对照和统计口径，仍要回看表格与上下文。结果表的表头与数据在 `card.reading.result_table`，阅读卡依据在 `card.evidence`。缺少原表或对照时，保留待核实项。[目录公开字段](../../../paper-library-next/paperlib/server.py) · [导读及作者关键词校验](../../../paper-library-next/paperlib/insights.py)
+
+## 4. 只读查询与核对示例
+
+已接入门户 MCP 的 Agent 可以按下面的顺序工作。工具返回的 `reads` 记录实际读取的来源，`issues` 记录读取故障。直接使用网页接口时，沿用平台的阅读权限。
+
+| 要回答的问题 | 操作 | 读取结果 |
+| --- | --- | --- |
+| 团队库里有哪些候选？ | 调用 `paper_catalog(query="语音", limit=5)`。 | 从 `data.papers` 取题名和编号，再比对作者、年份、DOI。成功读取后的 `data.found=false` 表示此次目录查询没有匹配项。一次调用在关键词和精确编号之间选一种。 |
+| 这篇的证据有哪些？ | 把上一步的 `id` 传给 `paper_catalog(paper_id=…)`。 | 查看 `bibliography`、`card`、`insight` 及原件状态。成员在网页端可从 `GET /papers/api/catalog` 取得阅读目录，有原文权限时再到 `GET /papers/api/papers/<id>/pdf` 核对。 |
+| 为什么它出现在同主题下？ | 调用 `paper_graph(paper_id=…)`。 | 读取 `data.edges` 的 `source`、`target`、`fields` 与相邻节点。若图谱请求成功、题录补查失败，仍可解释已返回的边，并注明题录暂未核实。 |
+
+**一个可以复核的例子。** 仓库图谱测试里，`First` 和 `Second` 都连接到主题 Audio。前者的边列出 `card.tags`、`insight.keywords` 和 `insight.author_keywords.terms`，后者只列出 `bibliography.tags`。因此可以说“两篇都能按 Audio 找到”。要回答“哪些作者把 Audio 列为关键词”，第一篇有作者关键词字段可继续查证，第二篇只有题录标签，证据不足。这两条都是测试记录。[只读工具实现](../../../research-data-center-next/tools/platform_mcp.py) · [图谱用例](../../../paper-library-next/tests/test_graph.py)
+
+## 5. 更新、精读与可见范围
+
+发现页的外部推荐和正式馆藏分别更新。外部推荐缓存按 24 小时判断是否过期，刷新失败时可继续看到上次成功的内容。初筛保存当次检索的范围和结果，外部源超时意味着该次检索覆盖不全。两种入口都由成员确认导入候选，才形成或复用馆藏记录。
+
+精读与中文导读分别保存。读取 `GET /papers/api/community/reading?paper_id=<id>` 可查询状态和已有报告，生成由 POST 发起。首次生成成功后，后续读取优先返回该篇已缓存的报告，即使模型配置或原件时间戳变化，也不能据此推断报告已经重算。这里的 `available` 表示可以发起精读。还要区分排队中（`queued`）、未配置模型（`unconfigured`）、原件不可用（`unavailable`）及生成失败（`error`），只有 `ready` 表示报告可读。[发现缓存](../../../paper-library-next/paperlib/discovery_radar.py) · [精读缓存与状态](../../../paper-library-next/paperlib/lens_reader.py)
+
+### 阅读者与维护者
 
 平台通过飞书识别成员。普通阅读目录提供题录和允许展示的导读；有可读 PDF 时提供阅读与下载。管理工作区另可查看整理日志、团队笔记及设置。成员的初筛历史与私人标签按账号隔离。
 
