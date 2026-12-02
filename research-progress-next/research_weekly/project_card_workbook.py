@@ -78,9 +78,16 @@ def update_parts(original, records):
         relationships = {item.attrib["Id"]: item.attrib["Target"] for item in ET.fromstring(rel_xml)}
         largest = max(int(item.attrib["sheetId"]) for item in sheets)
         existing = set(old.namelist())
+        # Sheet order can change across releases. Reserve all package parts and IDs,
+        # including dangling references, rather than deriving names from that order.
+        occupied_parts = existing | {
+            posixpath.normpath(posixpath.join("xl", target)).lstrip("/")
+            for target in relationships.values()
+        } | {item.attrib.get("PartName", "").lstrip("/") for item in ET.fromstring(type_xml)}
+        occupied_ids = set(relationships)
         edits = {}
         sheets_added, rels_added, types_added = [], [], []
-        for i, name in enumerate(SHEETS, 1):
+        for name in SHEETS:
             content = worksheet(name, records[name])
             if name in by_name:
                 target = relationships[by_name[name].attrib[f"{{{REL}}}id"]]
@@ -90,10 +97,15 @@ def update_parts(original, records):
                 if old.read(part) == content:
                     continue
             else:
-                part = f"xl/worksheets/rmpCard{i}.xml"
-                rid = f"rIdRmpCard{i}"
-                if part in existing or rid in relationships:
-                    raise ValueError("盘点表组件编号冲突")
+                number = 1
+                while (f"xl/worksheets/rmpCard{number}.xml" in occupied_parts
+                       or f"rIdRmpCard{number}" in occupied_ids):
+                    number += 1
+                part = f"xl/worksheets/rmpCard{number}.xml"
+                rid = f"rIdRmpCard{number}"
+                # Reserve immediately: later sheets must also avoid this batch's edits.
+                occupied_parts.add(part)
+                occupied_ids.add(rid)
                 largest += 1
                 state = ' state="hidden"' if name == "卡片图像" else ""
                 sheets_added.append(f'<sheet xmlns="{MAIN}" xmlns:r="{REL}" r:id="{rid}" '

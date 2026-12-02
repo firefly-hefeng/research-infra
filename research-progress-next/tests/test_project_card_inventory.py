@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
@@ -10,6 +11,7 @@ import pytest
 
 from research_weekly import project_card_inventory as inventory
 from research_weekly import team_inventory
+from research_weekly import project_card_workbook as card_workbook
 
 
 @pytest.fixture
@@ -231,3 +233,77 @@ def test_all_catalogue_results_keep_evidence_and_missing_sources(project):
     assert missing["trace_status"] == "needs_review" and not missing["evidence"]
     assert any("同批输入结果一致" in v for v in card["results"])
     assert all("另一批" not in v for v in card["results"])
+
+
+def test_old_owned_workbook_migrates_new_result_sheet_without_overwriting_manual_parts(monkeypatch):
+    book = load_workbook(BytesIO(inventory._empty_seed()))
+    book.create_sheet("团队手工补充")["C4"] = "=SUM(3,9)"
+    initial = BytesIO()
+    book.save(initial)
+    book.close()
+    records = {name: [] for name in card_workbook.SHEETS}
+    records["项目卡片"] = [{"project_id": "P", "name": "旧项目", "overview": "已有介绍"}]
+    records["卡片图表"] = [{"project_id": "P", "figure_id": "F", "kind": "table", "title": "已有图表"}]
+    legacy_sheets = {name: columns for name, columns in card_workbook.SHEETS.items() if name != "卡片结果"}
+    # Recreate the actual previous release: chart/image sheets own rmpCard4/5.
+    with monkeypatch.context() as legacy:
+        legacy.setattr(card_workbook, "SHEETS", legacy_sheets)
+        original = card_workbook.update_parts(initial.getvalue(), records)
+    records["卡片结果"] = [{"project_id": "P", "result_id": "R", "text": "原始结果", "source_ids": ["S"]}]
+    migrated = card_workbook.update_parts(original, records)
+    with ZipFile(BytesIO(original)) as old, ZipFile(BytesIO(migrated)) as new:
+        manifests = {"[Content_Types].xml", "xl/workbook.xml", "xl/_rels/workbook.xml.rels"}
+        for part in set(old.namelist()) - manifests:
+            assert new.read(part) == old.read(part)
+        assert new.read("xl/worksheets/rmpCard4.xml") == old.read("xl/worksheets/rmpCard4.xml")
+        assert new.read("xl/worksheets/rmpCard5.xml") == old.read("xl/worksheets/rmpCard5.xml")
+        assert "xl/worksheets/rmpCard6.xml" in new.namelist()
+        assert len(new.namelist()) == len(set(new.namelist()))
+    book = load_workbook(BytesIO(migrated))
+    assert book["团队手工补充"]["C4"].value == "=SUM(3,9)"
+    assert book["团队手工补充"]["C4"].data_type == "f"
+    assert book["卡片结果"]["C4"].value == "原始结果"
+    assert book["卡片图表"]["E4"].value == "已有图表"
+    assert book["卡片图像"].sheet_state == "hidden"
+    assert book.sheetnames.count("卡片结果") == 1
+    book.close()
+    assert card_workbook.update_parts(migrated, records) == migrated
+    records["卡片结果"][0]["text"] = "更新结果"
+    revised = card_workbook.update_parts(migrated, records)
+    assert card_workbook.update_parts(revised, records) == revised
+    with ZipFile(BytesIO(migrated)) as old, ZipFile(BytesIO(revised)) as new:
+        assert old.namelist() == new.namelist()
+        assert new.read("xl/workbook.xml") == old.read("xl/workbook.xml")
+        assert new.read("xl/_rels/workbook.xml.rels") == old.read("xl/_rels/workbook.xml.rels")
+
+
+def test_new_owned_parts_skip_reserved_part_ids_and_current_batch():
+    # Reserve a package part, an independent relationship ID, and a dangling part reference.
+    seed = inventory._empty_seed()
+    prepared = BytesIO()
+    relname = "xl/_rels/workbook.xml.rels"
+    with ZipFile(BytesIO(seed)) as old, ZipFile(prepared, "w") as new:
+        for item in old.infolist():
+            data = old.read(item)
+            if item.filename == relname:
+                additions = (f'<Relationship xmlns="{card_workbook.PACKAGE}" Id="rIdRmpCard2" '
+                    'Type="urn:opaque" Target="custom.bin"/>'
+                    f'<Relationship xmlns="{card_workbook.PACKAGE}" Id="rIdOther" '
+                    'Type="urn:opaque" Target="/xl/worksheets/rmpCard3.xml"/>')
+                data = card_workbook._append(data, b"Relationships", additions.encode())
+            new.writestr(item, data)
+        new.writestr("xl/worksheets/rmpCard1.xml", b"opaque original content")
+        new.writestr("xl/custom.bin", b"manual attachment")
+    records = {name: [] for name in card_workbook.SHEETS}
+    updated = card_workbook.update_parts(prepared.getvalue(), records)
+    with ZipFile(BytesIO(updated)) as new:
+        assert new.read("xl/worksheets/rmpCard1.xml") == b"opaque original content"
+        assert new.read("xl/custom.bin") == b"manual attachment"
+        rels = ET.fromstring(new.read(relname))
+        ids = [row.attrib['Id'] for row in rels]
+        assert len(ids) == len(set(ids))
+        for number in range(4, 10):
+            assert f"rIdRmpCard{number}" in ids
+            assert f"xl/worksheets/rmpCard{number}.xml" in new.namelist()
+        assert "xl/worksheets/rmpCard3.xml" not in new.namelist()
+    assert card_workbook.update_parts(updated, records) == updated
