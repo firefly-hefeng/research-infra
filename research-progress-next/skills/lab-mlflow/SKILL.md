@@ -16,5 +16,5 @@ description: 为实验室 101、47 服务器的项目持久接入团队 MLflow �
 
 3. 审查真实训练代码。在原训练循环或框架回调里记录有科学意义的指标、步数、验证集结果，保留已有 autolog。用 `mlflow.log_params` 记录实际超参数，用 `research.data_version`、`research.data_split`、`research.evaluation_protocol` 等标签说明数据和评价条件；如已知，补 `research.hypothesis`、`research.conclusion` 和指标单位/优化方向。以项目许可的聚合图表、模型说明及日志为产物。不要将凭据、患者级样本或大型权重默认上传。分布式自定义指标和产物只在全局主进程写入。没有测到的字段留空。
    对可以描述的真实数据输入，按实际训练框架用 `mlflow.log_input(dataset, context="training")` 登记来源、版本或摘要；验证集与测试集分别注明用途。已有 MLflow 模型或输出记录时沿用其 ID 和关联。只掌握数据清单或版本时记录这些可核对的信息。
-4. 在项目已有的 Agent 协作说明（通常是 `AGENTS.md`）中追加本项目的实际启动方式和约定，保留原文。后续新增训练与评估沿用同一接法。无训练入口时先绑定并保存这条约定，报告“已绑定，等待首次训练”。
+4. 在项目已有的 Agent 协作说明（通常是 `AGENTS.md`）中追加本项目的实际启动方式和约定，保留原文。后续新增训练与评估沿用同一接法。使用 Git 的项目将训练入口、依赖声明、`.research-notebook.json` 和协作说明纳入原有代码评审流程，使新检出也能沿用约定。若项目未用 Git 管理实验本，将自动生成的 `.lab-mlflow/notebooks/` 加入项目的忽略规则，以免运行产物干扰代码变更记录。无训练入口时先绑定并保存约定，报告“已绑定，等待首次训练”。
 5. 优先用项目已有的短测试或下一次获准的真实训练验证。用 `lab-mlflow verify RUN_ID` 核对项目、成员、指标及实验本；加 `--save` 在项目的 `.lab-mlflow/notebooks/` 中保存该运行的 Jupyter 本，共用检出可指定个人可写的 `--output-dir`。共用 Linux 账号时，在实际作业的启动环境设置对应的 `LAB_MLFLOW_MEMBER`，以便下次仍归档到实际成员。返回 Run ID 与成员实验本链接。连接故障不要重跑长训练；区分已绑定、已记录运行和管理端已生成实验本三种状态。
