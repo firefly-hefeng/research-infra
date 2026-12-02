@@ -196,6 +196,23 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 本地预览要复现目录采集结果，需要与共享索引配套的项目清册、成员编号和 `experiment-observations.sqlite3`。仅导入项目卡片或手记库不会带入实验目录。使用时间点快照时，在采集库同目录保存 `preview-capture-snapshot.json`，其中 `last_observed_at` 是最后采集时间，`captured_at` 是导出时间，均使用带时区的 ISO 8601 时间。预览页显示采集时间，并提供线上记录本入口。
 
+### 项目卡的目录容量如何刷新
+
+展开项目卡的「主要文件夹与磁盘占用」可见节点、登记根目录、已分配空间、文件逻辑大小和占用最大的五个一级子目录。实验结论沿用原工作簿；容量来自独立带时间的只读快照，以人工项目 ID 关联。网页请求只读快照。缺路径、链接入口、局部不可读、达到预算及尚无核实目录分别展示。
+
+维护人在私有工作目录执行以下步骤。输入是训练清册 directory.json、有效成果版 catalogue.json 和当前项目卡 API 响应 cards.json。补核映射 confirmed.json 是对象数组，每项含 node、path、project_id 和 evidence；没有补核映射可省略该参数。正式站使用状态目录内的 project-storage-confirmed.json 保存本轮补核依据。
+
+```sh
+python -m research_weekly.project_storage plan directory.json catalogue.json --cards cards.json --confirmed confirmed.json --output mapping.json
+# 将同一份 mapping.json 交给两个节点，分别以普通读取账户运行对应的一行。
+ionice -c3 nice -n15 python -m research_weekly.project_storage scan mapping.json 101 --output node101.json
+ionice -c3 nice -n15 python -m research_weekly.project_storage scan mapping.json 47 --output node47.json
+# 将两份回执交到管理节点。STATE 为进度服务已配置的私有状态目录。
+python -m research_weekly.project_storage combine mapping.json node101.json node47.json --output "$STATE/project-storage.json"
+```
+
+每个根目录默认至多读取 200 万个条目，使用 Linux 已分配块计量。在单个根内按设备和 inode 合并硬链接，跳过链接目标和其他文件系统。根与根之间可能嵌套或指向同一共享卷，卡片不汇总其总量。只将完整返回的两机同版扫描合并；节点失败时保留上一次快照。可选的 `--evidence` 仅向指定的私有文件写出大文件元数据，目录发布快照不含逐文件路径。
+
 ### 项目卡片里的图表
 
 在进度服务的 Python 环境中，从可读取的团队共享盘安装图表，再运行项目卡刷新命令。下列命令在 `research-progress-next` 下执行。
