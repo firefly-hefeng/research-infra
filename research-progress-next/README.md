@@ -196,6 +196,28 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 记录本按项目与成员编号保存。正式项目与仍待归并的盘点项目分别建本，已核实的来源关联可在记录本中查阅。
 
+未接入 MLflow 的项目也可保留连续的文件记录。在已登记的运行目录保存 `training_args.json` 或 `run-manifest.json` 中的训练配置、数据版本，训练程序继续写 JSON、JSONL、CSV，或 `train.log`、`training.log`、`trainer.log`、`metrics.log`。普通日志使用可辨认的字段，例如下面两行。采集器按 step 或 epoch 画曲线，按白名单保存数值、参数和明确写出的状态。缺少坐标时只能按完整文件中的记录顺序绘图，大文件尾部读取会标明覆盖范围。
+
+```text
+step=1 loss=0.9 eval_accuracy=0.72 learning_rate=0.0001
+step=2 loss=0.6 eval_accuracy=0.76
+Training completed.
+```
+
+每次扫描按文件签名增量解析，中心按内容摘要判断是否产生新版本。相同快照重复导入沿用现有版次。日志或参数改变后保留上一版，页面在「服务器实验记录 → 复核记录 → 记录变化」中按时间查看指标、参数、数据集和来源文件校验值。完整扫描发现目录消失时保留历史，局部读取失败时保留最近取得的材料并显示采集覆盖。
+
+**目录追踪读取接口**
+
+- `GET /progress/api/notebooks/<project_id>/<member_id>` 返回当前目录观测、MLflow 运行、手记及各自状态。`observations[].id` 定位一个节点登记目录，`revision` 表示该目录内容第几次变更。目录编号与 MLflow Run ID 分别保留，复跑目录时需用 `run-manifest.json` 里的 `experiment_id`、`run_id` 说明实验和运行归属。
+- `GET /progress/api/notebooks/<project_id>/<member_id>/observations/<observation_id>/revisions` 按新到旧返回最近 10 版。`versions[]` 含 `revision`、`observed_at`、`updated_at`、`metrics`、`conditions`、`dataset`、`environment`、`sources` 和 `sha256`。`sha256` 校验这一版的结构化记录，`sources[].sha256` 校验实际读取的来源文件或已标明的日志尾部。`observed_at` 是采集时间，`updated_at` 是来源文件修改时间。
+- 返回 `next_before` 时，在同一 URL 后加 `?before=<next_before>` 继续。成功返回的空页表示已读完，404 表示该项目成员下没有这个目录编号，403 表示当前工作区未开放团队记录，400 表示无效页码。历史接口沿用已有成员本范围和门户身份。
+
+采集和导入沿用 `research-notebook-observe.service`、`research-notebook-import.service`。发布新解析器后更新两个节点的采集代码，再运行采集与导入服务。独立测试会真的执行一个小型脚本两次，随后走相同采集、入库和页面接口，校验曲线、参数、状态、重复导入、历史保留及成员归属。
+
+```sh
+python -m pytest -q tests/test_file_tracking.py tests/test_experiment_observations.py tests/test_notebooks.py
+```
+
 本地预览要复现目录采集结果，需要与共享索引配套的项目清册、成员编号和 `experiment-observations.sqlite3`。仅导入项目卡片或手记库不会带入实验目录。使用时间点快照时，在采集库同目录保存 `preview-capture-snapshot.json`，其中 `last_observed_at` 是最后采集时间，`captured_at` 是导出时间，均使用带时区的 ISO 8601 时间。预览页显示采集时间，并提供线上记录本入口。
 
 ### 项目卡的目录容量如何刷新
@@ -213,7 +235,9 @@ ionice -c3 nice -n15 python -m research_weekly.project_storage scan mapping.json
 python -m research_weekly.project_storage combine mapping.json node101.json node47.json --output "$STATE/project-storage.json"
 ```
 
-每个根目录默认至多读取 200 万个条目，使用 Linux 已分配块计量。在单个根内按设备和 inode 合并硬链接，跳过链接目标和其他文件系统。根与根之间可能嵌套或指向同一共享卷，卡片不汇总其总量。只将完整返回的两机同版扫描合并；节点失败时保留上一次快照。可选的 `--evidence` 仅向指定的私有文件写出大文件元数据，目录发布快照不含逐文件路径。
+每个根目录默认至多读取 200 万个条目，使用 Linux 已分配块计量。在单个根内按设备和 inode 合并硬链接，跳过链接目标和其他文件系统。卡片在同一节点去除嵌套目录后统计空间；不同节点可能连接同一共享卷，数值不相加。只将完整返回的两机同版扫描合并；节点失败时保留上一次快照。
+
+每个根目录最多附带 80 项模型文件或共享数据、模型链接的元数据，包括路径、文件大小、采集时间与关联项目。扩展名仅用于标记候选权重；没有已登记参数量时显示“参数量待登记”，不由文件大小推算参数量。复用表示同一节点上有多个项目引用同一文件或链接目标，不代表不同文件内容相同。数据集名称也可来自已关联的实验记录，并保留实验编号。可选的 `--evidence` 向指定私有文件另写出大文件元数据；发布快照只含有界资源清单。完整字段与核对规则见平台设计文档的进度总览部分。
 
 ### 项目卡片里的图表
 

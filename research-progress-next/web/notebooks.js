@@ -294,6 +294,39 @@ const projectNotebooks = (() => {
     if (parts.length > 1 && leaf === record.title) return parts.slice(-2).join(' / ');
     return record.title || leaf || record.id;
   }
+  function observationVersions(path, record) {
+    const box=node('details',undefined,'run-files');
+    box.append(node('summary','记录变化 · 当前第 '+(record.revision || 1)+' 版'));
+    box.append(node('p','日志或参数发生变化后保留旧值，可以逐版核对。时间为采集到这份记录的时间。','muted'));
+    const list=node('div'), more=node('button','加载记录');
+    more.type='button'; let before=null, loaded=false;
+    const load=async () => {
+      more.disabled=true;
+      try {
+        const query=before ? '?'+new URLSearchParams({before}) : '';
+        const result=await api(path+'/observations/'+encodeURIComponent(record.id)+'/revisions'+query);
+        for (const item of result.versions || []) {
+          const details=node('details',undefined,'run-files');
+          details.append(node('summary','第 '+item.revision+' 版 · '+readableTime(item.observed_at)+' · '+
+            (observedStates[item.state] || observedStates.unknown)));
+          details.append(facts('指标',item.metrics),facts('训练参数',item.conditions),facts('使用数据',item.dataset));
+          for (const source of item.sources || []) {
+            const line=node('p',source.name+' · '+readableTime(source.mtime));
+            if (source.sha256) line.append(node('code',(source.digest_scope==='tail'?'日志尾部 · ':'')+source.sha256));
+            details.append(line);
+          }
+          list.append(details);
+        }
+        loaded=true;before=result.next_before;
+        more.hidden=!before;more.textContent='加载更早记录';
+      } catch (error) {
+        more.textContent='读取失败，点击重试';
+        more.title=error.message;
+      } finally { more.disabled=false; }
+    };
+    box.addEventListener('toggle',()=>{if (box.open && !loaded && !more.disabled) load();});
+    more.onclick=load;box.append(list,more);return box;
+  }
   function observationCard(path, record, previousMetric) {
     const wrap = node('article',undefined,'observation-card');
     const header = node('header',undefined,'observation-heading'), name = node('div');
@@ -367,7 +400,7 @@ const projectNotebooks = (() => {
       if (file.sha256) item.append(node('code',(file.digest_scope==='tail'?'日志尾部 SHA-256 · ':'文件 SHA-256 · ')+file.sha256));
       files.append(item);
     }
-    source.append(files); evidence.append(source);
+    source.append(files); evidence.append(source,observationVersions(path,record));
     wrap.append(evidence,notebookDownload(path,'下载这次实验 .ipynb',{observation:record.id}));return wrap;
   }
   function observationPanel(path,data,asked,previousMetric) {

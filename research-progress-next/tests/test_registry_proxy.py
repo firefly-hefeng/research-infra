@@ -92,3 +92,17 @@ def test_card_reads_have_exact_route_budgets(monkeypatch, path, limit):
     assert handler.result == (200, b'x')
     reply.read.assert_called_once_with(limit + 1)
     conn.request.assert_called_once_with('GET', path, body=None, headers={})
+
+
+@pytest.mark.parametrize('method',['GET','POST'])
+def test_management_forwards_cookie_for_gateway_validation(monkeypatch,method):
+    from unittest.mock import Mock
+    conn=Mock();reply=conn.getresponse.return_value
+    reply.status=200;reply.read.return_value=b'{}';reply.getheader.return_value='application/json'
+    monkeypatch.setattr(proxy,'HTTPConnection',lambda *a,**kw:conn)
+    handler=Handler();handler.command=method;handler.path='/progress/api/research-results/management'
+    for key,value in {'Cookie':'session=opaque','Content-Length':'2','X-Requested-With':'ResearchWeekly','X-RMP-Subject':'forged'}.items():handler.headers[key]=value
+    proxy.proxy_progress(handler)
+    assert handler.result[0]==200
+    assert conn.request.call_args.kwargs['headers']['Cookie']=='session=opaque'
+    assert 'X-RMP-Subject' not in conn.request.call_args.kwargs['headers']

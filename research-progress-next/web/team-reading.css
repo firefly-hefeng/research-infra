@@ -365,3 +365,16 @@
   .card-storage th[scope=row],.card-storage td:last-child { grid-column:1/-1; }
   .card-storage td::before { content:attr(data-label); display:block; font-size:.75rem; color:#405264; }
 }
+
+.resource-totals { display:flex; flex-wrap:wrap; gap:1.5rem; margin:.8rem 0; }
+.resource-totals > div { display:grid; gap:.25rem; }
+.resource-totals strong { font-size:1.35rem; color:#203e51; }
+.resource-totals small,.resource-entry small,.resource-inputs small { color:#617080; display:block; font-size:.78rem; }
+.resource-entry { padding:.65rem 0; border-bottom:1px solid #e0e6ec; }
+.resource-inputs { padding:.5rem 0; }
+.resource-inputs code { font-size:.75rem; word-break:break-all; }
+.folder-usage { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .8rem; margin:.6rem 0; }
+.folder-usage > span:first-child { overflow-wrap:anywhere; }
+.folder-usage strong { font-size:.8rem; font-weight:500; }
+.folder-usage-bar { grid-column:1/-1; height:5px; background:#e8edf1; border-radius:2px; }
+.folder-usage-bar > span { display:block; height:100%; background:#6c8ca6; border-radius:2px; }

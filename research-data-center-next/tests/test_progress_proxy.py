@@ -116,3 +116,19 @@ class ProgressProxyTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+class ResultManagementProxyTests(unittest.TestCase):
+    def test_cookie_is_forwarded_only_to_management(self):
+        for method in ('GET', 'POST'):
+            handler=Handler('/api/research-results/management');handler.command=method
+            handler.headers['X-RMP-Subject']='forged'
+            conn=mock.Mock();response=conn.getresponse.return_value
+            response.status=200;response.read.return_value=b'{}';response.getheader.return_value='application/json'
+            with mock.patch.object(progress_proxy,'HTTPConnection',return_value=conn):
+                progress_proxy.proxy_progress(handler)
+            self.assertEqual(handler.result[0],200)
+            forwarded=conn.request.call_args.kwargs['headers']
+            self.assertEqual(forwarded['Cookie'],'fixture=private')
+            self.assertNotIn('X-RMP-Subject',forwarded)
+            self.assertNotIn('Authorization',forwarded)

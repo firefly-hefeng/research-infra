@@ -88,7 +88,7 @@ def project(row):
         'name', 'level', 'section', 'stage', 'version', 'overview', 'progress', 'as_of', 'coverage')}
     for key in ('members', 'owners', 'methods', 'results', 'limitations', 'next_steps'):
         result[key] = strings(row.get(key))
-    return {**result, 'id': pid, 'experiments': [], 'metrics': [], 'figures': []}
+    return {**result, 'id': pid, 'experiments': [], 'metrics': [], 'figures': [], 'result_evidence': []}
 
 
 def legacy_cards(book):
@@ -193,6 +193,27 @@ def generated_cards(book, revision):
         metric = {key: public_text(row.get(key)) for key in ('name', 'unit', 'scope')}
         metric.update(experiment_id=public_id(row.get('experiment_id')), value=cell(row.get('value')))
         parent(row)['metrics'].append(metric)
+
+    result_ids = set()
+    if '卡片结果' in book.sheetnames:
+        for row in sheet_rows(book, '卡片结果', ['project_id', 'result_id', 'text']):
+            card = parent(row)
+            identifier = public_id(row['result_id'])
+            if not identifier or (card['id'], identifier) in result_ids:
+                raise ValueError('项目结果编号无效或重复')
+            result_ids.add((card['id'], identifier))
+            evidence = json.loads(row.get('evidence') or '[]')
+            if not isinstance(evidence, list) or any(not isinstance(e, dict) for e in evidence):
+                raise ValueError('项目结果依据格式无效')
+            refs = strings(row.get('source_ids'))
+            source_ids = {e.get('id') for e in evidence}
+            if source_ids - set(refs):
+                raise ValueError('结果依据引用未登记来源')
+            item = {k: public_text(row.get(k)) for k in ('text', 'metric', 'dataset', 'protocol', 'revision')}
+            item.update(id=identifier, source_ids=refs,
+                trace_status='linked' if refs and set(refs) == source_ids else 'needs_review',
+                evidence=[{k: public_text(e.get(k)) for k in ('id', 'title', 'locator', 'quote')} for e in evidence])
+            card['result_evidence'].append(item)
 
     chunks = defaultdict(dict)
     if IMAGE_PARTS in book.sheetnames:

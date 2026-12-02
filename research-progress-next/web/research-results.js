@@ -1,7 +1,7 @@
 /* Unified results reader. The reviewed snapshot owns all scientific statements. */
 'use strict';
 const researchResults = (() => {
-  let pending, catalog;
+  let pending, catalog, management;
   const projectLoads = new Map();
   const array = value => Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
   const present = value => value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length);
@@ -139,6 +139,89 @@ const researchResults = (() => {
     }).catch(error=>{projectLoads.delete(p.id);throw error;}));
     return projectLoads.get(p.id);
   }
+  function managementItem(kind, id) {
+    return management?.items?.find(item => item.target_type === kind && item.target_id === id);
+  }
+  function algorithmSummary(kind, row, compact = false) {
+    const item = managementItem(kind,row.id);
+    if (!item) return null;
+    const content = item.manual && !item.manual.needs_review ? item.manual : item.automatic;
+    const block = node('section',undefined,'rr-algorithm-summary');
+    const label = kind === 'direction' ? row.name : '项目进展说明';
+    const heading = node(compact ? 'h3' : 'h4');
+    if (compact) heading.append(link(label,route('direction',row.id))); else heading.textContent=label;
+    block.append(heading);
+    if (item.manual) {
+      block.append(node('small',item.manual.author + ' · ' + item.manual.updated_at.slice(0,10) +
+        (item.manual.needs_review ? ' · 原始资料已更新，旧修订待核对' : ' · 管理者修订'),'rr-meta'));
+      if (item.manual.needs_review && !compact) {
+        const previous=details('查看上一版人工说明');
+        previous.append(node('p',item.manual.summary),facts([['原版算法',item.manual.algorithm],['原版进展',item.manual.progress],['原版结果',item.manual.result],['原版限制',item.manual.limits],['原版下一步',item.manual.next_step]]),node('small','来源版号 '+item.manual.catalogue_revision));
+        block.append(previous);
+      }
+    }
+    if (content.summary) block.append(node('p',content.summary));
+    block.append(facts([['代表算法',content.algorithm || '尚待确认'],['做到哪一步',content.progress || '进展待补充']]));
+    if (!compact) {
+      block.append(facts([['取得的结果',content.result],['仍有哪些限制',content.limits],['接下来做什么',content.next_step]]));
+      for (const ref of array(content.result_refs)) {
+        const project=catalog.projects.get(ref.project_id);
+        if (project) block.append(link('查看结果 · '+project.name,route('project',project.id)+'&result='+encodeURIComponent(ref.result_id),'rr-summary-result'));
+      }
+      cite(block,content.source_ids,'查看说明的依据');
+      if (management.can_manage) block.append(managementEditor(item));
+    }
+    return block;
+  }
+  function managementEditor(item) {
+    const panel=details('修改说明或上传修订');
+    const fields=[['algorithm','代表算法'],['summary','项目要解决什么问题'],['progress','目前做到哪一步'],
+      ['result','取得了什么结果'],['limits','还有哪些限制'],['next_step','接下来做什么']];
+    const content=item.manual || item.automatic;
+    const inputs={};
+    const form=node('form',undefined,'rr-editor');
+    for (const [key,title] of fields) {
+      const label=node('label',title), input=node('textarea'); input.rows=key==='result'?4:2;
+      input.maxLength=4000; input.value=content[key] || ''; inputs[key]=input; label.append(input); form.append(label);
+    }
+    let sourceIds=[...content.source_ids], resultRefs=[...content.result_refs];
+    const sourceLabel=node('label','依据编号（用英文逗号分隔，可从下方原始证据复制）');
+    const sources=node('input'); sources.value=sourceIds.join(', '); sourceLabel.append(sources); form.append(sourceLabel);
+    const hint=node('p','填写短句，写清已完成的工作、结果的测试范围和下一步。数值应能从所选依据中查到。','rr-note');
+    const status=node('p'); status.setAttribute('role','status');
+    const uploadLabel=node('label','上传 JSON 修订文件'), upload=node('input'); upload.type='file'; upload.accept='.json,application/json';
+    uploadLabel.append(upload);
+    upload.onchange=async()=>{
+      try {
+        const file=upload.files[0]; if (!file) return;
+        if (file.size>60000) throw Error('文件须小于 60 KB');
+        const data=JSON.parse(await file.text());
+        if (data.target_type!==item.target_type || data.target_id!==item.target_id || data.catalogue_revision!==management.catalogue_revision || data.expected_version!==(item.manual?.version || 0)) throw Error('文件的项目或版本与当前页面不同，请下载新模板后核对');
+        if (!data.content || fields.some(([key])=>typeof data.content[key]!=='string') || !Array.isArray(data.content.source_ids) || !Array.isArray(data.content.result_refs)) throw Error('文件字段不完整');
+        fields.forEach(([key])=>inputs[key].value=data.content[key]);
+        sources.value=data.content.source_ids.join(', '); resultRefs=data.content.result_refs;
+        status.textContent='已载入，请检查内容后保存。';
+      } catch(error) { status.textContent=error.message; }
+    };
+    function payload() { return {target_type:item.target_type,target_id:item.target_id,catalogue_revision:management.catalogue_revision,
+      expected_version:item.manual?.version || 0,content:{...Object.fromEntries(fields.map(([key])=>[key,inputs[key].value.trim()])),
+        source_ids:sources.value.split(',').map(s=>s.trim()).filter(Boolean),result_refs:resultRefs}}; }
+    const download=button('下载 JSON 模板',()=>{
+      const url=URL.createObjectURL(new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'}));
+      const a=link('下载',url);a.download=item.target_id+'-summary.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },'secondary'); download.type='button';
+    const save=node('button','保存修改');save.type='submit';
+    form.onsubmit=async event=>{
+      event.preventDefault();save.disabled=true;
+      try {
+        await api('/api/research-results/management',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'ResearchWeekly'},body:JSON.stringify(payload())});
+        management=await api('/api/research-results/management');
+        open(new URLSearchParams(location.hash.split('?')[1] || ''));
+      } catch(error) { status.textContent=error.message+'。可先下载 JSON 保存本次编辑。'; }
+      finally { save.disabled=false; }
+    };
+    form.append(hint,uploadLabel,download,save,status);panel.append(form);return panel;
+  }
   function projectCard(p) {
     const article = node('article',undefined,'rr-project-card');
     const title = node('h4');
@@ -175,6 +258,7 @@ const researchResults = (() => {
     const title=node(dedicated ? 'h2' : 'h3');title.tabIndex=-1;title.append(link(d.name,route('direction',d.id)));
     const badges = node('div',undefined,'rr-direction-badges'); badges.append(evidenceBadge(d));
     copy.append(title,badges,node('p',d.question),node('p',d.conclusion,'rr-direction-result'));
+    const summary=algorithmSummary('direction',d); if (summary) copy.append(summary);
     copy.append(facts([['研究路线',d.route],['证据说明',d.evidence_note],['验证范围',d.reliability],['当前阶段',d.stage]]));
     cite(copy,d.source_ids,'方向结论的依据');
     head.append(copy);
@@ -246,6 +330,10 @@ const researchResults = (() => {
   }
 
   function home(host,data) {
+    const summaries=node('section',undefined,'rr-direction-summaries');
+    summaries.append(node('h2','各方向的算法进展'));
+    for (const direction of data.directions) { const summary=algorithmSummary('direction',direction,true); if(summary) summaries.append(summary); }
+    if (summaries.childElementCount>1) host.append(summaries);
     const map = node('section',undefined,'rr-map');
     const heading = node('header',undefined,'rr-map-header');
     const title = node('h2','成果地图');
@@ -451,6 +539,7 @@ const researchResults = (() => {
     const d = catalog.directions.get(p.direction_id);
     if (!nested) host.append(breadcrumb(d),pageTitle(p.name,p.stage),node('p',p.description || p.question),
       node('p',valueText(p.conclusion) || '项目结论待核实。','rr-lead'));
+    const summary=algorithmSummary('project',p); if(summary) host.append(summary);
     const badges = node('div',undefined,'rr-project-badges'); badges.append(bestBadge(p),evidenceBadge(p)); host.append(badges);
     host.append(facts([['当前最优判定',p.best || '目前无法可靠判定。'],['证据说明',p.evidence_note]]));
     const images = reviewedFigures(p);
@@ -727,7 +816,8 @@ const researchResults = (() => {
       host.replaceChildren(); status.textContent = '正在读取成果总结与证据…';
       try {
         pending ||= api('/api/research-results');
-        const data = await pending;
+        const [data, edits] = await Promise.all([pending,api('/api/research-results/management').catch(()=>null)]);
+        management=edits && edits.catalogue_revision===data.revision ? edits : null;
         if (![data.directions,data.projects,data.sources].every(Array.isArray)) throw Error('成果总结结构不完整。');
         catalog = {data,directions:indexed(data.directions),projects:indexed(data.projects),sources:indexed(data.sources)};
       } catch (e) {

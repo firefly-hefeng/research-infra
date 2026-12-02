@@ -89,3 +89,7 @@ def figure(revision, name):
         abort(404)
     return send_file(child(directory, "figures", name),
                      mimetype="image/png" if name.endswith(".png") else "image/jpeg")
+
+
+from .results_management import register as register_management
+register_management(blueprint, edition_dir)

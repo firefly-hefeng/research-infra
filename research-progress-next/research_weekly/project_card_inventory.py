@@ -340,10 +340,28 @@ def refresh_inventory(cfg, *, output=None):
         elif "curated_figures" in previous:
             raise ValueError("原有核验图表目录不可读，保留上一版盘点")
         _figures(state, projects, records)
+        source_records = {s["id"]: s for s in edition.get("sources", [])}
         for pid, (level, raw) in projects.items():
             project = published.get(pid, {})
             representative = set(project.get("representative_result_ids", []))
             by_id = [r for r in project.get("results", []) if r.get("id") in representative and r.get("source_ids")]
+            other_results = [_join(r.get("dataset"), r.get("protocol") or r.get("split"), r.get("claim"), r.get("metric"))
+                             for r in project.get("results", []) if r.get("id") not in representative
+                             and r.get("source_ids") and all(s in source_records for s in r["source_ids"])]
+            # Preserve every registered finding, including those omitted from the short card.
+            for index, finding in enumerate(project.get("results", [])):
+                source_ids = finding.get("source_ids") or []
+                evidence = []
+                for source_id in source_ids:
+                    source = source_records.get(source_id)
+                    if source:
+                        evidence.append({"id": source_id, "title": source.get("title") or source_id,
+                            "locator": source.get("locator") or "", "quote": (source.get("quoted_text") or "")[:1600]})
+                records["卡片结果"].append(dict(project_id=pid, result_id=finding.get("id") or f"legacy-{index + 1}",
+                    text=finding.get("claim") or finding.get("title") or "结论待补充", metric=finding.get("metric"),
+                    dataset=finding.get("dataset"), protocol=finding.get("protocol") or finding.get("split"),
+                    source_ids=source_ids, evidence=evidence, revision=edition["revision"],
+                    trace_status="linked" if source_ids and len(evidence) == len(set(source_ids)) else "needs_review"))
             framework_date = framework["observed_at"][:10]
             catalogue_date = str(edition.get("as_of") or "")[:10] if project else ""
             coverage_note = coverage.get(pid) or "未取得该项目已登记目录的观测记录。"
@@ -357,7 +375,7 @@ def refresh_inventory(cfg, *, output=None):
                 overview=project.get("description") or raw["purpose"],
                 methods=_lines(project.get("route"), [r.get("model") for r in by_id]),
                 progress=raw["result"] or _join([r["progress"] for r in linked[pid]]),
-                results=_lines(project.get("conclusion"), [r.get("claim") for r in by_id],
+                results=_lines(project.get("conclusion"), [r.get("claim") for r in by_id], other_results,
                                [r["result"] for r in linked[pid]], [evidence_caption(item) for item in excerpts]),
                 limitations=_lines(raw["limit"], project.get("limits")), next_steps=_lines(raw["next"]),
                 as_of=max(framework_date, catalogue_date), coverage=_join(*dates, coverage_note, scanned.get("coverage")), sources=sources, scan_evidence=excerpts))

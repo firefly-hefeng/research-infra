@@ -72,7 +72,7 @@ def entries_at(path, identity):
 def measure(root, evidence, limit):
     result = dict(root, status='complete', observed_at=stamp(), disk_bytes=0, logical_bytes=0,
                   files=0, errors=0, links=0, hardlinks_skipped=0, mount_boundaries=0,
-                  children=[], counters={})
+                  children=[], counters={}, resources=[])
     path = Path(root['path'])
     try:
         info = path.lstat()
@@ -111,6 +111,11 @@ def measure(root, evidence, limit):
                         continue
                     if stat.S_ISLNK(st.st_mode):
                         result['links'] += 1
+                        target = os.path.normpath(os.path.join(str(current), os.readlink(entry.path if isinstance(entry.path, str) and entry.path.startswith('/') else current / entry.name)))
+                        if len(result['resources']) < 80 and target.startswith(('/data/share/datasets/', '/data/share/models/')):
+                            result['resources'].append(dict(kind='dataset' if '/datasets/' in target else 'model',
+                                name=entry.name, path=str(current / entry.name), target=target,
+                                basis='symlink', logical_bytes=None, parameter_count=None))
                         continue
                     if st.st_dev != info.st_dev:
                         result['mount_boundaries'] += 1
@@ -144,6 +149,11 @@ def measure(root, evidence, limit):
                     if ext.endswith(('.ckpt', '.pt', '.pth', '.safetensors', '.bin')):
                         counters['weight_files'] += 1
                         counters['weight_bytes'] += logical
+                        result['resources'].append(dict(kind='weight', name=entry.name,
+                            path=str(current / entry.name), logical_bytes=logical, parameter_count=None,
+                            basis='file_extension', device=st.st_dev, inode=st.st_ino))
+                        result['resources'].sort(key=lambda r: (r['basis'] != 'symlink', -(r.get('logical_bytes') or 0)))
+                        del result['resources'][80:]
                     if ext.endswith(('.zip', '.tar', '.tar.gz', '.tgz', '.7z')):
                         counters['archives'] += 1
                         counters['archive_bytes'] += logical
@@ -201,6 +211,8 @@ def combine(mapping, scans):
                 raise ValueError('快照目录或节点不匹配')
             public = {k: row[k] for k in ('path', 'node', 'observed_at', 'status', 'disk_bytes',
                       'logical_bytes', 'children', 'files', 'errors', 'links', 'mount_boundaries')}
+            public['counters'] = row.get('counters', {})
+            public['resources'] = row.get('resources', [])
             for pid in expected[row['path']]['projects']:
                 projects[pid].append(public)
     for rows in projects.values():
@@ -218,8 +230,9 @@ def attach_storage(state, payload):
                     if p['id'] in data['projects'] else p
                     for p in payload['projects']]
     except (OSError, ValueError, KeyError, TypeError):
-        return payload
-    return {**payload, 'projects': projects}
+        projects = payload['projects']
+    from .project_resources import annotate
+    return {**payload, 'projects': annotate(projects)}
 
 
 def main():

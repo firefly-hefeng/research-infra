@@ -207,3 +207,27 @@ def test_scan_coverage_and_retained_readings_follow_their_own_roots(project):
     with pytest.raises(FileNotFoundError):
         inventory.refresh_inventory(cfg)
     assert workbook.read_bytes() == before
+
+
+def test_all_catalogue_results_keep_evidence_and_missing_sources(project):
+    from research_weekly.project_cards import build_cards
+    cfg, target, _ = project
+    state = Path(cfg["roots"]["state"])
+    revision = "a" * 64
+    root = state / "research-results"
+    (root / revision).mkdir(parents=True)
+    (root / "current").write_text(revision)
+    catalogue = {"revision": revision, "as_of": "2026-12-02", "sources": [
+        {"id": "S1", "title": "测试记录", "locator": "第2行", "quoted_text": "同批输入最大误差为0。"}],
+        "projects": [{"id": "P", "results": [
+            {"id": "R1", "claim": "同批输入结果一致。", "metric": "最大误差 0", "dataset": "批次A", "source_ids": ["S1"]},
+            {"id": "R2", "claim": "另一批数据的说法待核实。", "source_ids": ["absent"]}]}]}
+    (root / revision / "catalogue.json").write_text(json.dumps(catalogue))
+    inventory.refresh_inventory(cfg)
+    card = build_cards(target)["projects"][0]
+    linked, missing = card["result_evidence"]
+    assert linked["id"] == "R1" and linked["trace_status"] == "linked"
+    assert linked["evidence"][0]["locator"] == "第2行"
+    assert missing["trace_status"] == "needs_review" and not missing["evidence"]
+    assert any("同批输入结果一致" in v for v in card["results"])
+    assert all("另一批" not in v for v in card["results"])

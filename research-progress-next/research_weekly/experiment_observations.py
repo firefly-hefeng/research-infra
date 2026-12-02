@@ -216,6 +216,32 @@ def observation_detail(cfg, project_id, member_id, ident):
     return _item(row) if row else None
 
 
+def observation_versions(cfg, project_id, member_id, ident, *, before=None, limit=10):
+    """Return persisted revisions for one attributed directory, newest first."""
+    database = _database(cfg)
+    if not database.exists():
+        return None
+    with closing(sqlite3.connect(database, timeout=10)) as db:
+        db.execute("BEGIN")
+        current = db.execute("SELECT o.version" + JOIN + BOOK + " AND o.id=?",
+                             (project_id, member_id, ident)).fetchone()
+        if not current:
+            return None
+        before = current[0] + 1 if before is None else min(before, current[0] + 1)
+        rows = db.execute("""SELECT version,seen,sha,data FROM (
+            SELECT version,seen,sha,data FROM observations WHERE id=?
+            UNION ALL SELECT version,seen,sha,data FROM revisions WHERE id=?
+            ) WHERE version < ? ORDER BY version DESC LIMIT ?""", (ident, ident, before, limit + 1)).fetchall()
+    versions = []
+    for version, seen, sha, blob in rows[:limit]:
+        record = json.loads(blob)
+        versions.append({"revision": version, "observed_at": seen, "sha256": sha,
+                         **{key: record.get(key) for key in ("state", "updated_at", "metrics", "conditions",
+                                                             "dataset", "environment", "sources", "truncated")}})
+    return {"observation_id": ident, "current_revision": current[0], "versions": versions,
+            "next_before": versions[-1]["revision"] if len(rows) > limit else None}
+
+
 def observation_counts(cfg):
     p = _database(cfg)
     if not p.exists():

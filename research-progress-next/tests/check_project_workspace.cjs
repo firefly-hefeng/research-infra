@@ -10,6 +10,20 @@ const framework = {state:'ready',revision:'framework-current',view_name:'人工�
   levels:[{id:'first',label:'一级落地',projects:[project]},{id:'second',label:'二级落地',projects:[other]}]};
 const cardWorkbook = {mode:'generated',revision:'test',projects:[
   {...project,level:'一级落地',overview:'短句检索准确率验证',methods:['五折评估'],
+    reading:{overview:{text:'检查录音能否帮助找到所需内容。',evidence:[{fact_id:'overview:0',quote:'短句检索准确率验证'}]},
+      result:{text:project.result,evidence:[{fact_id:'results:0',quote:project.result}]}},
+    result_evidence:[{id:'result-1',text:'同批录音核对完成。',metric:'准确率 80%',dataset:'测试批次',protocol:'留出验证',
+      trace_status:'linked',evidence:[{id:'source-1',title:'验证记录',locator:'第 2 行',quote:'验证准确率为 80%。'}]},
+      {id:'result-2',text:'另一批录音待补记录。',trace_status:'needs_review',evidence:[]}],
+    storage:{observed_at:'2026-12-02T12:00:00Z',roots:[{node:'101',path:'/data/project',status:'complete',
+      disk_bytes:1073741824,logical_bytes:1073741824,observed_at:'2026-12-02T12:00:00Z',files:2,links:0,errors:0,mount_boundaries:0,
+      children:[{name:'weights',disk_bytes:805306368},{name:'results',disk_bytes:268435456}]}]},
+    resources:{schema_version:1,nodes:[{node:'101',disk_bytes:1073741824,partial:false,measured_roots:1,registered_roots:1}],
+      datasets:[{name:'验证录音',experiment_id:'analysis',source:'实验登记'}],
+      entries:[{kind:'weight',name:'shared.bin',node:'101',path:'/data/project/shared.bin',target:'/data/share/models/shared.bin',
+        logical_bytes:805306368,parameter_count:null,basis:'file_extension',referenced_by:['S20','Q2'],reuse:'shared'},
+        ...Array.from({length:12},(_,i)=>({kind:'weight',name:'checkpoint-'+(i+1)+'.bin',node:'101',path:'/data/project/checkpoint-'+(i+1)+'.bin',
+          logical_bytes:1024,parameter_count:null,basis:'file_extension',referenced_by:['S20']}))]},
     results:[project.result,...Array.from({length:27},(_,i)=>'对照结果 '+(i+1))],
     experiments:[
       ...Array.from({length:9},(_,i)=>({type:'training',id:'run-'+i,name:'对照 '+i,status:i?'完成':'中止',method:'微调'})),
@@ -94,6 +108,7 @@ async function check(browser,width) {
   await linkedHeading.waitFor();
   await page.waitForFunction(()=>document.querySelector('.manual-project[data-project="S20"]')?.open);
   assert.equal(await linkedHeading.evaluate(el=>el===document.activeElement),true);
+  await linkedHeading.getByText('检查录音能否帮助找到所需内容。',{exact:true}).waitFor();
   await linkedHeading.click();
   await page.evaluate(()=>{location.hash='team';});
   const highlights=board.locator('#team-highlights');
@@ -213,10 +228,40 @@ async function check(browser,width) {
   assert.equal(await firstCard.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
   assert.equal(await firstCard.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
   await firstCard.getByRole('heading',{name:'全部实验 · 11'}).waitFor();
+  await firstCard.getByText('做到了什么',{exact:true}).waitFor();
+  const references=firstCard.locator('.card-result-evidence');
+  await references.getByText('同批录音核对完成。',{exact:true}).click();
+  await references.getByText('验证准确率为 80%。',{exact:true}).waitFor();
+  await references.getByText('另一批录音待补记录。',{exact:true}).click();
+  await references.getByText('这条结果还缺原始记录，需要负责人补充。',{exact:true}).waitFor();
+  await firstCard.getByText('查看这段说明的原始依据',{exact:true}).click();
+  await firstCard.locator('.card-source-coverage blockquote').getByText('短句检索准确率验证',{exact:true}).waitFor();
+  const resources=firstCard.locator('.card-storage');
+  await resources.locator('.resource-totals').getByText('1 GiB',{exact:true}).waitFor();
+  await resources.getByText('使用的数据与模型文件',{exact:true}).click();
+  await resources.getByText('数据 · 验证录音',{exact:true}).waitFor();
+  await resources.getByText('共同引用 · S20、Q2',{exact:true}).waitFor();
+  await resources.getByText('参数量待登记',{exact:true}).first().waitFor();
+  const overflowFile=resources.getByText('权重候选 · checkpoint-12.bin',{exact:true});
+  assert.equal(await overflowFile.isVisible(),false);
+  await resources.getByText('查看其余 1 项文件',{exact:true}).click();
+  await overflowFile.waitFor();
+  await resources.getByText('查看其余 1 项文件',{exact:true}).click();
+  await resources.getByText('占用较大的一级子目录',{exact:true}).click();
+  const folderBars=resources.locator('.folder-usage-bar > span');
+  assert.deepEqual(await folderBars.evaluateAll(bars=>bars.map(b=>b.style.width)),['100%','33.3333%']);
+  assert.ok((await folderBars.first().boundingBox()).width>0);
+  if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) {
+    await firstCard.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'card-'+width+'.png')});
+    await resources.getByText('使用的数据与模型文件',{exact:true}).click();
+    await resources.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'resources-'+width+'.png')});
+  }
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+
   const moreResults=firstCard.locator('.card-other-results');
   assert.equal(await moreResults.evaluate(el=>el.open),false);
   const bodyOrder=await firstCard.locator('.workbook-body').evaluate(el=>Array.from(el.children,child=>child.className));
-  assert.deepEqual(bodyOrder.slice(0,2),['card-gallery','card-experiments']);
+  assert.deepEqual(bodyOrder.slice(0,3),['card-gallery','card-result-evidence','card-experiments']);
   await moreResults.getByText('其他结果 · 27 条',{exact:true}).click();
   await moreResults.getByText('对照结果 27',{exact:true}).waitFor();
   await moreResults.locator('summary').click();

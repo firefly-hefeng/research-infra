@@ -140,3 +140,36 @@ def test_api_reads_only_its_stage_on_a_loopback_provider(tmp_path, monkeypatch):
     assert calls[0] == {"project_id": "TEST", "候选原文": [statement]}
     assert calls[1]["results"] == ["扫描摘录（节点 47，2026-12-01） · " + statement]
     assert "/registered" not in json.dumps(calls)
+
+
+def test_plain_reading_checks_quotes_numbers_and_preserves_limits():
+    facts = {"results:0": "在同批 7 条输入上结果一致，尚未验证新中心。", "next_step:0": "接下来验证新中心。"}
+    item = {"text": "试过的 7 条输入结果都一样，新中心还需验证。",
+            "evidence": [{"fact_id": "results:0", "quote": facts["results:0"]}]}
+    assert publication._validate_reading({"result": item}, facts)["result"] == item
+    for text in ("试过的 8 条输入结果一样，新中心还需验证。", "试过的 7 条输入结果一样。"):
+        with pytest.raises(ValueError):
+            publication._validate_reading({"result": {**item, "text": text}}, facts)
+    with pytest.raises(ValueError, match="引文"):
+        publication._validate_reading({"result": {**item, "evidence": [{"fact_id": "results:0", "quote": "效果全面提升。"}]}}, facts)
+    with pytest.raises(ValueError, match="类型"):
+        publication._validate_reading({"next_step": item}, facts)
+
+
+def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch):
+    row = dict(id="P", name="迁移模型", section="工程", stage="验证", version="", members=[],
+        purpose="比较搬到新机器后输出是否一致。", result="已经测试一批输入。", limit="", next="")
+    monkeypatch.setattr(inventory.team_framework, "read", lambda cfg: {
+        "state": "ready", "observed_at": "2026-12-02", "levels": [{"label": "工程", "projects": [row]}]})
+    cfg = {"roots": {"state": tmp_path}, "summary": {"model": "test"}}
+    def editor(settings, messages, **kwargs):
+        facts = json.loads(messages[-1]["content"])["facts"]
+        return {"overview": [0], "results": [], "reading": {"overview": {
+            "text": "看看换了机器以后，模型给出的结果是否相同。",
+            "evidence": [{"fact_id": "overview:0", "quote": facts["overview:0"]}]}}}
+    monkeypatch.setattr(publication, "complete_json", editor)
+    publication.refresh_cards(cfg, mode="api")
+    payload = publication.apply_edition(cfg, build_cards(tmp_path / "team-inventory" / FILENAME))
+    project = payload["projects"][0]
+    assert project["overview"] == row["purpose"]
+    assert project["reading"]["overview"]["evidence"][0]["quote"] == row["purpose"]

@@ -6,6 +6,7 @@ import math
 import re
 
 
+TEXT_LOG_FILES = {"train.log", "training.log", "trainer.log", "metrics.log"}
 HISTORY_FILES = {"history.json", "model.pt.history.json", "history.aggregate.json", "trainer_state.json",
                  "metrics.jsonl", "history.jsonl", "train.jsonl", "training_log.jsonl", "train_log.jsonl",
                  "metrics.csv", "history.csv", "results.csv", "metrics.tsv"}
@@ -45,7 +46,7 @@ MAX_POINTS = 160
 
 def file_role(name):
     name = name.lower()
-    if name in HISTORY_FILES or re.fullmatch(r"metrics-step-(\d+)\.json", name):
+    if name in HISTORY_FILES or name in TEXT_LOG_FILES or re.fullmatch(r"metrics-step-(\d+)\.json", name):
         return "history"
     if name in RESULT_FILES:
         return "result"
@@ -106,6 +107,23 @@ def _row(row, dest, metrics, prefix="", depth=0):
                     dest[name][key] = v
 
 
+def log_rows(text):
+    """Read aggregate key/value log lines without retaining surrounding free text."""
+    fields = re.compile(
+        r"(?<![\w./-])['\"]?([A-Za-z_][A-Za-z0-9_./-]*)['\"]?\s*[:=]\s*"
+        r"(?:['\"]([^'\"\r\n]{0,150})['\"]|([^\s,;}]+))"
+    )
+    for line in text.splitlines():
+        row = {key.lower(): quoted or plain for key, quoted, plain in fields.findall(line)}
+        if _PRIVATE_ROW.intersection(row):
+            continue
+        state = re.fullmatch(r"(?:Training|Run) (completed|finished|failed|cancelled)[.!]?", line.strip(), re.I)
+        if state:
+            row["status"] = state[1].lower()
+        if row:
+            yield row
+
+
 def parse_record(name, data, *, tail=False):
     """Rows with sample identifiers are omitted. File order survives when no step was recorded."""
     name = name.lower()
@@ -114,7 +132,12 @@ def parse_record(name, data, *, tail=False):
               "state":"unknown", "truncated":tail}
     text = data.decode("utf-8-sig")
     context = {}
-    if name.endswith(".jsonl"):
+    if name in TEXT_LOG_FILES:
+        if text and not text.endswith("\n"):
+            text = text.rsplit("\n", 1)[0] if "\n" in text else ""
+            record["truncated"] = True
+        rows = log_rows(text)
+    elif name.endswith(".jsonl"):
         lines = text.splitlines()
         rows = []
         for index, line in enumerate(lines):

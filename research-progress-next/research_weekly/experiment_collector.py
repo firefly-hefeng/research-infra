@@ -15,7 +15,7 @@ import sqlite3
 import stat
 import tempfile
 
-from .experiment_formats import file_role, parse_record, sample
+from .experiment_formats import TEXT_LOG_FILES, file_role, parse_record, sample
 
 FORMAT_VERSION = 1
 MAX_FILE = 2 * 1024 * 1024
@@ -29,7 +29,7 @@ _SKIP = set("""env venv node_modules __pycache__ site-packages .git raw data dat
  videos images patients subjects participants predictions samples checkpoints_cache cache wandb-media
  private recordings transcripts exports backups secrets credentials""".split())
 _PRIVATE = re.compile(r"(?:^|[-_.])(?:private|patient|patients|per[-_]sample|per[-_]subject|per[-_]patient|predictions|transcripts|secrets)(?:$|[-_.])",re.I)
-_FORMAT_KEY = str(FORMAT_VERSION) + ":3"
+_FORMAT_KEY = str(FORMAT_VERSION) + ":4"
 
 
 def utc(stamp=None):
@@ -124,7 +124,7 @@ def read_record(directory_fd, name, path, cache, counts):
             counts[cached["issue"]] += 1
         return cached.get("record")
     record, issue = None, ""
-    if info.st_size > MAX_FILE and not name.lower().endswith(".jsonl"):
+    if info.st_size > MAX_FILE and not (name.lower().endswith(".jsonl") or name.lower() in TEXT_LOG_FILES):
         issue = "oversize_files"
     else:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)

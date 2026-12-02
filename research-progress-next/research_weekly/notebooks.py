@@ -11,7 +11,7 @@ from flask import Blueprint, abort, current_app, jsonify, request, send_file
 
 from .core import child, now
 from .daily_reports import team_sharing_enabled
-from .experiment_observations import observation_counts, observation_detail, observations_page, preview_snapshot, recent_observations
+from .experiment_observations import observation_counts, observation_detail, observation_versions, observations_page, preview_snapshot, recent_observations
 from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_uri
 from .notebook_projects import project_memberships
 from .eln_api import load_registry, registry_root
@@ -145,6 +145,22 @@ def detail(project_id, member_id):
                    next_observation_offset=page['next_offset'], collectors=page['collectors'],
                    selected_observation=selected, reported_progress=project_evidence(cfg).get((project_id,member_id),
                        {'revision': None, 'period': None, 'items': []}))
+
+
+@blueprint.get("/<project_id>/<member_id>/observations/<ident>/revisions")
+def observed_versions(project_id, member_id, ident):
+    cfg = config()
+    book(cfg, project_id, member_id)
+    if not re.fullmatch(r"[0-9a-f]{32}", ident):
+        abort(404, "未找到该目录记录")
+    before = request.args.get("before")
+    if before is not None and not re.fullmatch(r"[1-9][0-9]{0,8}", before):
+        abort(400, "历史版本页码无效")
+    result = observation_versions(cfg, project_id, member_id, ident,
+                                  before=int(before) if before is not None else None)
+    if result is None:
+        abort(404, "此项目与成员下未找到该目录记录")
+    return jsonify(result)
 
 
 @blueprint.get("/<project_id>/<member_id>/notebook.ipynb")

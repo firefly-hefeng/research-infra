@@ -72,7 +72,8 @@ def test_only_this_workbook_contributes_to_the_cards(cards_app):
     assert second['experiments'][0]['type'] == 'unknown'
     assert [m['value'] for m in first['metrics']] == [None, 0]
     assert first['figures'][0]['rows'] == [[12, 0], [20, None], [24, 60.5]]
-    assert client.get('/api/team/project-cards').json['projects'] == payload['projects']
+    response = client.get('/api/team/project-cards').json['projects']
+    assert [{key: row[key] for key in original} for row, original in zip(response, payload['projects'])] == payload['projects']
     cfg['security']['team_reports_shared'] = False
     assert client.get('/api/team/project-cards').status_code == 403
     assert client.get('/' + first['figures'][1]['image_url']).status_code == 403

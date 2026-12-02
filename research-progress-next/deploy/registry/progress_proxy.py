@@ -20,10 +20,12 @@ def proxy_progress(handler):
     path=parsed.path[len('/progress'):]
     if not path.startswith('/') or path.startswith('//') or '\\' in path:
         return handler._json({'error':'无效路径'},400)
-    if handler.command not in ('GET','HEAD','POST') or (handler.command=='POST' and path not in {'/api/uploads','/api/daily/uploads','/api/members'} and not NOTEBOOK_ENTRIES.fullmatch(path)):
+    if handler.command not in ('GET','HEAD','POST') or (handler.command=='POST' and path not in {'/api/uploads','/api/daily/uploads','/api/members','/api/research-results/management'} and not NOTEBOOK_ENTRIES.fullmatch(path)):
         return handler._json({'error':'该路径不接受此操作'},405)
     body=None
     headers={}
+    if path == '/api/research-results/management' and handler.headers.get('Cookie'):
+        headers['Cookie'] = handler.headers['Cookie']
     if handler.command=='POST':
         if handler.headers.get('Transfer-Encoding') or len(handler.headers.get_all('Content-Length',[]))!=1:
             return handler._json({'error':'必须提供单个 Content-Length'},411)
@@ -37,7 +39,7 @@ def proxy_progress(handler):
         except OSError: return handler._json({'error':'上传超时'},408)
         if len(body)!=length:
             return handler._json({'error':'上传数据不完整'},400)
-        headers={'Content-Type':handler.headers.get('Content-Type',''),
+        headers={**headers, 'Content-Type':handler.headers.get('Content-Type',''),
                  'X-Requested-With':handler.headers.get('X-Requested-With',''),
                  'Origin':'http://127.0.0.1:8766'}
     conn=HTTPConnection('127.0.0.1',8766,timeout=20)

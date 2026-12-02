@@ -19,13 +19,14 @@
 
 1. 盘点程序取已安装的飞书快照，以项目编号建立项目清单，再用已确认的归属关联成果目录、电子实验记录和节点采集材料。采集器从登记目录读取清单、评测表、训练曲线或可共享说明。没有确证归属的目录保留在线索中。目录数、权重文件数和实验数分别计量。
 2. 盘点程序生成《科研项目与成果盘点（含来源和负责人）.xlsx》。它把来源、覆盖范围和资料日期随项目保存，所以读者能分清登记进展、测量结果与文件观测。节点没有提供某个目录的资料时，`coverage` 说明实际覆盖，`scan_evidence` 可带已取得的摘录。
-3. 卡片 Agent 只消费这版工作簿中的项目与实验事实。默认按规则选取综述与关键结果，启用模型时从已有候选项中选择。浏览器读取发布后的卡片，维护者可从页面顶部查看「盘点原表」。
+3. 卡片 Agent 只消费这版工作簿中的项目与实验事实。默认按规则选取综述与关键结果，启用模型时从已有候选项中选择，并给不熟悉算法的管理者写通俗说明。浏览器读取发布后的卡片，维护者可从页面顶部查看「盘点原表」。
 
 | 工作表 | 行代表什么 | 字段与关联 |
 | --- | --- | --- |
 | 项目卡片 | 每个正式项目一行 | `project_id` 唯一。`overview / methods / progress / results` 分别是综述、关键方法、最近进展和结果。`limitations / next_steps / as_of / coverage` 记录局限、下一步、资料日期和覆盖范围。 |
 | 卡片实验 | 每个项目下的一项实验 | `(project_id, experiment_id)` 唯一。`type / question / method / dataset / protocol / result / limitations` 描述实验，`date / run_refs / source / source_kind` 定位运行和来源。同一实验可含多条运行引用。 |
 | 卡片指标 | 一项带口径的测量 | `name / value / unit / scope` 一起读取。`experiment_id` 有值时必须属于本项目，为空时按项目级指标处理。实测的 0 是有效值。 |
+| 卡片结果 | 每个项目中已经登记的一条结果，覆盖未被选作代表的条目 | 用 `(project_id, result_id)` 唯一定位。保留 `text / metric / dataset / protocol`、成果 `revision` 与 `source_ids / evidence`。`trace_status=linked` 表示来源编号已连接，`needs_review` 表示缺少来源。 |
 | 卡片图表、卡片图像 | 图表定义，以及原图的分块内容 | 用 `(project_id, figure_id)` 连接。图表保留 `kind / title / caption / data` 及可选的实验编号。原图按 `part` 顺序组装，隐藏工作表存放分块，发布时核对内容及摘要。 |
 
 ## 成员在卡片上能读到什么
@@ -67,3 +68,27 @@ if (card) console.table(card.metrics.map(({experiment_id, name, value, unit, sco
 - 旧工作簿可能返回 `mode=legacy`，只展示已明确归并的项目，缺少实验明细不能据此断定项目没做实验。卡片接口 403 时先核对团队共享权限，404 时核对工作簿是否已安装，503 时核对工作簿格式或内容。页面出现「仍显示上次读取的项目卡片」时，按旧版处理。
 
 字段和校验入口见[飞书快照解析](../../../research-progress-next/research_weekly/team_framework.py)、[盘点归并](../../../research-progress-next/research_weekly/project_card_inventory.py)、[工作簿列定义](../../../research-progress-next/research_weekly/project_card_workbook.py)和[卡片读取](../../../research-progress-next/research_weekly/project_cards.py)。
+
+## 给管理者读的说明与结果追溯
+
+卡片首屏用“做到了什么”“最近做了什么”“还差什么”组织信息。例如原文“同批 7 条输入的最大数值差为 0，尚未验证新中心”，可写成“试过的 7 条输入结果都一样，新中心还需验证”。数值、样本和未完成的验证必须保留。首屏避免堆模型缩写，需要核对算法时展开方法与实验。
+
+模型输入只含同版工作簿事实，每条事实有编号。输出 `reading` 可以包含 `overview / progress / result / limitation / next_step`，每栏是 `text` 与 `evidence`。文字限 220 字，每条依据含 `fact_id` 和原文中的连续 `quote`。服务核对事实编号、原句、数字与限制，结果说明只能引用结果事实，下一步只能引用登记的下一步。读者可以展开“查看这段说明的原始依据”。语义仍需负责人复核，自动校验通过表示编号、引用和数字满足约束。
+
+盘点时把成果目录里的全部已登记结果写入“卡片结果”，即使它未被选作首屏的代表结果。卡片响应的 `result_evidence[]` 包含 `id / text / metric / dataset / protocol / revision / source_ids / evidence / trace_status`。展开“结果从哪里来”可逐条查看评测条件、来源标题、定位与原文摘录。缺来源的条目显示“这条结果还缺原始记录，需要负责人补充”，保留原条目供查证。只有来源已连接的结果参与新增的模型候选事实。
+
+维护者修订来源后运行 `refresh-project-cards --mode api --force`，重新生成工作簿及说明。候选版出现越界编号、新数字或遗漏原文限制时，本轮发布停止，服务继续读取已有版本。
+
+## 项目资源字段与空间图
+
+卡片接口在工作簿字段之外返回 `resources`，`schema_version=1`。网页可按节点查看项目占用，用条形图比较最大的一级文件夹，展开查看实验登记的数据集、目录中的权重候选和共享模型引用。实验与容量各自保存来源和观测时间。
+
+| 字段 | 含义与核对 |
+| --- | --- |
+| `nodes[]` | 每项含 `node / disk_bytes / partial / measured_roots / registered_roots`。同节点嵌套目录先去重，部分扫描标“至少”。读不到容量时为 `null`。共享挂载可能出现在多个节点，应分别阅读节点数值。 |
+| `datasets[]` | `name / experiment_id / source / basis` 来自已登记实验，保留数据名称和实验出处。 |
+| `entries[]` | `kind / name / node / path / target / logical_bytes / parameter_count / basis / observed_at` 描述文件或引用。扫描记录共享数据集、模型的链接目标和最大权重候选，每根最多 80 项。按扩展名识别的文件标 `file_extension`，使用前结合配置核实。参数量缺少记录时为 `null`。 |
+| `referenced_by / reuse` | 按同节点、同链接目标或设备与 inode 确认哪些项目引用了同一对象。多项目标 `shared_reference`，单项目标 `single_reference`。同名文件保留独立身份，模型科学效果仍按各实验核对。 |
+| `coverage / observed_at / note` | 记录登记目录的采集范围、时间及重叠说明。原 `storage.roots[]` 保留每个根的大小、最大子目录、扫描状态、文件计数与错误计数。 |
+
+网页请求从已发布快照读取这些字段。维护者运行 `project_storage scan` 更新节点记录，再用 `combine` 核对登记版本并发布。采集只读取文件元数据和链接目标，训练文件与权重由项目成员管理。原快照也能继续显示已记录容量，资源清单在下一次采集后补齐。

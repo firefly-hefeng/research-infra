@@ -23,6 +23,7 @@ SHEETS = {
     "卡片实验": ("project_id experiment_id name type status question method dataset protocol result "
                "limitations date run_refs source source_kind").split(),
     "卡片指标": "project_id experiment_id name value unit scope".split(),
+    "卡片结果": "project_id result_id text metric dataset protocol source_ids evidence revision trace_status".split(),
     "卡片图表": "project_id figure_id experiment_id kind title caption data".split(),
     "卡片图像": "project_id figure_id part data".split(),
 }

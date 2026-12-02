@@ -309,9 +309,37 @@ const teamHierarchy = (() => {
     return value.toLocaleString('zh-CN',{maximumFractionDigits:2})+' '+units[index];
   }
 
-  function storageSection(storage) {
+  function storageSection(storage, resources) {
     const section=node('section',undefined,'card-block card-storage');
-    section.append(node('h4','主要文件夹与磁盘占用'));
+    section.append(node('h4','项目文件与占用空间'));
+    if (resources) {
+      const totals=node('div',undefined,'resource-totals');
+      for (const summary of resources.nodes || []) {
+        const item=node('div'); item.append(node('span','节点 '+summary.node),node('strong',(summary.partial && summary.disk_bytes !== null ? '至少 ' : '')+folderSize(summary.disk_bytes)),node('small','已读取 '+summary.measured_roots+' / '+summary.registered_roots+' 个目录'));
+        totals.append(item);
+      }
+      section.append(totals);
+      const inputs=node('details',undefined,'resource-inputs'); inputs.append(node('summary','使用的数据与模型文件'));
+      const datasets=resources.datasets || [], entries=resources.entries || [];
+      if (!datasets.length && !entries.length) inputs.append(node('p','已登记材料中暂未找到数据或模型文件记录。'));
+      for (const dataset of datasets) {
+        const item=node('p'); item.append(node('strong','数据 · '+dataset.name),node('small','实验 '+dataset.experiment_id+' · '+(dataset.source || '实验登记'))); inputs.append(item);
+      }
+      const resourceList=node('div'); inputs.append(resourceList);
+      const extra=node('details'); extra.append(node('summary','查看其余 '+Math.max(0,entries.length-12)+' 项文件'));
+      for (const [resourceIndex,resource] of entries.entries()) {
+        const item=node('div',undefined,'resource-entry');
+        const kind={dataset:'数据',model:'模型',weight:'权重候选'}[resource.kind] || '文件';
+        item.append(node('strong',kind+' · '+resource.name),node('code',resource.target || resource.path));
+        item.append(node('small','节点 '+resource.node+' · '+(resource.logical_bytes === null ? '引用路径' : folderSize(resource.logical_bytes))));
+        if (resource.kind !== 'dataset') item.append(node('small',resource.parameter_count == null ? '参数量待登记' : resource.parameter_count+' 个参数'));
+        if (resource.referenced_by?.length > 1) item.append(node('p','共同引用 · '+resource.referenced_by.join('、')));
+        if (resource.basis === 'file_extension') item.append(node('small','按文件扩展名找到，请结合实验配置确认用途。'));
+        (resourceIndex < 12 ? resourceList : extra).append(item);
+      }
+      if (entries.length > 12) inputs.append(extra);
+      section.append(inputs);
+    }
     if (!storage?.roots?.length) {
       section.append(node('p',storage ? '尚无经核实的项目目录，容量未知。' : '暂无目录容量快照。'));
       return section;
@@ -347,7 +375,12 @@ const teamHierarchy = (() => {
         if (r.children?.length) {
           const detail=node('details'); detail.append(node('summary','占用较大的一级子目录'));
           const list=node('ul');
-          for (const child of r.children) list.append(node('li',child.name+' · '+folderSize(child.disk_bytes)));
+          const maximum=Math.max(...r.children.map(child=>child.disk_bytes),1);
+          for (const child of r.children) {
+            const entry=node('li',undefined,'folder-usage');
+            entry.append(node('span',child.name),node('strong',folderSize(child.disk_bytes)));
+            const bar=node('span',undefined,'folder-usage-bar'), fill=node('span'); fill.style.width=(Math.max(0,child.disk_bytes)/maximum*100)+'%'; bar.append(fill); entry.append(bar); list.append(entry);
+          }
           name.append(detail); detail.append(list);
         }
       }
@@ -360,7 +393,37 @@ const teamHierarchy = (() => {
     return section;
   }
 
+  function simpleText(text) {
+    return String(text || '').replace(/逐位一致性校验/g,'逐个比较数值是否相同')
+      .replace(/推理链路/g,'从输入到输出结果的流程').replace(/权重/g,'模型文件')
+      .replace(/科研Review/gi,'科研审阅').replace(/消融实验/g,'逐项去掉组件、比较结果的实验');
+  }
+
+  function resultEvidence(project) {
+    const section=node('section',undefined,'card-result-evidence');
+    const entries=project.result_evidence || [];
+    if (!entries.length) return section;
+    section.append(node('h4','结果从哪里来'));
+    for (const entry of entries) {
+      const detail=node('details');
+      detail.append(node('summary',simpleText(entry.text)));
+      if (entry.metric) detail.append(node('p',entry.metric));
+      const scope=[entry.dataset,entry.protocol].filter(Boolean).join(' · ');
+      if (scope) detail.append(node('p','验证范围 · '+scope));
+      if (entry.trace_status==='needs_review') detail.append(node('p','这条结果还缺原始记录，需要负责人补充。'));
+      for (const evidence of entry.evidence || []) {
+        detail.append(node('p',[evidence.title,evidence.locator].filter(Boolean).join(' · ')));
+        if (evidence.quote) detail.append(node('blockquote',evidence.quote));
+        detail.append(node('small','来源编号 '+evidence.id));
+      }
+      detail.append(node('small','结果编号 '+entry.id));
+      section.append(detail);
+    }
+    return section;
+  }
+
   function projectRow(project) {
+    const plain=project.reading || {};
     const item=node('details',undefined,'manual-project workbook-card');
     item.dataset.project=project.id;
     const summary=node('summary');
@@ -373,17 +436,17 @@ const teamHierarchy = (() => {
     head.append(identity,stage);
     const introduction=node('span',undefined,'card-introduction');
     introduction.append(node('strong',project.name,'card-project-name'),
-      node('span',project.overview || '项目综述待补充。','card-overview'));
+      node('span',plain.overview?.text || simpleText(project.overview) || '这个项目要解决的问题还待补充。','card-overview'));
     const reading=node('span',undefined,'project-experiment');
     const methods=project.methods || [], results=project.results || [], metrics=project.metrics || [];
-    const primary=results.filter(result => result !== project.progress && result !== project.overview).slice(0,1);
+    const primary=plain.result?.text ? [plain.result.text] : results.filter(result => result !== project.progress && result !== project.overview).slice(0,1);
     const finding=node('span',undefined,'card-finding');
-    if (primary.length) finding.append(previewLine('关键结果',primary[0],'project-result'));
+    if (primary.length) finding.append(previewLine('做到了什么',plain.result?.text || simpleText(primary[0]),'project-result'));
     if (project.progress && project.progress !== project.overview) {
-      reading.append(previewLine('最近进展',project.progress,'project-progress'));
+      reading.append(previewLine('最近做了什么',plain.progress?.text || simpleText(project.progress),'project-progress'));
     }
-    if (project.limitations?.length && (primary.length || project.progress)) {
-      const limit=previewLine('当前限制',project.limitations[0],'project-limit');
+    if ((plain.limitation || project.limitations?.length) && (primary.length || project.progress)) {
+      const limit=previewLine('还差什么',plain.limitation?.text || simpleText(project.limitations?.[0]),'project-limit');
       (primary.length ? finding : reading).append(limit);
     }
     if (primary.length) reading.prepend(finding);
@@ -456,14 +519,22 @@ const teamHierarchy = (() => {
         scroll.append(table); values.append(scroll); gallery.append(values);
       }
       if (gallery.childElementCount) body.append(gallery);
+      body.append(resultEvidence(project));
       body.append(experimentList(experiments));
-      body.append(storageSection(project.storage));
+      body.append(storageSection(project.storage, project.resources));
       const facts=node('dl',undefined,'card-facts card-context');
       appendFacts(facts,[['关键方法',methods.join('\n')],['主力成员',project.owners?.length ? project.members : null]]);
       if (facts.childElementCount) body.append(facts);
       const otherLimits=(project.limitations || []).slice(primary.length || project.progress ? 1 : 0);
       if (otherLimits.length) body.append(statements('适用范围与限制',otherLimits,'card-block'));
-      if (project.next_steps?.length) body.append(statements('下一步',project.next_steps,'card-block'));
+      if (project.next_steps?.length) body.append(statements('接下来做什么',plain.next_step ? [plain.next_step.text] : project.next_steps.map(simpleText),'card-block'));
+      if (Object.keys(plain).length) {
+        const original=node('details',undefined,'card-source-coverage');
+        original.append(node('summary','查看这段说明的原始依据'));
+        const quotes=new Set(Object.values(plain).flatMap(v=>(v.evidence || []).map(e=>e.quote)));
+        for (const quote of quotes) original.append(node('blockquote',quote));
+        body.append(original);
+      }
       const remaining=results.filter(text => !primary.includes(text) && text!==project.overview && text!==project.progress);
       if (remaining.length) {
         const more=node('details',undefined,'card-block card-other-results');

@@ -67,3 +67,47 @@ if (result) {
 再打开对应材料，确认模型版本、样本范围和指标定义。若两条结果划分不同或来源没有给出基线，保留原值并注明比较条件缺失。若快照显示 `PermissionError` 或未找到目录，记录本次可见范围。若接口返回 403，先核对团队共享状态。带版本资源返回 404 时核对版次和资源名，再决定是否改引当前版。
 
 字段约束与版本产物见[成果构建](../../../research-progress-next/research_weekly/build_results.py)、[Agent 引文校验](../../../research-progress-next/research_weekly/results_agent.py)、[读取和下载接口](../../../research-progress-next/research_weekly/research_results.py)和[成果地图展示](../../../research-progress-next/web/research-results.js)。
+
+
+## 方向算法总结与人工修订接口
+
+成果地图上方逐个方向列出代表算法与当前进展。代表项优先取项目已登记的 `representative_result_ids`，再选有来源的结果，最多展示三项。该选择用于概览。每个方向都保留入口，暂无结果时显示待补充。方向详情与项目详情使用六个固定字段，解释研究的问题、使用的算法、做到哪一步、取得了什么结果、限制和下一步。
+
+管理者在详情里打开「修改说明或上传修订」，可直接填写短句，也可下载 JSON 模板，修改后上传检查并保存。原始成果目录与人工修订分别保存。定时 Agent 重建成果目录后，页面先显示新目录的自动摘录，将旧人工说明放在「查看上一版人工说明」中等待复核。管理者核对后保存到新来源版号。每次保存追加一个修订版本，记录核验身份、时间与来源版号。
+
+### 读取与提交
+
+接口为 `/progress/api/research-results/management`。GET 返回 `schema_version=1`、`catalogue_revision`、当前成员的 `can_manage` 和 `items[]`。每个条目有 `target_type`、`target_id`、名称、`automatic`、可空的 `manual`。人工内容另带 `version`、`author`、`updated_at`、`catalogue_revision`、`needs_review`。普通成员可以阅读已发布说明，保存由登记管理者执行。
+
+POST 接收 UTF-8 JSON，正文上限 60 KB，需 `Content-Type: application/json`、`X-Requested-With: ResearchWeekly` 与已有同源飞书会话。下面是说明字段含义的请求形状。实际编号、版本和正文从 GET 返回或页面下载的模板取得。
+
+```json
+{
+  "target_type": "project",
+  "target_id": "项目编号",
+  "catalogue_revision": "GET 返回的当前成果版号",
+  "expected_version": 0,
+  "content": {
+    "algorithm": "使用的模型或算法名称",
+    "summary": "这个项目要解决什么问题",
+    "progress": "目前完成了哪一步",
+    "result": "",
+    "limits": "目前还缺哪些验证",
+    "next_step": "接下来具体做什么",
+    "source_ids": [],
+    "result_refs": []
+  }
+}
+```
+
+`target_type` 可为 `direction` 或 `project`。六个文字字段每项至多 4000 字，简介必填。`source_ids` 必须属于当前方向或项目，结果说明非空时必须给出来源。`result_refs` 的元素为 `{"project_id":"项目编号","result_id":"结果编号"}`，它所引用结果的全部来源也应在 `source_ids` 中。人工填写的解释由管理者负责复核，服务校验项目、版本和来源归属。
+
+首次保存 `expected_version=0`，修改时传当前人工版本。成功返回 `status=saved`、新 `version` 和来源版号。HTTP 400 表示字段或引用无效，401 表示登录待核验，403 表示没有修改权限或请求来源不符，404 表示当前版本无该目标，409 表示成果目录或人工修订已更新，413 表示内容过大。遇到 409，先下载当前编辑作备份，重读新版本并核对后提交。
+
+### 身份与自动整理规则
+
+进度服务通过回环地址 `/internal/mcp/member` 向已有登录网关核验会话 Cookie，从响应取得成员身份。浏览器自行提交的姓名和身份头不参与授权。部署以 `RESULTS_MEMBER_AUTH_PORT` 指定已有网关端口，`RESULTS_PUBLIC_ORIGIN` 指定站点，网关返回可信姓名时，`RESULTS_MANAGER_NAMES` 可配置获准维护者的飞书姓名；网关仅返回稳定身份时，使用 `RESULTS_MANAGER_SUBJECTS`（逗号分隔的 SHA-256 身份）或 `results_management.manager_subjects` 授权。部署前核对网关实际响应，不能依赖客户端填写姓名。管理者修订保存在状态目录 `result-revisions.sqlite3`，与服务状态一起备份。
+
+Agent 按项目和来源编号组织结果，用短句说明完成情况、测试条件、关键数值和仍需验证的部分。每条新结论保留逐字引文。数值和原图沿用可核对的输入，找不到依据的结论记录为待核对。自动整理写入有版号的成果目录，人工说明由管理者通过上述接口确认。新增能力的接口和失败场景见[成果修订测试](../../../research-progress-next/tests/test_results_management.py)。
+
+现有完整总结和证据 ZIP 仍导出该版原始成果目录；管理者可下载 JSON 模板保留人工说明，报告引用人工说明时应同时保留修订号和来源版号。前端编辑、上传下载、移动端布局和旧修订保留的检查见[成果修订页面测试](../../../research-progress-next/tests/check_results_management.cjs)。
