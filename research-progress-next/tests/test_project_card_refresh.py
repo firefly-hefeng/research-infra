@@ -11,6 +11,7 @@ from research_weekly import experiment_observations as index
 from research_weekly.project_card_observations import collect_observations
 from research_weekly.project_cards import build_cards
 from research_weekly.team_inventory import FILENAME
+from research_weekly.model_api import ModelOutputError, ModelUnavailable
 
 
 def test_two_stages_commit_one_revision_and_recover(tmp_path, monkeypatch):
@@ -25,10 +26,17 @@ def test_two_stages_commit_one_revision_and_recover(tmp_path, monkeypatch):
     assert build_cards(path)["projects"][0]["stage"] == row["stage"]
     assert publication.refresh_cards(cfg)["status"] == "unchanged"
     row["purpose"] = "核对第二批录音。"
-    monkeypatch.setattr(publication, "complete_json", lambda *a, **k: {"overview": [3], "results": []})
-    with pytest.raises(ValueError, match="编号"):
+    failures = []
+    original_editions = {p.name: p.read_bytes() for p in (tmp_path / "project-card-editions").glob("*.json")}
+    def invalid(*args, **kwargs):
+        failures.append(True)
+        return {"overview": [3], "results": []}
+    monkeypatch.setattr(publication, "complete_json", invalid)
+    with pytest.raises(ValueError, match="项目 AD-TEST.*共 3 次.*编号"):
         publication.refresh_cards(cfg, mode="api")
+    assert len(failures) == 3
     assert path.read_bytes() == initial
+    assert {p.name: p.read_bytes() for p in (tmp_path / "project-card-editions").glob("*.json")} == original_editions
     calls = []
     def valid(settings, messages, *, purpose):
         calls.append(purpose)
@@ -60,7 +68,7 @@ def test_snapshot_selection_grounded_in_registered_team_text(tmp_path, monkeypat
         return {"items": [0]}
     monkeypatch.setattr(evidence, "complete_json", select)
     assert evidence.project_evidence(*arguments) == evidence.project_evidence(*arguments) == initial
-    assert requests == [{"project_id": "TEST", "候选原文": [note]}]
+    assert requests == [{"project_id": "TEST", "候选原文": [note], "可选编号": {"items": [0]}}]
 
 
 def test_registered_run_identity_and_interrupted_state(tmp_path):
@@ -137,7 +145,7 @@ def test_api_reads_only_its_stage_on_a_loopback_provider(tmp_path, monkeypatch):
             server.shutdown()
             thread.join()
     assert len(calls) == 2
-    assert calls[0] == {"project_id": "TEST", "候选原文": [statement]}
+    assert calls[0] == {"project_id": "TEST", "候选原文": [statement], "可选编号": {"items": [0]}}
     assert calls[1]["results"] == ["扫描摘录（节点 47，2026-12-01） · " + statement]
     assert "/registered" not in json.dumps(calls)
 
@@ -173,3 +181,89 @@ def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch
     project = payload["projects"][0]
     assert project["overview"] == row["purpose"]
     assert project["reading"]["overview"]["evidence"][0]["quote"] == row["purpose"]
+
+
+def test_source_selection_retries_format_and_index_then_caches(tmp_path, monkeypatch):
+    cfg = {"roots": {"state": tmp_path}, "summary": {}}
+    calls = []
+    note = "在同批七条输入中，搬迁前后的结果一致。"
+    def complete(settings, messages, **kwargs):
+        calls.append(json.loads(messages[-1]["content"]))
+        if len(calls) == 1:
+            raise ModelOutputError("模型未返回完整 JSON，本轮未发布，请稍后重试")
+        if len(calls) == 2:
+            return {"items": [4], "private-canary": "must-not-be-repeated"}
+        return {"items": [0]}
+    monkeypatch.setattr(evidence, "complete_json", complete)
+    assert evidence._selection(cfg, "P", [note]) == [note]
+    assert evidence._selection(cfg, "P", [note]) == [note]
+    assert len(calls) == 3
+    assert calls[1]["可选编号"] == {"items": [0]}
+    assert "完整 JSON" in calls[1]["校验错误"]
+    assert "items" in calls[2]["校验错误"]
+    assert "private-canary" not in json.dumps(calls)
+    assert "must-not-be-repeated" not in json.dumps(calls)
+
+
+def test_card_retries_bad_indices_and_ungrounded_reading_then_publishes(tmp_path, monkeypatch):
+    row = dict(id="P", name="迁移模型", section="工程", stage="验证", version="", members=[],
+               purpose="核对搬到新机器后的输出是否相同。", result="", limit="", next="")
+    monkeypatch.setattr(inventory.team_framework, "read", lambda cfg: {
+        "state": "ready", "observed_at": "2026-12-02", "levels": [{"label": "工程", "projects": [row]}]})
+    cfg = {"roots": {"state": tmp_path}, "summary": {}}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        calls.append(json.loads(messages[-1]["content"]))
+        if len(calls) == 1:
+            # Empty result candidates must never accept index zero.
+            return {"overview": [0], "results": [0]}
+        if len(calls) == 2:
+            return {"overview": [0], "results": [], "reading": {"overview": {
+                "text": "换机器后的结果完全一样。", "evidence": [{"fact_id": "overview:0", "quote": "伪造事实不能被接受"}]}}}
+        return {"overview": [0], "results": [], "reading": {"overview": {
+            "text": "看看换了机器，得到的结果是否一样。",
+            "evidence": [{"fact_id": "overview:0", "quote": row["purpose"]}]}}}
+    monkeypatch.setattr(publication, "complete_json", complete)
+    assert publication.refresh_cards(cfg, mode="api")["status"] == "published"
+    assert len(calls) == 3
+    assert calls[1]["可选编号"] == {"overview": [0], "results": []}
+    assert "results" in calls[1]["校验错误"]
+    assert "引文" in calls[2]["校验错误"]
+    assert calls[2]["可用事实编号"] == ["overview:0"]
+    payload = publication.apply_edition(cfg, build_cards(tmp_path / "team-inventory" / FILENAME))
+    assert payload["projects"][0]["reading"]["overview"]["text"] == "看看换了机器，得到的结果是否一样。"
+
+
+def test_source_selection_exhausted_keeps_previous_cache(tmp_path, monkeypatch):
+    cfg = {"roots": {"state": tmp_path}, "summary": {}}
+    monkeypatch.setattr(evidence, "complete_json", lambda *a, **k: {"items": [0]})
+    evidence._selection(cfg, "P", ["旧的结果说明。"])
+    cache = next((tmp_path / "project-card-source-choices").glob("*.json"))
+    initial = cache.read_bytes()
+    calls = []
+    def invalid(*args, **kwargs):
+        calls.append(True)
+        return {"items": [999]}
+    monkeypatch.setattr(evidence, "complete_json", invalid)
+    with pytest.raises(ValueError, match="项目 P.*共 3 次.*编号"):
+        evidence._selection(cfg, "P", ["新的结果说明。"])
+    assert len(calls) == 3 and cache.read_bytes() == initial
+
+
+@pytest.mark.parametrize('stage', ['source', 'card'])
+@pytest.mark.parametrize('error', [ModelUnavailable('未配置凭据'), ValueError('模型调用或 JSON 解析失败（TimeoutError）')])
+def test_card_stages_never_retry_credentials_or_transport(tmp_path, monkeypatch, stage, error):
+    cfg = {"roots": {"state": tmp_path}, "summary": {}}
+    calls = []
+    def unavailable(*args, **kwargs):
+        calls.append(True)
+        raise error
+    target = evidence if stage == 'source' else publication
+    monkeypatch.setattr(target, 'complete_json', unavailable)
+    with pytest.raises(type(error), match=str(error)):
+        if stage == 'source':
+            evidence._selection(cfg, 'P', ['原始结果记录。'])
+        else:
+            publication._choose(cfg, [{'id': 'P', 'name': '项目', 'stage': '核对',
+                                      'overview': '原始项目介绍。', 'results': [], 'experiments': []}])
+    assert len(calls) == 1

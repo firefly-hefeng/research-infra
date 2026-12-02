@@ -176,7 +176,9 @@ python3 -m venv .venv
 python -m research_weekly.cli --config config.server.json refresh-project-cards
 ```
 
-默认模式 `extractive` 使用表内原文和确定的选取顺序，适合本地和离线维护。使用模型选编时设置 `project_cards.mode` 为 `api`，或在上方命令后追加 `--mode api`。两步共用 `summary` 中的 API 配置，可在 `project_cards` 覆盖 `api_base`、`model`、`api_key_env`、`timeout_seconds` 和 `max_tokens`。远程调用沿用材料共享设置，另需 `summary.allow_remote_project_cards: true`。盘点阶段从登记目录的团队摘录中选原句，卡片阶段只从同版工作簿中选综述和结果。程序检查返回的编号，数字、阶段、实验与曲线点均来自原始记录。`--force` 可要求重新选编。
+默认模式 `extractive` 使用表内原文和确定的选取顺序，适合本地和离线维护。使用模型选编时设置 `project_cards.mode` 为 `api`，或在上方命令后追加 `--mode api`。两步默认继承 `summary` 中的 API 配置，可在 `project_cards` 单独覆盖 `api_base`、`model`、`api_key_env`、`timeout_seconds`、`max_tokens`、`thinking` 和 `reasoning_effort`，不影响周报设置。远程调用沿用材料共享设置，另需 `summary.allow_remote_project_cards: true`。
+
+盘点阶段从登记目录的团队摘录中选原句，卡片阶段从同版工作簿中选综述和结果，再生成附带原句依据的通俗说明。程序检查事实编号、逐字引用、数字和限制，阶段、实验与曲线点仍来自原始记录。格式或证据校验失败时最多纠正重试两次，明确反馈错误与合法编号；仍失败则保留原发布版并报告项目编号。凭据或网络故障直接停止。`--force` 可要求重新选编。DeepSeek 的简短卡片可独立配置 `thinking: {"type":"disabled"}`、`reasoning_effort: "low"`、`max_tokens: 4096`；这些设置不关闭任何证据校验。
 
 `GET /progress/api/team/project-cards` 返回工作簿的 SHA-256 版本及项目清单。图片地址绑定同版工作簿及图片内容。图表使用 SVG，精确值以表格呈现，PNG/JPEG 原图随工作簿保存。已发布旧版工作簿仍支持读取明确归并的题项，运行刷新后即可获得完整卡片。后台读取和更新由 `project_card_inventory.py`、`project_cards.py` 和 `project_card_edition.py` 负责。
 
