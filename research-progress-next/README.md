@@ -10,11 +10,11 @@
 | --- | --- |
 | `/progress/api/lab-review` | 成员直接阅读校审稿，按“实验室核心结论 → 研究主题 → 成员证据”三级金字塔导读逐层核对。Agent 在同一飞书会话加 `?format=json`，或加 `?format=json&version=auto` 阅读新材料的自动稿；引文按来源 ID 核对。 |
 | `/progress/direction-methods` | 六类算法卡片先显示简述和方向/方法数，展开后看稳定方向 ID 与具体算法；方向总索引默认折叠，带 `q` 搜索时自动展开。方向详情的方法条目先显示状态和名称，展开核对结果、指标、对照、范围与证据。 |
-| `/progress/#team` | 在项目目录上方按落地层级、所属板块或流程阶段筛选，也可展开「最近实验」进入记录本。项目卡展示实验介绍、方法和结果。「报告与复盘」可查原始记录，链接 `#team?week=2026-W42&section=weekly` 可直接分享某周的周报区 |
+| `/progress/#team` | 项目目录上方先列出落地层级，下一行可按所属板块和当前流程阶段筛选。展开「最近实验」可进入记录本。项目卡展示实验介绍、方法和结果。「报告与复盘」可查原始记录，链接 `#team?week=2026-W42&section=weekly` 可直接分享某周的周报区 |
 | `/progress/#notebooks` | 在实验列表筛选、分页、勾选两项对比。详情分为指标、参数、产物、执行信息。打开成员记录本可查看 MLflow 运行、服务器日志曲线和手记。 |
 | `/progress/#knowledge?article=mlflow` | [MLflow 使用指南](deploy/knowledge/mlflow.md)集中说明团队训练接入、公司工作台入口、服务器自带的 Assistant skills 和维护文档。 |
 | `/progress/#research` | 首屏直接展示各项实验的结论、指标、评测条件与证据。可筛选方向，按项目、指标或负责人搜索。点标题定位到该条结果，点「整体研究情况与方向目录」进入 `#research?section=directions`。 |
-| `/progress/api/research-results`、`/progress/api/research-results/report.md`、`/progress/api/research-results/evidence.zip` | 同一审阅版的总览、完整文字报告和可下载的证据索引。压缩包中包含全量 JSON 和报告。由进度服务读取，沿用团队报告的共享权限。 |
+| `/progress/api/research-results`、`/progress/api/research-results/report.md`、`/progress/api/research-results/evidence.zip` | 总览标出人工审阅版或 Agent 自动整理版。项目详情和原图按链接中的版次读取，报告与证据包取下载时服务器指向的当前版。压缩包内有全量 JSON 和报告。由进度服务读取，沿用团队报告的共享权限。 |
 | `/progress/#daily` | 在线填写或上传 Markdown、TXT、CSV、Word、Excel、PowerPoint 或有文本的 PDF，可同时选择多个附件 |
 | `/progress/#upload` | 上传周报文件，扩展名不限。可以下载所选成员和周次对应的 Markdown 模板 |
 
@@ -163,7 +163,7 @@ python3 -m venv .venv
 
 ### 从飞书快照更新项目卡
 
-1. 团队在飞书「模型能力主表」维护项目编号、分类、阶段、版本和主力。刷新指定源视图，待全部行加载后，用 `research_weekly.sync_team_framework export --url <源视图> --out <快照文件>` 导出。同一视图打开多次时，加 `--tab-id <刚刷新的标签页编号>`，避免读取休眠页面中的旧分类。用 `python -m research_weekly.sync_team_framework install --config config.server.json --file <快照文件>` 安装。页面保留主表登记的顺序。
+1. 团队在飞书「模型能力主表」维护项目编号、分类、阶段、版本和主力。刷新指定源视图，待全部行加载后，用 `python -m research_weekly.sync_team_framework export --url <源视图> --out <快照文件>` 导出。同一视图打开多次时，加 `--tab-id <刚刷新的标签页编号>`，避免读取休眠页面中的旧分类。用 `python -m research_weekly.sync_team_framework install --config config.server.json --file <快照文件>` 安装。页面保留主表登记的顺序。
 2. 节点采集器按注册目录读取实验清单、测量和可共享的结果说明。中心盘点程序合并已发布的成果目录、电子实验记录本和节点观测库。来源与正式项目的对应关系有歧义时，维护人员先在盘点表核对归属。项目用正式编号关联，实验用项目内的实验编号去重。
 3. 在进度服务目录执行下方命令。盘点程序保留原有工作表，生成「项目卡片」「卡片实验」「卡片指标」「卡片图表」，将原图分块保存在隐藏工作表「卡片图像」。卡片程序读取整份候选工作簿，校验项目、实验、数据行和图像后切换版本。两个阶段共用一次刷新锁。输入相同时沿用上次版本，生成失败时继续提供已发布的工作簿。
 4. 打开团队进度总览。筛选项目或在卡片内浏览实验、图表及条件。维护人员可在独立入口核对同版 Excel。阶段或主力有误时修订飞书，实验或指标有误时修订相应登记或来源文件，再同步并刷新。

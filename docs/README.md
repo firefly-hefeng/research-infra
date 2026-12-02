@@ -1,5 +1,18 @@
 # 文档索引与版本责任
 
+## 设计规范
+
+从[平台总体设计](design/README.md)了解四个中心怎样协作。要核对某个页面的字段、数据来源或更新流程，可以直接打开对应分册。
+
+| 中心 | 子模块设计 |
+| --- | --- |
+| [数据管理](design/data/README.md) | [目录与资料卡](design/data/catalog.md) · [资料接收与发布](design/data/intake.md) · [共享存储与冷盘](design/data/storage.md) · [飞书数据台账](design/data/ledger.md) |
+| [文献管理](design/papers/README.md) | [收录与全文归档](design/papers/collection.md) · [发现、专题与收藏](design/papers/discovery.md) · [研究问题与文献初筛](design/papers/screen.md) · [论文阅读与解读](design/papers/reading.md) |
+| [进度管理](design/progress/README.md) | [进度总览与项目卡](design/progress/taxonomy.md) · [电子实验记录本原稿](../research-progress-next/docs/eln-design.md) · [成果管理与交付](design/progress/results.md) · [日报、周报与团队复盘](design/progress/reports.md) · [项目盘点与工作簿发布](design/progress/evidence.md) |
+| [计算资源管理](design/compute/README.md) | [节点与资源快照](design/compute/snapshot.md) · [GPU 进程与账号](design/compute/accounts.md) · [历史采样与使用报告](design/compute/history.md) |
+
+## 使用与维护
+
 | 要解决的问题 | 现行入口 | 维护约定 |
 | --- | --- | --- |
 | 算法项目怎样留下可查证的结果，数据与模型怎样入库复用 | [科研算法管理与数据、模型入库手册](design/research-asset-workflow.md) | 项目负责人核实实验依据，资料维护人核实资产版本、许可和正式卡，管理员核对指定内容的发布回执。 |
