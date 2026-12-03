@@ -473,23 +473,33 @@ const teamHierarchy = (() => {
   function projectIntroduction(project) {
     const plain=project.reading || {};
     const article=node('article',undefined,'project-article');
-    // The introduction explains the project. Detailed experiments, metrics and
-    // evidence keep their own tabs; never pad the prose by repeating those records.
-    const sections=[
-      ['这个项目做什么',[plain.overview?.text || simpleText(project.overview)],'项目目标尚未登记。'],
-      ['采用的方法',project.methods,'采用的方法尚未登记。'],
-      ['最近做了什么',[plain.progress?.text || simpleText(project.progress)],'近期进展尚未登记。'],
-      ['做到了什么',[plain.result?.text || simpleText(project.results?.[0])],'尚未登记可确认的实验结果。'],
-      ['还差什么',plain.limitation?.text ? [plain.limitation.text] : project.limitations,'当前限制尚未登记。'],
-      ['接下来做什么',plain.next_step?.text ? [plain.next_step.text] : project.next_steps,'后续计划尚未登记。'],
+    // Article prose is composed against the sources, independently of the short
+    // catalogue fields. Older editions remain readable while their article refreshes.
+    const prose=project.article;
+    const sections=prose ? [
+      [null,[prose.overview?.text]],
+      ['当前进展',[prose.progress?.text]],
+      ['后续计划',[prose.next_step?.text]],
+    ] : [
+      [null,[plain.overview?.text || simpleText(project.overview),...(project.methods || [])]],
+      ['当前进展',[plain.progress?.text || simpleText(project.progress),
+        plain.result?.text || simpleText(project.results?.[0]),
+        ...(plain.limitation?.text ? [plain.limitation.text] : project.limitations || [])]],
+      ['后续计划',plain.next_step?.text ? [plain.next_step.text] : project.next_steps],
     ];
-    for (const [title,values,missing] of sections) {
-      const section=node('section',undefined,'project-article-section');
-      section.append(node('h2',title));
-      const paragraphs=[...new Set((values || []).filter(Boolean))];
-      for (const text of paragraphs.length ? paragraphs : [missing]) section.append(node('p',text));
+    const seen=new Set();
+    for (const [title,values] of sections) {
+      const paragraphs=(values || []).filter(v=>typeof v==='string')
+        .flatMap(v=>v.split(/\n\s*\n/)).map(v=>v.trim())
+        .filter(v=>v && !seen.has(v) && seen.add(v));
+      if (!paragraphs.length) continue;
+      const section=node(title ? 'section' : 'div',undefined,
+        title ? 'project-article-section' : 'project-article-opening');
+      if (title) section.append(node('h2',title));
+      for (const text of paragraphs) section.append(node('p',text));
       article.append(section);
     }
+    if (!article.childElementCount) article.append(node('p','暂无项目介绍。','muted'));
     return article;
   }
 
@@ -539,10 +549,11 @@ const teamHierarchy = (() => {
     if (!panels.results.childElementCount) panels.results.append(node('p','尚未登记可展示的结果与图表。','muted'));
     panels.resources.append(storageSection(project.storage,project.resources));
     panels.sources.append(resultEvidence(project));
-    if (Object.keys(plain).length) {
+    const explanation=[...Object.values(plain),...Object.values(project.article || {})];
+    if (explanation.length) {
       const original=node('details',undefined,'card-source-coverage');
       original.append(node('summary','查看这段说明的原始依据'));
-      const quotes=new Set(Object.values(plain).flatMap(v=>(v?.evidence || []).map(e=>e.quote)).filter(Boolean));
+      const quotes=new Set(explanation.flatMap(v=>(v?.evidence || []).map(e=>e.quote)).filter(Boolean));
       for (const quote of quotes) original.append(node('blockquote',quote));
       panels.sources.append(original);
     }

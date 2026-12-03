@@ -14,6 +14,25 @@ from research_weekly.team_inventory import FILENAME
 from research_weekly.model_api import ModelOutputError, ModelUnavailable
 
 
+def _with_article(reply, facts):
+    """Supply valid provider prose in tests focused on other publishing behavior."""
+    article = {}
+    for field, groups in (("overview", ("overview:", "methods:")),
+                          ("progress", ("progress:", "results:", "limitation:"))):
+        fact = next(((identity, text) for identity, text in facts.items()
+                     if identity.startswith(groups) and len(text.strip()) >= 4), None)
+        if fact:
+            article[field] = {"text": fact[1], "fact_ids": [fact[0]]}
+    return {**reply, "article": article}
+
+
+def _set_editor(monkeypatch, complete):
+    def provider(settings, messages, **kwargs):
+        return _with_article(complete(settings, messages, **kwargs),
+                             json.loads(messages[1]["content"])["facts"])
+    monkeypatch.setattr(publication, "complete_json", provider)
+
+
 def test_two_stages_commit_one_revision_and_recover(tmp_path, monkeypatch):
     row = dict(id="AD-TEST", name="模型迁移", section="工程", stage="核验", version="v1", members=[], purpose="验证迁移前后的模型输出是否一致。",
                result="完成一次对照实验。", limit="只比较公开录音。", next="复核另一版本。")
@@ -31,7 +50,7 @@ def test_two_stages_commit_one_revision_and_recover(tmp_path, monkeypatch):
     def invalid(*args, **kwargs):
         failures.append(True)
         return {"overview": [3], "results": []}
-    monkeypatch.setattr(publication, "complete_json", invalid)
+    _set_editor(monkeypatch, invalid)
     with pytest.raises(ValueError, match="项目 AD-TEST.*共 3 次.*编号"):
         publication.refresh_cards(cfg, mode="api")
     assert len(failures) == 3
@@ -41,7 +60,7 @@ def test_two_stages_commit_one_revision_and_recover(tmp_path, monkeypatch):
     def valid(settings, messages, *, purpose):
         calls.append(purpose)
         return {"overview": [0], "results": []}
-    monkeypatch.setattr(publication, "complete_json", valid)
+    _set_editor(monkeypatch, valid)
     second = publication.refresh_cards(cfg, mode="api")
     assert published["revision"] != second["revision"]
     assert publication.apply_edition(cfg, build_cards(path))["editor"] == "api"
@@ -113,7 +132,7 @@ def test_api_reads_only_its_stage_on_a_loopback_provider(tmp_path, monkeypatch):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             payload = json.loads(request["messages"][-1]["content"])
             calls.append(payload)
-            selection = {"items": [0]} if "候选原文" in payload else {"overview": [0], "results": [0]}
+            selection = {"items": [0]} if "候选原文" in payload else _with_article({"overview": [0], "results": [0]}, payload["facts"])
             response = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(selection)}}]}
             self.send_response(200)
             self.end_headers()
@@ -182,7 +201,7 @@ def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch
             for item in reply["reading"].values():
                 item["fact_ids"] = [entry["fact_id"] for entry in item.pop("evidence")]
         return reply
-    monkeypatch.setattr(publication, "complete_json", editor)
+    _set_editor(monkeypatch, editor)
     publication.refresh_cards(cfg, mode="api")
     payload = publication.apply_edition(cfg, build_cards(tmp_path / "team-inventory" / FILENAME))
     project = payload["projects"][0]
@@ -210,10 +229,10 @@ def test_expanded_paragraph_keeps_full_evidence_without_a_minimum_length(tmp_pat
             field: {'text': body if field == 'result' else fact,
                     'fact_ids': [('results' if field == 'result' else field) + ':0']}
             for field, fact in originals.items()}}
-    monkeypatch.setattr(publication, 'complete_json', complete)
+    _set_editor(monkeypatch, complete)
     cfg = {'roots': {'state': tmp_path}, 'summary': {}}
     selected = publication._choose(cfg, [project])['P']
-    assert set(selected) == {'overview', 'results', 'reading'}
+    assert set(selected) == {'overview', 'results', 'reading', 'article'}
     assert set(selected['reading']) == set(originals)
     assert selected['reading']['result']['text'] == body
     assert selected['reading']['progress']['text'] == '已完成迁移。'
@@ -241,13 +260,14 @@ def test_previous_short_prose_edition_is_rebuilt_without_changing_workbook(tmp_p
         calls.append(True)
         return {'overview': [0], 'results': [], 'reading': {'overview': {
             'text': expanded, 'fact_ids': ['overview:0']}}}
-    monkeypatch.setattr(publication, 'complete_json', complete)
+    _set_editor(monkeypatch, complete)
     first = publication.refresh_cards(cfg, mode='api')
     workbook = tmp_path / 'team-inventory' / FILENAME
     original = workbook.read_bytes()
     edition = tmp_path / 'project-card-editions' / (first['revision'] + '.json')
     prior = json.loads(edition.read_text())
-    prior['editor_version'] = 5
+    prior['editor_version'] = 6
+    prior['selections']['P'].pop('article')
     prior['selections']['P']['reading']['overview']['text'] = '检查搬迁结果。'
     edition.write_text(json.dumps(prior))
     choice = next((tmp_path / 'project-card-reading-choices').glob('*.json'))
@@ -303,7 +323,7 @@ def test_card_retries_bad_indices_and_ungrounded_reading_then_publishes(tmp_path
         return {"overview": [0], "results": [], "reading": {"overview": {
             "text": "看看换了机器，得到的结果是否一样。",
             "evidence": [{"fact_id": "overview:0", "quote": row["purpose"]}]}}}
-    monkeypatch.setattr(publication, "complete_json", complete)
+    _set_editor(monkeypatch, complete)
     assert publication.refresh_cards(cfg, mode="api")["status"] == "published"
     assert len(calls) == 3
     assert calls[1]["可选编号"] == {"overview": [0], "results": []}
@@ -377,7 +397,7 @@ def test_card_number_retry_passes_field_and_exact_numeric_allowlist(tmp_path, mo
         return {'overview': [], 'results': [0], 'reading': {'result': {
             'text': '增益 1.73%，尚未验证新中心。' if len(calls) == 1 else '增益 0.0173，尚未验证新中心。',
             'evidence': [{'fact_id': 'results:0', 'quote': fact}]}}}
-    monkeypatch.setattr(publication, 'complete_json', complete)
+    _set_editor(monkeypatch, complete)
     selected = publication._choose({'summary': {}, 'roots': {'state': tmp_path}}, [project])
     assert len(calls) == 2
     assert "reading.result" in calls[1]['校验错误']
@@ -404,7 +424,7 @@ def test_successful_project_cache_survives_later_failure_without_partial_publica
         pid = text["project_id"]
         calls.append(pid)
         return {"overview": [999] if pid == "Q" and fail_second else [0], "results": []}
-    monkeypatch.setattr(publication, "complete_json", complete)
+    _set_editor(monkeypatch, complete)
     with pytest.raises(ValueError, match="项目 Q.*共 3 次"):
         publication.refresh_cards(cfg, mode="api")
     assert calls == ["P", "Q", "Q", "Q"]
@@ -429,7 +449,7 @@ def test_reading_cache_binds_input_model_options_and_force(tmp_path, monkeypatch
     def complete(settings, messages, **kwargs):
         calls.append(True)
         return {"overview": [0], "results": []}
-    monkeypatch.setattr(publication, "complete_json", complete)
+    _set_editor(monkeypatch, complete)
     publication._choose(cfg, [project])
     publication._choose(cfg, [project])
     assert len(calls) == 1
@@ -447,7 +467,7 @@ def test_reading_cache_binds_input_model_options_and_force(tmp_path, monkeypatch
     assert len(list((tmp_path / "project-card-reading-choices").glob("*.json"))) == 1
 
 
-@pytest.mark.parametrize("corruption", ["indices", "evidence", "oversized"])
+@pytest.mark.parametrize("corruption", ["indices", "evidence", "oversized", "missing_article"])
 def test_reading_cache_is_bounded_and_revalidated(tmp_path, monkeypatch, corruption):
     cfg = {"roots": {"state": tmp_path}, "summary": {}}
     project = {"id": "P", "name": "项目", "stage": "验证", "overview": "核对模型结果。",
@@ -457,7 +477,7 @@ def test_reading_cache_is_bounded_and_revalidated(tmp_path, monkeypatch, corrupt
         calls.append(True)
         return {"overview": [0], "results": [], "reading": {"overview": {
             "text": "检查模型的结果。", "evidence": [{"fact_id": "overview:0", "quote": project["overview"]}]}}}
-    monkeypatch.setattr(publication, "complete_json", complete)
+    _set_editor(monkeypatch, complete)
     publication._choose(cfg, [project])
     path = next((tmp_path / "project-card-reading-choices").glob("*.json"))
     cache = json.loads(path.read_text())
@@ -465,6 +485,8 @@ def test_reading_cache_is_bounded_and_revalidated(tmp_path, monkeypatch, corrupt
         cache["selection"]["overview"] = [999]
     elif corruption == "evidence":
         cache["selection"]["reading"]["overview"]["evidence"][0]["quote"] = "编造结果不能命中缓存。"
+    elif corruption == "missing_article":
+        cache["selection"].pop("article")
     else:
         cache["padding"] = "X" * (256 * 1024)
     path.write_text(json.dumps(cache))
@@ -503,7 +525,7 @@ def test_card_retries_missing_overview_result_and_technical_body(tmp_path, monke
             reading['overview'] = item('overview')
             reading['result'] = item('result', facts['result'] if len(calls) == 2 else '旧方法在旧数据中通过检查，还需验证新数据。')
         return {'overview': [0], 'results': [0], 'reading': reading}
-    monkeypatch.setattr(publication, 'complete_json', complete)
+    _set_editor(monkeypatch, complete)
     selection = publication._choose({'summary': {}, 'roots': {'state': tmp_path}}, [project])['P']
     assert len(calls) == 3
     assert "缺少 ['overview', 'result']" in calls[1]['校验错误']
@@ -525,7 +547,7 @@ def test_reading_fact_ids_restore_full_originals_and_revalidate_cache(tmp_path, 
             "text": "同批 7 条输入得到相同结果，还需检查新数据。",
             "fact_ids": ["results:0", "results:404"] if len(calls) == 1 else ["results:0", "results:1"]}}}
 
-    monkeypatch.setattr(publication, "complete_json", complete)
+    _set_editor(monkeypatch, complete)
     cfg = {"summary": {}, "roots": {"state": tmp_path}}
     selected = publication._choose(cfg, [project])
     assert len(calls) == 2
@@ -596,9 +618,158 @@ def test_technical_progress_requires_daily_language_while_quote_remains_verbatim
             'overview': {'text': project['overview'], 'evidence': [{'fact_id': 'overview:0', 'quote': project['overview']}]},
             'progress': {'text': original if len(calls) == 1 else plain,
                          'evidence': [{'fact_id': 'progress:0', 'quote': original}]}}}
-    monkeypatch.setattr(publication, 'complete_json', complete)
+    _set_editor(monkeypatch, complete)
     selection = publication._choose({'summary': {}, 'roots': {'state': tmp_path}}, [project])['P']
     assert len(calls) == 2
     assert 'reading.progress' in calls[1]['校验错误'] and '日常语言' in calls[1]['校验错误']
     assert selection['reading']['progress']['text'] == plain
     assert selection['reading']['progress']['evidence'][0]['quote'] == original
+
+
+def test_article_combines_sourced_methods_and_conditions_without_extra_card_fields(tmp_path, monkeypatch):
+    project = {'id': 'P', 'name': '录音检查', 'stage': '验证', 'overview': '检查两种声音模型能否帮助区分录音。',
+               'methods': ['Whisper 与 Pengi 处理同一批录音，再按预先设定的规则比较。'],
+               'progress': '已经比较了同一批录音。', 'results': ['这批录音中结果相同，尚未检验其他来源。'],
+               'limitations': ['尚未检验其他来源。'], 'next_steps': ['用其他来源录音检验。'], 'experiments': [],
+               'resources': {'datasets': [{'name': '登记数据'}]}, 'metrics': [{'value': 0}],
+               'figures': [], 'coverage': '仅登记项目目录'}
+    opening = ('这个项目检查两种声音模型能否帮助区分录音。\n\n'
+               '使用 Whisper 和 Pengi 处理同一批录音，再按预先设定的规则进行比较。')
+    def complete(settings, messages, **kwargs):
+        facts = json.loads(messages[1]['content'])['facts']
+        assert facts['methods:0'] == project['methods'][0]
+        return {'overview': [0], 'results': [0], 'reading': {
+            'overview': {'text': project['overview'], 'fact_ids': ['overview:0']},
+            'progress': {'text': project['progress'], 'fact_ids': ['progress:0']},
+            'result': {'text': project['results'][0], 'fact_ids': ['results:0']},
+            'limitation': {'text': project['limitations'][0], 'fact_ids': ['limitation:0']},
+            'next_step': {'text': project['next_steps'][0], 'fact_ids': ['next_step:0']}},
+            'article': {
+                'overview': {'text': opening, 'fact_ids': ['overview:0', 'methods:0']},
+                'progress': {'text': '已经比较同一批录音，结果相同。尚未检验其他来源。',
+                             'fact_ids': ['progress:0', 'results:0', 'limitation:0']},
+                'next_step': {'text': '用其他来源的录音继续检验。', 'fact_ids': ['next_step:0']}}}
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    cfg = {'roots': {'state': tmp_path}, 'summary': {}}
+    selection = publication._choose(cfg, [project])['P']
+    assert selection['article']['overview']['text'] == opening
+    assert selection['article']['overview']['evidence'] == [
+        {'fact_id': 'overview:0', 'quote': project['overview']},
+        {'fact_id': 'methods:0', 'quote': project['methods'][0]}]
+    payload = {'revision': 'a' * 64, 'projects': [project]}
+    edition = publication._edition_path(cfg, payload['revision'])
+    edition.parent.mkdir(parents=True)
+    edition.write_text(json.dumps({'revision': payload['revision'], 'mode': 'api', 'selections': {'P': selection}}))
+    published = publication.apply_edition(cfg, payload)['projects'][0]
+    assert {key: published[key] for key in project} == project
+    assert published['article'] == selection['article'] and published['reading'] == selection['reading']
+    assert 'article' not in project and 'reading' not in project
+    # Older editions are still readable and do not pretend to contain a new article.
+    selection.pop('article')
+    edition.write_text(json.dumps({'revision': payload['revision'], 'mode': 'api', 'selections': {'P': selection}}))
+    legacy = publication.apply_edition(cfg, payload)['projects'][0]
+    assert 'article' not in legacy and legacy['reading'] == selection['reading']
+
+
+def test_article_allows_eight_conditions_and_six_exact_numbers_but_not_extra_ones():
+    facts = {f'results:{i}': f'第{i}次比较使用已登记的不同批次，结果只用于本次检查。' for i in range(6)}
+    facts.update({'results:6': '这次先检查文件是否能读取，再检查输入内容是否完整，最后才比较两种处理方式的输出；这些步骤都只用于当前批次。',
+                  'limitation:0': '尚未检查其他来源的录音；不同批次的结果不能合并，也不能据此认定实际使用效果。'})
+    body = '\n\n'.join(facts.values())
+    assert 220 < len(body) <= 1200
+    item = {'text': body, 'evidence': [{'fact_id': key, 'quote': value} for key, value in facts.items()]}
+    assert publication._validate_article({'progress': item}, facts)['progress'] == item
+    with pytest.raises(ValueError, match=r'article.progress.*数字过多'):
+        publication._validate_article({'progress': {**item, 'text': body + '重复第0次。'}}, facts)
+    with pytest.raises(ValueError, match=r'article.progress.*原文以外的数字'):
+        publication._validate_article({'progress': {**item, 'text': '8次比较尚未完成。'}}, facts)
+    facts['results:7'] = '另有一项已登记的核对工作。'
+    with pytest.raises(ValueError, match=r'article.progress.*一到八条'):
+        publication._validate_article({'progress': {**item, 'evidence': item['evidence'] + [
+            {'fact_id': 'results:7', 'quote': facts['results:7']}]}}, facts)
+
+
+@pytest.mark.parametrize('change,error', [
+    ({'text': '结果已经全面验证。'}, '限制'),
+    ({'text': '原始说明' * 301}, '1200'),
+    ({'text': '尚未核对 https://example.com/path'}, '路径'),
+    ({'evidence': [{'fact_id': 'results:1', 'quote': '尚未检查其他来源。'}]}, '引文'),
+    ({'evidence': [{'fact_id': 'results:0', 'quote': '尚未检查其他来源。'}] * 2}, '重复'),
+    ({'evidence': [{'fact_id': 'results:0', 'quote': '结果不能作为临床依据。'}]}, '引文'),
+])
+def test_article_rejects_changed_sources_limits_and_unbounded_text(change, error):
+    fact = '尚未检查其他来源。'
+    item = {'text': fact, 'evidence': [{'fact_id': 'results:0', 'quote': fact}]}
+    with pytest.raises(ValueError, match=error):
+        publication._validate_article({'progress': {**item, **change}}, {'results:0': fact})
+
+
+def test_article_requires_existing_topics_but_never_invents_a_follow_up():
+    facts = {'overview:0': '核对录音在不同环境中的结果。', 'methods:0': '使用相同输入做比较。',
+             'results:0': '同一批输入结果相同。', 'next_step:0': '继续探索。'}
+    text = {'overview': [facts['overview:0']], 'results': [facts['results:0']], 'facts': facts}
+    article = {'overview': {'text': facts['overview:0'], 'fact_ids': ['overview:0']},
+               'progress': {'text': facts['results:0'], 'fact_ids': ['results:0']}}
+    reply = {'overview': [0], 'results': [0], 'article': article}
+    assert set(publication._validate_selection(reply, text, require_article=True)['article']) == {'overview', 'progress'}
+    with pytest.raises(ValueError, match=r'article.*缺少.*progress'):
+        publication._validate_selection({**reply, 'article': {'overview': article['overview']}}, text, require_article=True)
+    with pytest.raises(ValueError, match=r'article.next_step.*只能引用 next_step'):
+        publication._validate_selection({**reply, 'article': {**article, 'next_step': article['progress']}}, text)
+    with pytest.raises(ValueError, match='栏目无效'):
+        publication._validate_selection({**reply, 'article': {**article, 'results': article['progress']}}, text)
+    legacy = {'overview': [0], 'results': [0]}
+    assert publication._validate_selection(legacy, text) == legacy
+    with pytest.raises(ValueError, match=r'article.*不能只返回 reading'):
+        publication._validate_selection(legacy, text, require_article=True)
+
+
+def test_missing_article_retries_then_keeps_previous_published_edition_on_exhaustion(tmp_path, monkeypatch):
+    row = dict(id='P', name='迁移核对', section='工程', stage='验证', version='', members=[],
+               purpose='核对迁移前后的结果。', result='', limit='', next='')
+    monkeypatch.setattr(inventory.team_framework, 'read', lambda cfg: {
+        'state': 'ready', 'observed_at': '2026-12-02', 'levels': [{'label': '工程', 'projects': [row]}]})
+    cfg = {'roots': {'state': tmp_path}, 'summary': {'model': 'test'}}
+    calls, missing = [], False
+    def complete(settings, messages, **kwargs):
+        calls.append(json.loads(messages[-1]['content']))
+        response = {'overview': [0], 'results': []}
+        if len(calls) == 1 or missing:
+            return response
+        return _with_article(response, json.loads(messages[1]['content'])['facts'])
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    first = publication.refresh_cards(cfg, mode='api')
+    assert len(calls) == 2 and 'article' in calls[1]['校验错误']
+    workbook = tmp_path / 'team-inventory' / FILENAME
+    original = workbook.read_bytes()
+    editions = {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')}
+    edition = json.loads(next(iter(editions.values())))
+    assert edition['editor_version'] == 7
+    assert edition['selections']['P']['article']
+    missing = True
+    row['purpose'] = '核对新版本的输出。'
+    with pytest.raises(ValueError, match=r'项目 P.*共 3 次.*article'):
+        publication.refresh_cards(cfg, mode='api')
+    assert len(calls) == 5
+    assert workbook.read_bytes() == original
+    assert {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')} == editions
+    assert publication.apply_edition(cfg, build_cards(workbook))['revision'] == first['revision']
+
+
+def test_methods_alone_can_form_article_and_method_updates_invalidate_cache(tmp_path, monkeypatch):
+    project = {'id': 'P', 'name': '录音比较', 'stage': '', 'overview': '', 'results': [], 'experiments': [],
+               'methods': ['用同一批录音比较两种处理方法。']}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        data = json.loads(messages[1]['content'])
+        calls.append(data)
+        return {'overview': [], 'results': [], 'article': {'overview': {
+            'text': data['facts']['methods:0'], 'fact_ids': ['methods:0']}}}
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    cfg = {'roots': {'state': tmp_path}, 'summary': {}}
+    first = publication._choose(cfg, [project])
+    assert publication._choose(cfg, [project]) == first and len(calls) == 1
+    project['methods'] = ['固定输入和比较规则，再检查两种处理方法的输出。']
+    second = publication._choose(cfg, [project])
+    assert len(calls) == 2 and first != second
+    assert second['P']['article']['overview']['evidence'][0]['quote'] == project['methods'][0]

@@ -30,8 +30,9 @@
 .project-article { min-width:0; width:100%; max-width:58rem; margin-inline:auto; color:#29394a; font-size:1rem; line-height:1.9; overflow-wrap:anywhere; }
 .project-article p { margin:0; white-space:pre-line; }
 .project-article p + p { margin-top:1rem; }
+.project-article-opening { padding:.3rem 0 2rem; }
 .project-article-section { padding:2rem 0; margin:0; border-top:1px solid #e1e6ec; }
-.project-article-section:first-of-type { border-top:0; padding-top:.3rem; }
+.project-article-section:first-child { border-top:0; padding-top:.3rem; }
 .project-article-section h2 { margin:0 0 1rem; color:#1d2e42; font-size:1.5rem; line-height:1.45; font-weight:700; letter-spacing:0; }
 @media (max-width:600px) {
   .project-back { margin-bottom:1rem; }
@@ -43,6 +44,7 @@
   .project-detail-actions button { margin-left:0; }
   .project-detail-panel.workbook-body { font-size:.9rem; }
   .project-article { font-size:1rem; line-height:1.9; }
+  .project-article-opening { padding-bottom:1.6rem; }
   .project-article-section { padding:1.6rem 0; }
   .project-article-section h2 { margin-bottom:.85rem; font-size:1.3rem; }
 }

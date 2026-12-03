@@ -31,7 +31,8 @@ def test_review_feedback_changes_only_its_project_cache_and_is_not_evidence(tmp_
     def complete(settings, messages, **kwargs):
         value = json.loads(messages[1]['content']); calls.append(value)
         return {'overview': [0], 'results': [], 'reading': {'overview': {
-            'text': '检查同一批输入的结果。', 'fact_ids': ['overview:0']}}}
+            'text': '检查同一批输入的结果。', 'fact_ids': ['overview:0']}},
+                'article': {'overview': {'text': '检查同一批输入的结果。', 'fact_ids': ['overview:0']}}}
     monkeypatch.setattr(publication, 'complete_json', complete)
     cfg = {'summary': {}, 'roots': {'state': tmp_path}}
     publication._choose(cfg, projects)
@@ -62,7 +63,8 @@ def test_review_feedback_invalidates_published_edition(tmp_path, monkeypatch):
     calls = []
     def complete(settings, messages, **kwargs):
         calls.append(messages)
-        return {'overview': [0], 'results': []}
+        return {'overview': [0], 'results': [], 'article': {'overview': {
+            'text': '检查同一批输入的结果。', 'fact_ids': ['overview:0']}}}
     monkeypatch.setattr(publication, 'complete_json', complete)
     cfg = {'roots': {'state': tmp_path}, 'summary': {'model': 'test'}}
     publication.refresh_cards(cfg, mode='api')

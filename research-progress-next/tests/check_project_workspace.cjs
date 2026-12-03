@@ -22,8 +22,19 @@ const introduction={
   limitation:'当前结果只适用于已登记的录音与评测方式。不同设备的结果不能直接合在一起比较。也还缺少新的独立录音，无法据此判断更多场景中的表现。',
   next:'接下来先补充独立设备录音，再按已登记的方法重新检查。完成后对照原来的结果，说明哪些差异仍然存在。新的检查完成前继续保留当前限制。'
 };
+const articleMethodEvidence='方法原件：使用独立录音核对，不同设备分别记录。';
+const articleProse={
+  overview:{text:introduction.overview+'\n\n'+introduction.method,evidence:[
+    {fact_id:'overview:0',quote:'短句检索准确率验证'},
+    {fact_id:'methods:0',quote:articleMethodEvidence}]},
+  progress:{text:introduction.progress+'\n\n'+introduction.result+' '+introduction.limitation,evidence:[
+    {fact_id:'progress:0',quote:'已完成两套实验条件的核对，正在整理差异。'},
+    {fact_id:'results:0',quote:project.result},
+    {fact_id:'limitation:0',quote:'当前结果只适用于已登记的录音与评测方式。'}]},
+  next_step:{text:introduction.next,evidence:[{fact_id:'next_step:0',quote:'补充独立设备录音后再次检验。'}]}
+};
 const cardWorkbook = {mode:'generated',revision:'test',projects:[
-  {...project,level:'一级落地',overview:'短句检索准确率验证',methods:[introduction.method],
+  {...project,article:articleProse,level:'一级落地',overview:'短句检索准确率验证',methods:[introduction.method],
     progress:'已完成两套实验条件的核对，正在整理差异。',
     limitations:['当前结果只适用于已登记的录音与评测方式。'],next_steps:['补充独立设备录音后再次检验。'],
     reading:{overview:{text:introduction.overview,evidence:[{fact_id:'overview:0',quote:'短句检索准确率验证'}]},
@@ -216,16 +227,42 @@ async function check(browser,width) {
   await detail.getByRole('heading',{level:1,name:other.name,exact:true}).waitFor();
   const incompleteArticle=tabPanel.locator('.project-article');
   await incompleteArticle.getByText('收录的记忆实验',{exact:true}).waitFor();
-  await incompleteArticle.getByText('采用的方法尚未登记。',{exact:true}).waitFor();
-  await incompleteArticle.getByText('近期进展尚未登记。',{exact:true}).waitFor();
-  await incompleteArticle.getByText('尚未登记可确认的实验结果。',{exact:true}).waitFor();
-  await incompleteArticle.getByText('当前限制尚未登记。',{exact:true}).waitFor();
-  await incompleteArticle.getByText('后续计划尚未登记。',{exact:true}).waitFor();
+  assert.deepEqual(await incompleteArticle.locator('p').allTextContents(),['收录的记忆实验'],
+    '旧数据仍应显示已有介绍，不为缺少的方法、结果或计划生成占位段落');
+  assert.equal(await incompleteArticle.getByRole('heading').count(),0);
   assert.equal(await incompleteArticle.locator('.project-article-experiment, .project-article-metrics').count(),0,
     '缺少资料时不应生成实验或指标');
   assert.equal(await incompleteArticle.getByText('设备甲录音',{exact:true}).count(),0);
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='Q2'
+    ? {...other,level:'二级落地',experiments:[]} : item)};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await incompleteArticle.getByText('暂无项目介绍。',{exact:true}).waitFor();
+  assert.deepEqual(await incompleteArticle.locator('p').allTextContents(),['暂无项目介绍。']);
+  assert.equal(await incompleteArticle.getByRole('heading').count(),0,
+    '空项目只应有一条说明，不应出现空的当前进展或后续计划');
+  const {next_step:unusedPlan,...articleWithoutPlan}=articleProse;
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,article:articleWithoutPlan} : item)};
   await page.evaluate(()=>{location.hash='project?id=S20';});
   await checkProjectView();
+  const noPlanArticle=tabPanel.locator('.project-article');
+  await noPlanArticle.getByText(introduction.progress,{exact:true}).waitFor();
+  assert.deepEqual(await noPlanArticle.locator('h2').allTextContents(),['当前进展']);
+  assert.equal(await noPlanArticle.getByText(introduction.next,{exact:true}).count(),0,
+    '正文没有具体计划时，不应从旧的短卡字段补出后续计划');
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>{
+    if(item.id!=='S20') return item;
+    const {article:unusedArticle,...legacy}=item;
+    return legacy;
+  })};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await noPlanArticle.getByRole('heading',{name:'后续计划',exact:true}).waitFor();
+  assert.deepEqual(await noPlanArticle.locator('h2').allTextContents(),['当前进展','后续计划'],
+    '没有独立正文的旧版本也应显示简化后的介绍');
+  for(const text of Object.values(introduction)) await noPlanArticle.getByText(text,{exact:true}).waitFor();
+  cardsPayload=cardWorkbook;
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await noPlanArticle.getByText(introduction.result+' '+introduction.limitation,{exact:true}).waitFor();
   const leaveRequest=holdNextCards();
   try {
     await page.evaluate(()=>{location.hash='project?id=Q2';});
@@ -257,7 +294,8 @@ async function check(browser,width) {
   await selectProjectTab('results');
   const refreshedIntroduction='这次刷新取得的新项目介绍。';
   cardsPayload={...cardWorkbook,revision:'updated-during-refresh',projects:cardWorkbook.projects.map(item=>item.id==='S20'
-    ? {...item,reading:{...item.reading,overview:{...item.reading.overview,text:refreshedIntroduction}}} : item)};
+    ? {...item,reading:{...item.reading,overview:{...item.reading.overview,text:refreshedIntroduction}},
+      article:{...item.article,overview:{...item.article.overview,text:refreshedIntroduction}}} : item)};
   const refreshRequest=holdNextCards();
   try {
     await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
@@ -275,7 +313,8 @@ async function check(browser,width) {
   await returnToProjects();
   const updatedIntroduction='目录刷新后，这个项目已有新的介绍。';
   cardsPayload={...cardWorkbook,revision:'updated-after-return',projects:cardWorkbook.projects.map(item=>item.id==='S20'
-    ? {...item,reading:{...item.reading,overview:{...item.reading.overview,text:updatedIntroduction}}} : item)};
+    ? {...item,reading:{...item.reading,overview:{...item.reading.overview,text:updatedIntroduction}},
+      article:{...item.article,overview:{...item.article.overview,text:updatedIntroduction}}} : item)};
   await page.locator('#team-hierarchy').getByRole('button',{name:'刷新总览'}).click();
   const updatedCard=page.locator('.manual-project[data-project="S20"] a.project-card-link');
   await updatedCard.getByText(updatedIntroduction,{exact:true}).waitFor();
@@ -419,14 +458,17 @@ async function check(browser,width) {
   assert.equal(await detail.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
   assert.equal(await detail.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
   const article=tabPanel.locator('article.project-article');
-  await article.getByRole('heading',{level:2,name:'做到了什么',exact:true}).waitFor();
-  assert.deepEqual(await article.locator('.project-article-section > h2').allTextContents(),
-    ['这个项目做什么','采用的方法','最近做了什么','做到了什么','还差什么','接下来做什么']);
-  assert.deepEqual(await article.locator('.project-article-section > p').allTextContents(),
-    [introduction.overview,introduction.method,introduction.progress,introduction.result,introduction.limitation,introduction.next],
-    '每个主题的完整解释应作为连续段落保留，不截短或拆成实验条目');
-  assert.equal(await article.locator('.project-article-section > :not(h2):not(p)').count(),0,
-    '介绍页各主题只展示标题和普通段落');
+  await article.getByRole('heading',{level:2,name:'当前进展',exact:true}).waitFor();
+  assert.deepEqual(await article.locator('h2').allTextContents(),['当前进展','后续计划']);
+  const opening=article.locator('.project-article-opening');
+  assert.equal(await opening.count(),1);
+  assert.equal(await opening.getByRole('heading').count(),0,'开场直接介绍项目目标和方法，不加重复标题');
+  assert.deepEqual(await opening.locator('p').allTextContents(),[introduction.overview,introduction.method]);
+  assert.deepEqual(await article.locator('p').allTextContents(),
+    [introduction.overview,introduction.method,introduction.progress,introduction.result+' '+introduction.limitation,introduction.next],
+    '独立正文的空行应分成完整段落，不截短、不重排，也不重新拆成六个主题');
+  assert.equal(await article.locator('.project-article-opening > :not(p), .project-article-section > :not(h2):not(p)').count(),0,
+    '介绍页仅展示普通段落和必要的两个小标题');
   assert.equal(await article.locator('h3, dl, table, figure, details, summary, .project-article-experiment, [class*="card-"]').count(),0,
     '实验、指标、图表、卡片与折叠内容应留在后续标签页');
   assert.equal(await article.getByText(adverseResult,{exact:true}).count(),0);
@@ -444,7 +486,7 @@ async function check(browser,width) {
       `主题标题应明显大于正文（${width}px）：标题 ${section.heading}px，正文 ${section.body}px`);
     assert.ok(section.contentHeight<=section.visibleHeight+1,'段落不应被固定高度截断');
   }
-  const articleGeometry=await article.evaluate(element=>[element,...element.querySelectorAll(':scope > .project-article-section')].map(el=>{
+  const articleGeometry=await article.evaluate(element=>[element,...element.querySelectorAll(':scope > .project-article-opening, :scope > .project-article-section')].map(el=>{
     const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
     return {x:rect.x,y:rect.y,width:rect.width,bottom:rect.bottom,borderLeft:style.borderLeftWidth,
       borderRight:style.borderRightWidth,radius:style.borderRadius,shadow:style.boxShadow};
@@ -468,6 +510,7 @@ async function check(browser,width) {
   await references.getByText('这条结果还缺原始记录，需要负责人补充。',{exact:true}).waitFor();
   await tabPanel.getByText('查看这段说明的原始依据',{exact:true}).click();
   await tabPanel.locator('.card-source-coverage blockquote').getByText('短句检索准确率验证',{exact:true}).waitFor();
+  await tabPanel.locator('.card-source-coverage blockquote').getByText(articleMethodEvidence,{exact:true}).waitFor();
   await selectProjectTab('resources');
   const resources=tabPanel.locator('.card-storage');
   await resources.locator('.resource-totals').getByText('1 GiB',{exact:true}).waitFor();
