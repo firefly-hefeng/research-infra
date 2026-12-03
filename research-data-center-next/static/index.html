@@ -18,6 +18,8 @@
   <script src="/agent-context.js" defer></script>
   <script src="/gpu-accounts.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/storage-tree.js" defer></script>
+  <link rel="stylesheet" href="/storage-tree.css">
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -116,7 +118,9 @@
       </section>
       <a id="platform-back" class="platform-back text-link" href="#overview" hidden><svg class="icon"><use href="#i-arrow"/></svg>返回工作台</a>
       <section id="servers" class="platform-view section-anchor" aria-labelledby="servers-title" hidden>
-        <div class="section-heading platform-heading"><div><div class="eyebrow">COMPUTE / 01</div><h2 id="servers-title">服务器资源</h2><p>查看各账号的 GPU 占用、运行任务和服务器负载。</p></div><a class="button button-secondary" href="/docs/compute-guide.html">服务器使用说明<svg class="icon"><use href="#i-arrow"/></svg></a></div>
+        <div class="section-heading platform-heading"><div><div class="eyebrow">COMPUTE / 01</div><h2 id="servers-title">服务器资源</h2><p>查看 GPU、运行任务，以及服务器上的目录和存储占用。</p></div><a class="button button-secondary" href="/docs/compute-guide.html">服务器使用说明<svg class="icon"><use href="#i-arrow"/></svg></a></div>
+        <nav class="storage-tabs" aria-label="服务器资源视图"><button type="button" id="server-compute-tab" aria-pressed="true" aria-controls="server-compute-panel">算力与运行</button><button type="button" id="server-storage-tab" aria-pressed="false" aria-controls="storage-panel">存储文件树</button></nav>
+        <div id="server-compute-panel">
         <div class="platform-observation"><p id="servers-observed" role="status">正在读取服务器观察快照…</p><button id="servers-refresh" class="text-link" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新快照</button></div>
         <section class="gpu-accounts-panel" aria-labelledby="gpu-accounts-title">
           <header class="gpu-section-heading"><h3 id="gpu-accounts-title">按账号查看 GPU</h3><p>按服务器登录名汇总。展开一行可查看服务器、显卡和正在运行的任务。</p></header>
@@ -136,6 +140,31 @@
         <div id="servers-grid" class="servers-grid" aria-live="polite"><p class="platform-empty">服务器观察尚未载入。</p></div>
         <p class="platform-footnote">数值来自带时间的观察快照。不可达或过期时仍可能保留旧值；资源空闲不代表已为你预留。</p>
         <div class="platform-related"><a href="/docs/compute-guide.html">如何登录与选择机器<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/progress/#daily">记录本次研究进度<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/docs/progress-guide.html">科研进度使用说明<svg class="icon"><use href="#i-book"/></svg></a></div>
+        </div>
+        <section id="storage-panel" class="storage-panel" aria-labelledby="storage-title" hidden>
+          <header class="storage-heading"><div><h3 id="storage-title">文件存在哪里，空间用在哪里</h3><p>复用团队进度的目录统计，按需补齐文件明细。</p></div><button type="button" class="button button-secondary" id="storage-refresh">刷新结果</button></header>
+          <p class="storage-notice" id="storage-coverage" role="status">正在读取目录清单…</p>
+          <div class="storage-layout">
+            <aside class="storage-roots" aria-label="已登记的存储目录">
+              <label for="storage-node">存储位置</label><select id="storage-node"><option value="">全部位置</option><option value="shared">共享盘 · 两台服务器共用</option><option value="101">101 · 本地磁盘</option><option value="47">47 · 本地磁盘</option><option value="local">本地演示</option></select>
+              <label class="sr-only" for="storage-root-search">搜索已登记路径或项目</label><input id="storage-root-search" type="search" placeholder="搜索路径或项目编号">
+              <p id="storage-root-count" class="storage-small"></p><div id="storage-root-list"></div>
+            </aside>
+            <div class="storage-browser" aria-busy="false">
+              <div id="storage-selection" class="storage-empty">选择左侧目录，查看文件和空间占用。</div>
+              <div id="storage-detail" hidden>
+                <div class="storage-path-line"><nav id="storage-breadcrumbs" aria-label="当前目录"></nav><button type="button" id="storage-copy" class="text-link">复制路径</button></div>
+                <p id="storage-full-path" class="storage-full-path"></p>
+                <div id="storage-metrics" class="storage-metrics"></div>
+                <div class="storage-directory-tools"><div><p id="storage-observed"></p><p id="storage-job" role="status"></p></div><button id="storage-scan" type="button" class="button button-primary">补扫此目录</button></div>
+                <div class="storage-file-tools"><label class="sr-only" for="storage-file-search">筛选当前层名称</label><input id="storage-file-search" type="search" placeholder="筛选当前层文件名"><label>排序 <select id="storage-sort"><option value="size">实际占用</option><option value="name">名称</option><option value="modified">修改时间</option></select></label></div>
+                <div class="storage-table-wrap"><table class="storage-table"><thead><tr><th>名称</th><th>实际占用</th><th>文件大小</th><th>修改时间 / 所有者</th><th>扫描状态</th></tr></thead><tbody id="storage-entries"></tbody></table></div>
+                <div class="storage-pagination"><span id="storage-page-info"></span><div><button type="button" id="storage-prev">上一页</button><button type="button" id="storage-next">下一页</button></div></div>
+                <p class="storage-small">部分扫描的容量是已扫描部分的下限。文件大小与实际占用可能因稀疏文件、硬链接而不同。补扫子目录不会改写父目录旧的汇总值，请留意各自的更新时间。</p>
+              </div>
+            </div>
+          </div>
+        </section>
       </section>
       <section id="literature" class="platform-view section-anchor" aria-labelledby="literature-title" hidden>
         <div class="section-heading platform-heading"><div><div class="eyebrow">LITERATURE / 03</div><h2 id="literature-title" tabindex="-1">资源参考索引</h2><p>把已有资料里的参考文献、官方说明和来源页面连在一起。</p></div><a class="button button-secondary" href="/docs/literature-guide.html">文献管理使用说明<svg class="icon"><use href="#i-arrow"/></svg></a></div>

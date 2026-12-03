@@ -1,0 +1,23 @@
+[Unit]
+Description=Bounded storage metadata collector for node %i
+After=network-online.target
+RequiresMountsFor=/data/share/public/rmp/.storage-tree
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+# Set RCA_STORAGE_CODE to the trusted Git branch/release checkout in this file.
+EnvironmentFile=/etc/research-storage-tree.env
+ExecStart=/bin/sh -c 'exec /data/services/miniforge3/bin/python "$RCA_STORAGE_CODE/research-data-center-next/tools/storage_tree_worker.py" --state /data/share/public/rmp/.storage-tree once --node %i --progress-code "$RCA_STORAGE_CODE/research-progress-next" --entry-limit 20000 --seconds 40'
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/data/share/public/rmp/.storage-tree
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=25%
+MemoryMax=256M
+TimeoutStartSec=90

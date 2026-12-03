@@ -1,0 +1,11 @@
+[Unit]
+Description=Check storage metadata scan queue for node %i
+
+[Timer]
+OnBootSec=20
+OnUnitInactiveSec=15
+AccuracySec=3
+Unit=research-storage-tree@%i.service
+
+[Install]
+WantedBy=timers.target

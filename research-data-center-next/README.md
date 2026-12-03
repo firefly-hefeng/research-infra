@@ -28,3 +28,7 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 数据资料现支持 `/#datasets/<资源ID>` 独立阅读页：上方为真实格式预览，正文采用 README 结构，右侧集中展示元数据。编辑方式、清单来源和音频样例边界见 [Dataset Card 共读说明](data/README.md#dataset-card-独立详情页)。
 
 数据集与模型页沿用平台原有导航和主题配色，资料区采用紧凑列表与独立详情布局，支持研究方向、样例、文件清单和来源筛选，以及名称/更新时间排序、网格/列表切换。资料区样式集中在 `static/dataset-hub.css`，仅对数据资料库生效；底色、文字和强调色复用 `static/platform-theme.css`，不单独设置页面主题；布局和交互分别在 `static/index.html` 与 `static/workspace.js` 中维护。卡片只展示已有规模和记录日期，不填充下载量、点赞等虚构指标。
+
+### 存储文件树
+
+服务器资源 → 存储文件树：复用团队进度的目录概要，按需后台补扫文件元数据。配置、状态与本地演示见 [storage-tree.md](docs/storage-tree.md)。该扫描请求仅写私有任务队列，不更改原始文件；现有 MCP 保持只读。

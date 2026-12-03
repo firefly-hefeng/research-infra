@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import stat
 import tempfile
+import time
 
 
 def allowed(path):
@@ -58,22 +59,67 @@ def stamp():
 
 @contextmanager
 def entries_at(path, identity):
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    # Anchor every component: O_NOFOLLOW on only the final directory would still
+    # allow a renamed ancestor to redirect a queued scan outside its scope.
+    parts = Path(path).parts
+    fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
     try:
+        for part in parts[1:]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
         st = os.fstat(fd)
         if (st.st_dev, st.st_ino) != identity:
             raise OSError('目录在扫描期间被替换')
         with os.scandir(fd) as entries:
-            yield entries
+            yield entries, fd
     finally:
         os.close(fd)
 
 
-def measure(root, evidence, limit):
+class TreeRecord:
+    """Optional bounded metadata detail; aggregate-only project scans stay small."""
+
+    def __init__(self, path):
+        self.path = path
+        self.rows = {}
+
+    def add(self, path, st):
+        rel = path.relative_to(self.path).as_posix()
+        rel = '' if rel == '.' else rel
+        kind = 'directory' if stat.S_ISDIR(st.st_mode) else 'link' if stat.S_ISLNK(st.st_mode) else 'file' if stat.S_ISREG(st.st_mode) else 'special'
+        row = dict(relative=rel, name=path.name, kind=kind, uid=st.st_uid,
+                   mtime_ns=st.st_mtime_ns, status='unscanned' if kind == 'directory' else kind,
+                   disk_bytes=st.st_blocks * 512 if kind in ('directory', 'file') else 0,
+                   logical_bytes=st.st_size if kind == 'file' else 0,
+                   listing_complete=False if kind == 'directory' else None)
+        self.rows[rel] = row
+        return row
+
+    def directory(self, path, status):
+        row = self.rows['' if path == self.path else path.relative_to(self.path).as_posix()]
+        row['status'] = status
+        row['listing_complete'] = status == 'complete'
+
+    def finish(self):
+        for rel in sorted(self.rows, key=lambda s: (s.count('/'), len(s)), reverse=True):
+            row = self.rows[rel]
+            if rel:
+                parent = self.rows[str(PurePosixPath(rel).parent) if '/' in rel else '']
+                parent['disk_bytes'] += row['disk_bytes']
+                parent['logical_bytes'] += row['logical_bytes']
+                if row['status'] in ('unscanned', 'partial', 'unreadable', 'limited', 'mount_boundary') and parent['status'] == 'complete':
+                    parent['status'] = 'partial'
+        return list(self.rows.values())
+
+
+def measure(root, evidence, limit, *, tree=False, seconds=None):
     result = dict(root, status='complete', observed_at=stamp(), disk_bytes=0, logical_bytes=0,
                   files=0, errors=0, links=0, hardlinks_skipped=0, mount_boundaries=0,
                   children=[], counters={}, resources=[])
     path = Path(root['path'])
+    detail = TreeRecord(path) if tree else None
+    started = time.monotonic()
     try:
         info = path.lstat()
         if stat.S_ISLNK(info.st_mode):
@@ -89,6 +135,8 @@ def measure(root, evidence, limit):
         result['status'] = 'missing' if isinstance(error, FileNotFoundError) else 'unreadable'
         return result
     pending = [(path, None, (info.st_dev, info.st_ino))]
+    if detail:
+        detail.add(path, info)
     hardlinks = set()
     children = {}
     counters = Counter()
@@ -96,23 +144,34 @@ def measure(root, evidence, limit):
     result['disk_bytes'] = info.st_blocks * 512
     while pending:
         current, group, identity = pending.pop()
+        listing_complete = True
         try:
-            with entries_at(current, identity) as entries:
+            with entries_at(current, identity) as (entries, directory_fd):
                 for entry in entries:
                     visited += 1
-                    if visited > limit:
+                    if visited > limit or (seconds is not None and time.monotonic() - started >= seconds):
                         result['status'] = 'limited'
+                        listing_complete = False
                         pending.clear()
                         break
                     try:
                         st = entry.stat(follow_symlinks=False)
                     except OSError:
                         result['errors'] += 1
+                        listing_complete = False
                         continue
+                    item = detail.add(current / entry.name, st) if detail else None
                     dependency = bool({'envs', '.venv', 'venv', 'site-packages', 'node_modules', '.git'} & set(current.parts))
                     if stat.S_ISLNK(st.st_mode):
                         result['links'] += 1
-                        target = os.path.normpath(os.path.join(str(current), os.readlink(entry.path if isinstance(entry.path, str) and entry.path.startswith('/') else current / entry.name)))
+                        # Read only the link metadata. Never traverse its target.
+                        target = ''
+                        if item is not None:
+                            item['status'] = 'link'
+                        try:
+                            target = os.path.normpath(os.path.join(str(current), os.readlink(entry.name, dir_fd=directory_fd)))
+                        except OSError:
+                            result['errors'] += 1
                         if not dependency and len(result['resources']) < 80 and target.startswith(('/data/share/datasets/', '/data/share/models/')):
                             result['resources'].append(dict(kind='dataset' if '/datasets/' in target else 'model',
                                 name=entry.name, path=str(current / entry.name), target=target,
@@ -120,6 +179,8 @@ def measure(root, evidence, limit):
                         continue
                     if st.st_dev != info.st_dev:
                         result['mount_boundaries'] += 1
+                        if item is not None:
+                            item.update(status='mount_boundary', disk_bytes=0, logical_bytes=0)
                         continue
                     isdir = stat.S_ISDIR(st.st_mode)
                     if not isdir and not stat.S_ISREG(st.st_mode):
@@ -131,6 +192,8 @@ def measure(root, evidence, limit):
                         key = (st.st_dev, st.st_ino)
                         if key in hardlinks:
                             result['hardlinks_skipped'] += 1
+                            if item is not None:
+                                item.update(status='hardlink', file_bytes=st.st_size, disk_bytes=0, logical_bytes=0)
                             continue
                         hardlinks.add(key)
                     disk = st.st_blocks * 512
@@ -162,12 +225,17 @@ def measure(root, evidence, limit):
                         evidence.append([str(current / entry.name), st.st_dev, st.st_ino, logical, disk, st.st_mtime_ns])
         except OSError:
             result['errors'] += 1
+            listing_complete = False
             if current == path and not visited:
                 result['status'] = 'unreadable'
+        if detail:
+            detail.directory(current, 'complete' if listing_complete else ('limited' if result['status'] == 'limited' else 'partial'))
     if result['status'] == 'complete' and (result['errors'] or result['mount_boundaries']):
         result['status'] = 'partial'
     result['counters'] = dict(counters)
     result['children'] = sorted(children.values(), key=lambda c: (-c['disk_bytes'], c['name']))[:5]
+    if detail:
+        result['tree'] = detail.finish()
     return result
 
 
