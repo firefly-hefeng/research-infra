@@ -1,0 +1,314 @@
+"""Validate project-level measurements against one raw workbook edition.
+
+Private state/project-evaluations.json is a reviewed display index, not a source
+of experimental results. Exact quotations and metric-number associations are
+checked here; declaring the same protocol still requires scientific review.
+"""
+import argparse
+from copy import deepcopy
+from decimal import Decimal, InvalidOperation
+import json
+import math
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+
+from .core import child, read_text, write_json
+from .project_card_edition import _candidates, _reading_facts, _validate_quantitative_claims
+
+FILENAME = 'project-evaluations.json'
+_NUMBER = r'(?<![A-Za-z0-9_.])[+\-−]?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?(?:%|‰)?(?![\d.])'
+_TOKEN = re.compile(_NUMBER)
+_METRICS = (
+    (r'(?<!平衡)准确率|(?<!balanced )\baccuracy\b|\bacc\b', ('accuracy', '准确率', 'acc')),
+    (r'平衡准确率|balanced accuracy|\bBA\b', ('ba', '平衡准确率', 'balanced accuracy')),
+    (r'损失(?:值)?|\bloss\b', ('loss', '损失', '损失值')),
+    (r'(?<![A-Za-z])(?:AUROC|AUC)(?![A-Za-z])', ('auc', 'auroc')),
+    (r'(?<![A-Za-z])MAE(?![A-Za-z])|平均绝对(?:误差|偏差)', ('mae', '平均绝对误差', '平均绝对偏差')),
+    (r'(?<![A-Za-z])RMSE(?![A-Za-z])|均方根误差', ('rmse', '均方根误差')),
+    (r'敏感度|敏感性|sensitivity|召回率?|recall', ('敏感度', '敏感性', 'sensitivity', '召回率', 'recall')),
+    (r'特异度|特异性|specificity', ('特异度', '特异性', 'specificity')),
+    (r'(?:macro[ -]?F1|宏[ -]?F1)', ('macro-f1', 'macro f1', 'macrof1', '宏f1')),
+    (r'(?<![A-Za-z0-9_-])F1(?![A-Za-z0-9])', ('f1',)),
+    (r'\b(?:GS2|A_GS2)\b|grounded stage[ -]?2 accuracy', ('gs2', 'a_gs2', 'grounded stage-2 accuracy')),
+    (r'(?<![A-Za-z])CER(?![A-Za-z])|字错误率', ('cer', '字错误率')),
+    (r'\bSpearman\b|秩相关(?:系数)?', ('spearman', '秩相关', '秩相关系数')),
+    (r'\bPearson\b', ('pearson',)),
+    (r'打断召回(?:率)?|INT\s*召回(?:率)?', ('打断召回率',)),
+    (r'不限时正确(?:率|数)', ('不限时正确数',)),
+    (r'四维(?:等权)?均分', ('四维等权均分',)),
+)
+
+
+def _text(value, label, *, empty=False, limit=3000):
+    if not isinstance(value, str) or len(value) > limit or (not empty and not value.strip()):
+        raise ValueError(f'{label}：须为有效文本')
+    return value.strip()
+
+
+def _number(value, label):
+    try:
+        valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise ValueError(f'{label}：须为有限数值，缺失值不能写为零')
+    return value
+
+
+def _decimal(token):
+    try:
+        return Decimal(token.rstrip('%‰').replace('−', '-'))
+    except InvalidOperation:
+        raise ValueError('source_value：不是有效数值') from None
+
+
+def _pattern(metric):
+    normalized = metric.casefold().strip()
+    return next((pattern for pattern, names in _METRICS if normalized in names), re.escape(metric))
+
+
+def _supports_metric(metric, token, quote):
+    """Require a nearby metric label, not just a matching digit elsewhere.
+
+This intentionally does not infer a new metric from a count or convert ratios
+into percentages. A source may contain several arms under one metric label;
+scientific review remains responsible for the arm names and protocol claim.
+"""
+    wanted = _decimal(token)
+    for number in _TOKEN.finditer(quote):
+        if _decimal(number.group()) != wanted or number.group().endswith('%') != token.endswith('%'):
+            continue
+        if number.group().endswith('‰') != token.endswith('‰'):
+            continue
+        if metric == '不限时正确数' and not re.match(r'/\d+', quote[number.end():]):
+            continue  # Only the numerator of the explicitly stated correct/total count.
+        before = quote[max(0, number.start() - 100):number.start()]
+        candidates = list(re.finditer(_pattern(metric), before, re.I))
+        if not candidates:
+            continue
+        tail = before[candidates[-1].end():]
+        if re.search(r'[。\n]|文件|权重|参数量|样本量|目录|条录音|人受试', tail):
+            continue
+        # Another metric between the claimed label and the number changes its
+        # meaning. For example, AUC .79; MAE 3.6 cannot substantiate AUC 3.6.
+        if any(re.search(pattern, tail, re.I) for pattern, _ in _METRICS):
+            continue
+        return True
+    return False
+
+
+def _evidence(items, facts, label):
+    if not isinstance(items, list) or not 1 <= len(items) <= 20:
+        raise ValueError(f'{label}：须引用 1 至 20 条事实')
+    clean, seen = [], set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {'fact_id', 'quote'}:
+            raise ValueError(f'{label}：事实依据格式无效')
+        identity, quote = item['fact_id'], item['quote']
+        if (not isinstance(identity, str) or identity not in facts or identity in seen
+                or not isinstance(quote, str) or len(quote.strip()) < 4 or quote not in facts[identity]):
+            raise ValueError(f'{label}：引文不在本项目原始事实中或重复')
+        seen.add(identity)
+        clean.append(dict(fact_id=identity, quote=quote))
+    return clean
+
+
+def _group(item, facts):
+    keys = {'id', 'title', 'metric', 'unit', 'higher_is_better', 'scope', 'dataset', 'split',
+            'protocol', 'comparison', 'values', 'evidence'}
+    if not isinstance(item, dict) or set(item) != keys:
+        raise ValueError('group：评估组字段不完整或含未知字段')
+    clean = {key: _text(item[key], f'group.{key}', empty=key == 'unit') for key in
+             ('id', 'title', 'metric', 'unit', 'scope', 'dataset', 'split', 'protocol')}
+    if type(item['higher_is_better']) is not bool:
+        raise ValueError('group.higher_is_better：须为布尔值')
+    if item['comparison'] not in {'single_result', 'same_protocol'}:
+        raise ValueError('group.comparison：未知比较方式')
+    clean.update(higher_is_better=item['higher_is_better'], comparison=item['comparison'])
+    clean['evidence'] = _evidence(item['evidence'], facts, 'group.evidence')
+    quotes = [entry['quote'] for entry in clean['evidence']]
+    values = item['values']
+    if not isinstance(values, list) or not 1 <= len(values) <= 20:
+        raise ValueError('group.values：须包含 1 至 20 个数值')
+    clean['values'], names = [], set()
+    for row in values:
+        if not isinstance(row, dict) or set(row) - {'name', 'value', 'role', 'approximate', 'source_value'}:
+            raise ValueError('group.values：数值字段无效，不可将外部参考作为内部基线')
+        name = _text(row.get('name'), 'value.name', limit=200)
+        value = _number(row.get('value'), 'value.value')
+        if name in names or row.get('role') not in {'project', 'baseline'} or type(row.get('approximate')) is not bool:
+            raise ValueError('group.values：名称重复、角色无效或缺少 approximate')
+        names.add(name)
+        source = row.get('source_value')
+        if source is not None:
+            if (not isinstance(source, str) or not re.fullmatch(_NUMBER, source)
+                    or _decimal(source) != Decimal(str(value))):
+                raise ValueError('source_value：须保留原始数值，不得换算或舍入')
+            tokens = [source]
+        else:
+            tokens = list(dict.fromkeys(match.group() for quote in quotes for match in _TOKEN.finditer(quote)
+                                        if _decimal(match.group()) == Decimal(str(value))))
+        if clean['unit'] == '%':
+            tokens = [token for token in tokens if token.endswith('%')]
+        elif clean['unit'] == '‰':
+            tokens = [token for token in tokens if token.endswith('‰')]
+        else:
+            tokens = [token for token in tokens if not token.endswith(('%', '‰'))]
+        if not any(_supports_metric(clean['metric'], token, quote) for token in tokens for quote in quotes):
+            raise ValueError(f"{clean['metric']} / {name}：数值与指标名称不在所引事实中匹配")
+        entry = dict(name=name, value=value, role=row['role'], approximate=row['approximate'])
+        if source is not None:
+            entry['source_value'] = source
+        clean['values'].append(entry)
+    roles = {entry['role'] for entry in clean['values']}
+    if item['comparison'] == 'same_protocol' and (len(values) < 2 or roles != {'project', 'baseline'}):
+        raise ValueError('same_protocol：须有明确协议及项目与基线双方数值')
+    if item['comparison'] == 'single_result' and (len(values) != 1 or roles != {'project'}):
+        raise ValueError('single_result：只能包含一项项目结果')
+    return clean
+
+
+def _https(value, label):
+    value = _text(value, label, limit=2048)
+    parts = urlsplit(value)
+    if (parts.scheme != 'https' or not parts.hostname or parts.username or parts.password
+            or re.search(r'[\s\x00-\x1f]', value)):
+        raise ValueError(f'{label}：公开参考链接须为无凭据的 HTTPS 地址')
+    return value
+
+
+def _reference(item):
+    required = {'id', 'title', 'method', 'dataset', 'split', 'metric', 'value', 'unit', 'protocol',
+                'url', 'published', 'verified_at', 'note', 'comparability'}
+    optional = {'project_ids', 'allow_internal_ranking', 'reference_role', 'source_locator',
+                'source_quote', 'additional_metrics', 'published_baseline', 'paper_url', 'source_title'}
+    if not isinstance(item, dict) or not required <= item.keys() or set(item) - required - optional:
+        raise ValueError('reference：公开参考字段不完整或含未知字段')
+    if item['comparability'] != 'context_only' or item.get('allow_internal_ranking', False) is not False:
+        raise ValueError('reference：公开参考只能作为 context_only，不得参与内部排名')
+    result = deepcopy(item)
+    for key in required - {'value', 'comparability'}:
+        result[key] = _text(item[key], f'reference.{key}', empty=key == 'unit')
+    result['url'] = _https(item['url'], 'reference.url')
+    result['value'] = _number(item['value'], 'reference.value')
+    for key in ('published', 'verified_at'):
+        if not re.fullmatch(r'\d{4}(?:-\d{2})?(?:-\d{2})?', result[key]):
+            raise ValueError(f'reference.{key}：日期格式无效')
+    if 'paper_url' in item:
+        result['paper_url'] = _https(item['paper_url'], 'reference.paper_url')
+    for key in optional - {'paper_url', 'project_ids', 'additional_metrics', 'published_baseline', 'allow_internal_ranking'}:
+        if key in item:
+            result[key] = _text(item[key], f'reference.{key}')
+    if 'project_ids' in item and (not isinstance(item['project_ids'], list)
+            or not all(isinstance(pid, str) and pid for pid in item['project_ids'])):
+        raise ValueError('reference.project_ids：格式无效')
+    if 'additional_metrics' in item:
+        rows = item['additional_metrics']
+        if not isinstance(rows, list) or len(rows) > 20:
+            raise ValueError('reference.additional_metrics：格式无效')
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {'metric', 'value', 'unit'}:
+                raise ValueError('reference.additional_metrics：字段无效')
+            _text(row['metric'], 'reference.metric')
+            _text(row['unit'], 'reference.unit', empty=True)
+            _number(row['value'], 'reference.value')
+    if 'published_baseline' in item:
+        baseline = item['published_baseline']
+        if not isinstance(baseline, dict) or set(baseline) != {'method', 'metric', 'value', 'unit', 'same_paper_protocol'}:
+            raise ValueError('reference.published_baseline：格式无效')
+        for key in ('method', 'metric', 'unit'):
+            _text(baseline[key], f'reference.baseline.{key}', empty=key == 'unit')
+        _number(baseline['value'], 'reference.baseline.value')
+        if type(baseline['same_paper_protocol']) is not bool:
+            raise ValueError('reference.published_baseline：协议标记无效')
+    result['allow_internal_ranking'] = False
+    return result
+
+
+def validate_snapshot(snapshot, payload):
+    """Return a clean snapshot or reject the entire workbook-bound publication."""
+    required = {'schema_version', 'workbook_revision', 'projects'}
+    if (not isinstance(snapshot, dict) or not required <= snapshot.keys()
+            or set(snapshot) - required - {'updated_at', 'note'}
+            or type(snapshot['schema_version']) is not int or snapshot['schema_version'] != 1):
+        raise ValueError('evaluation：未知快照格式')
+    if (not isinstance(payload, dict) or not isinstance(payload.get('revision'), str)
+            or not payload['revision'] or snapshot['workbook_revision'] != payload['revision']):
+        raise ValueError('evaluation：快照与工作簿版本不一致')
+    source_projects = payload.get('projects')
+    if not isinstance(source_projects, list) or not isinstance(snapshot['projects'], dict):
+        raise ValueError('evaluation：项目列表无效')
+    projects = {p['id']: p for p in source_projects if isinstance(p, dict) and isinstance(p.get('id'), str)}
+    if len(projects) != len(source_projects) or set(snapshot['projects']) - set(projects):
+        raise ValueError('evaluation：项目编号未知或重复')
+    clean = {key: deepcopy(value) for key, value in snapshot.items() if key != 'projects'}
+    clean['projects'] = {}
+    for pid, evaluation in snapshot['projects'].items():
+        if (not isinstance(evaluation, dict)
+                or set(evaluation) != {'schema_version', 'status', 'summary', 'groups', 'references'}
+                or type(evaluation['schema_version']) is not int or evaluation['schema_version'] != 1
+                or evaluation['status'] not in {'evaluated', 'engineering_only', 'not_reported'}):
+            raise ValueError(f'evaluation.{pid}：评估结构或状态无效')
+        overview, results = _candidates(projects[pid])
+        facts = _reading_facts(projects[pid], overview, results)
+        groups, refs = evaluation['groups'], evaluation['references']
+        if not isinstance(groups, list) or len(groups) > 30 or not isinstance(refs, list) or len(refs) > 20:
+            raise ValueError(f'evaluation.{pid}：评估组或参考数量无效')
+        entry = dict(schema_version=1, status=evaluation['status'], summary=_text(evaluation['summary'], 'evaluation.summary'),
+                     groups=[_group(group, facts) for group in groups], references=[_reference(ref) for ref in refs])
+        if len({group['id'] for group in entry['groups']}) != len(groups) or len({ref['id'] for ref in entry['references']}) != len(refs):
+            raise ValueError('evaluation：评估组或公开参考编号重复')
+        if (entry['status'] == 'evaluated' and not groups) or (entry['status'] == 'not_reported' and groups):
+            raise ValueError('evaluation：状态与实测结果不一致')
+        quotes = [item['quote'] for group in entry['groups'] for item in group['evidence']]
+        _validate_quantitative_claims(entry['summary'], quotes, 'evaluation.summary')
+        clean['projects'][pid] = entry
+    return clean
+
+
+def _load(path):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError('JSON 包含重复字段')
+            result[key] = value
+        return result
+    return json.loads(read_text(path, 8 * 1024 * 1024), object_pairs_hook=unique)
+
+
+def attach_evaluations(cfg, payload):
+    """Attach before prose editions so fact IDs retain their raw workbook meaning."""
+    result = deepcopy(payload)
+    message = '尚未登记可核对的项目级评估，待补充数据集、测试条件与实测指标。'
+    try:
+        data = validate_snapshot(_load(child(cfg['roots']['state'], FILENAME)), payload)
+    except FileNotFoundError:
+        data = {'projects': {}}
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        data = {'projects': {}}
+        message = '项目评估快照未通过核对，暂不展示其中的数值；请核对工作簿版本和原始依据。'
+    for project in result['projects']:
+        project['evaluation'] = deepcopy(data['projects'].get(project['id'], dict(
+            schema_version=1, status='not_reported', summary=message, groups=[], references=[])))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cards', required=True, help='原始工作簿生成的项目卡 JSON，不经过正文 edition')
+    parser.add_argument('--input', required=True, help='待核对的项目评估快照')
+    parser.add_argument('--output', required=True, help='私有 state/project-evaluations.json')
+    args = parser.parse_args()
+    try:
+        result = validate_snapshot(_load(Path(args.input)), _load(Path(args.cards)))
+        write_json(Path(args.output), result)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+        parser.error(str(exc))
+    print(json.dumps({'status': 'published', 'workbook_revision': result['workbook_revision'],
+                      'projects': len(result['projects'])}, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

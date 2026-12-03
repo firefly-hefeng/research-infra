@@ -310,8 +310,9 @@ def index():
     payload, _ = current_edition()
     from .project_card_edition import apply_edition
     from .project_storage import attach_storage
+    from .project_evaluations import attach_evaluations
     cfg = current_app.config['RESEARCH']
-    return jsonify(attach_storage(cfg['roots']['state'], apply_edition(cfg, payload)))
+    return jsonify(attach_storage(cfg['roots']['state'], apply_edition(cfg, attach_evaluations(cfg, payload))))
 
 
 @blueprint.get('/images/<revision>/<digest>')

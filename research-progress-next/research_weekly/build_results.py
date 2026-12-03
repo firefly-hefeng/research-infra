@@ -65,6 +65,17 @@ def assemble(catalogue, inventory, asset_dir):
             raise ValueError(f"Inconsistent primary assignments for {d['id']}")
         check_refs(d, "representative_ids", members)
         check_refs(d, "source_ids", sources)
+        if "method_overview" in d or "method_source_ids" in d:
+            method, references = d.get("method_overview"), d.get("method_source_ids")
+            if (not isinstance(method, str) or not method.strip() or len(method) > 4000
+                    or not isinstance(references, list) or not references
+                    or any(not isinstance(source, str) or not source for source in references)
+                    or len(references) != len(set(references))):
+                raise ValueError(f"Invalid direction method for {d['id']}: require text and distinct sources")
+            check_refs(d, "method_source_ids", sources)
+            member_sources = {source for ident in members for source in projects[ident].get("source_ids", [])}
+            if not set(references) <= member_sources:
+                raise ValueError(f"Direction method sources must belong to associated projects for {d['id']}")
         if d.get("evidence_status", "exploratory") not in EVIDENCE_STATUSES:
             raise ValueError(f"Invalid evidence status for {d['id']}")
     for p in projects.values():

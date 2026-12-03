@@ -167,5 +167,84 @@ const workbookFigures = (() => {
     }
     return figure;
   }
-  return {render};
+  function evaluation(group, {published=false}={}) {
+    const figure=node('figure',undefined,'project-evaluation-figure'+(published ? ' published-evaluation-figure' : ''));
+    const heading=node('header',undefined,'evaluation-heading');
+    heading.append(node('span',published ? '同一论文 · 同一评测条件' : group.comparison==='same_protocol' ? '同条件对照' : '项目实测','evaluation-kicker'),
+      node(published ? 'h4' : 'h3',group.title || group.metric));
+    figure.append(heading);
+    const metric=node('div',undefined,'evaluation-metric');
+    metric.append(node('strong',group.metric));
+    if (!published || typeof group.higher_is_better==='boolean') metric.append(node('span',group.higher_is_better===true ? '越高越好' :
+      group.higher_is_better===false ? '越低越好' : '按评测定义解读'));
+    figure.append(metric);
+    const values=(group.values || []).filter(value=>Number.isFinite(value.value));
+    const unit=group.unit || '';
+    const format=value=>(value.approximate ? '约 ' : '')+value.value+(unit==='%' ? '%' : unit ? ' '+unit : '');
+    if (values.length && window.d3) {
+      // A shared axis is only used within this metric and its reviewed evaluation protocol.
+      // Never truncate the zero baseline to exaggerate a small improvement.
+      const numbers=values.map(value=>value.value);
+      let domain=[Math.min(0,...numbers),Math.max(0,...numbers)];
+      if (unit==='%' && domain[0]>=0 && domain[1]<=100) domain=[0,100];
+      else {
+        const name=String(group.metric || '').replace(/[\s_-]/g,'');
+        const ratio=/(?:auc|auroc|auprc|accuracy|precision|recall|sensitivity|specificity|f1|full@\d+|hit@\d+|hitrate|准确率|正确率|召回|精确率|敏感度|特异度|命中率|错误率)/i.test(name)
+          || /^(?:acc|bacc|ba|ap|map|mrr|ndcg)(?:@\d+)?$/i.test(name);
+        if (ratio && !unit && domain[0]>=0 && domain[1]<=1) domain=[0,1];
+      }
+      if (domain[0]===domain[1]) domain[1]=1;
+      const scale=d3.scaleLinear().domain(domain).range([0,100]);
+      if (domain[1]!==1 && domain[1]!==100) scale.nice(4);
+      const plot=node('div',undefined,'evaluation-chart');
+      plot.setAttribute('role','img');
+      plot.setAttribute('aria-label',group.metric+'：'+values.map(value=>value.name+' '+format(value)).join('；'));
+      plot.dataset.metric=group.metric;
+      plot.dataset.context=published ? 'published' : 'project';
+      for (const value of values) {
+        const row=node('div',undefined,'evaluation-bar-row');
+        row.dataset.role=value.role==='baseline' ? 'baseline' : 'project';
+        const label=node('div',undefined,'evaluation-bar-label');
+        const name=node('span',value.name);
+        name.append(node('small',published ? value.role==='baseline' ? '论文基线' : '论文方法' : value.role==='baseline' ? '基线' : '本项目'));
+        label.append(name,node('strong',format(value)));
+        const track=d3.create('svg').attr('viewBox','-1 0 102 8').attr('preserveAspectRatio','none').attr('aria-hidden','true');
+        track.append('line').attr('x1',0).attr('x2',100).attr('y1',4).attr('y2',4).attr('class','evaluation-track');
+        track.append('rect').attr('x',Math.min(scale(0),scale(value.value)))
+          .attr('y',1).attr('width',Math.abs(scale(value.value)-scale(0))).attr('height',6).attr('rx',.4);
+        // A zero is an observation, so it remains visible as a small marker.
+        track.append('line').attr('x1',scale(value.value)).attr('x2',scale(value.value)).attr('y1',0).attr('y2',8)
+          .attr('class','evaluation-endpoint');
+        row.append(label,track.node()); plot.append(row);
+      }
+      const ticks=node('div',undefined,'evaluation-axis');
+      const [minimum,maximum]=scale.domain();
+      [minimum,(minimum+maximum)/2,maximum].forEach(value=>ticks.append(node('span',
+        d3.format('.4~g')(value)+(unit==='%' ? '%' : unit ? ' '+unit : ''))));
+      plot.append(ticks); figure.append(plot);
+    } else if (values.length) {
+      figure.append(valueTable(['方法',group.metric+(unit ? '（'+unit+'）' : '')],
+        values.map(value=>[value.name,format(value)]),group.title || group.metric));
+    } else figure.append(node('p','尚无可绘制的实测数值。','muted'));
+    const caption=node('figcaption',undefined,'evaluation-context');
+    for (const [label,text] of [['数据',group.dataset],['划分',group.split],['评测方式',group.protocol],['适用范围',group.scope]]) {
+      if (!text) continue;
+      const line=node('p'); line.append(node('span',label),document.createTextNode(text)); caption.append(line);
+    }
+    if (group.comparison!=='same_protocol') caption.append(node('p','尚无同一评测条件下的基线结果。','evaluation-comparison-note'));
+    figure.append(caption);
+    if (group.evidence?.length) {
+      const evidence=node('details',undefined,'evaluation-evidence');
+      evidence.append(node('summary','查看指标来源'));
+      for (const source of group.evidence) {
+        if (!source.quote) continue;
+        const quote=node('blockquote',source.quote);
+        if (source.fact_id) quote.append(node('cite',source.fact_id));
+        evidence.append(quote);
+      }
+      figure.append(evidence);
+    }
+    return figure;
+  }
+  return {render,evaluation};
 })();

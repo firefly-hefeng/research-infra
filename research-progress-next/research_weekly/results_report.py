@@ -70,15 +70,11 @@ def render(data):
         out += [f'<a id="{anchor("direction", d["id"])}"></a>', "", f"## {safe(d['name'])}", "", safe(d["conclusion"]), ""]
         if d.get("source_ids"):
             out += [citations(d["source_ids"]), ""]
-        out += facts([("科学问题", d["question"]), ("主要技术路线", d["route"]), ("当前阶段", d["stage"]),
+        if d.get("method_overview"):
+            out += facts([("整体方法", d["method_overview"])]) + ["", citations(d.get("method_source_ids")), ""]
+        out += facts([("科学问题", d["question"]), ("验证路线", d["route"]), ("当前阶段", d["stage"]),
                       ("证据状态", evidence_labels.get(d.get("evidence_status"), d.get("evidence_status"))),
                       ("证据摘要", d.get("evidence_note")), ("验证范围", d.get("reliability")), ("需要补充", d.get("gaps"))]) + [""]
-        lead_figures = [f for ident in d.get("representative_ids", d["project_ids"])
-                        for g in projects[ident].get("physical", []) for f in g.get("figures", []) if f.get("featured")]
-        for f in lead_figures[:1]:
-            out += [f"#### 方向代表图：{safe(f.get('title') or '原始结果图')}", "",
-                    f"![{safe(f.get('title') or '原始结果图')}](https://rmp.wuwangwo.top/progress/{f['url']})", "",
-                    safe(f.get("caption")), "", location(f), ""]
         out += table(["所属项目", "负责人", "核心结论"], [
             [f"[{safe(projects[i]['name'])}](#{anchor('project', i)})", safe(projects[i]["owners"]), safe(projects[i]["conclusion"])]
             for i in d["project_ids"]])

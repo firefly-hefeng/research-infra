@@ -53,6 +53,57 @@
 .introduction-metrics-group dd { margin:0; color:#244751; font-size:1.12rem; font-weight:650; font-variant-numeric:tabular-nums; }
 .introduction-metrics-scope { color:#637582; font-size:.8rem; }
 .introduction-metrics-group small { display:block; color:#72808c; font-size:.72rem; margin-top:.2rem; }
+.project-evaluation, .project-public-references { min-width:0; }
+.project-evaluation h2, .project-public-references h2 { margin:0 0 .8rem; font-size:1.45rem; color:#203b46; }
+.evaluation-summary { margin:0 0 1.5rem; max-width:65rem; font-size:1rem; line-height:1.9; color:#344d60; white-space:pre-line; }
+.evaluation-gap { margin:1.3rem 0 0; border-left:3px solid #a9bac3; padding:.6rem 1rem; background:#f7f9fa; color:#566a79; }
+.project-evaluation-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,27rem),1fr)); gap:1.6rem 2.5rem; }
+.project-evaluation-figure { margin:0; min-width:0; padding:1.3rem 0 1rem; border-top:1px solid #dce5e9; }
+.evaluation-heading h3, .evaluation-heading h4 { margin:.3rem 0 1.1rem; font-size:1.15rem; color:#243f51; line-height:1.5; }
+.evaluation-kicker { color:#667c87; font-size:.76rem; letter-spacing:.04em; }
+.evaluation-metric { display:flex; gap:.5rem; align-items:baseline; justify-content:space-between; margin-bottom:1rem; }
+.evaluation-metric strong { font-size:.9rem; color:#395565; }
+.evaluation-metric > span { font-size:.76rem; color:#71828c; }
+.evaluation-bar-row { margin:.95rem 0 0; }
+.evaluation-bar-label { display:flex; align-items:baseline; justify-content:space-between; gap:.5rem 1rem; margin-bottom:.35rem; line-height:1.5; }
+.evaluation-bar-label > span { font-size:.84rem; color:#3e5768; }
+.evaluation-bar-label small { display:inline; margin-left:.55rem; color:#7b8b95; font-size:.7rem; white-space:nowrap; }
+.evaluation-bar-label > strong { flex-shrink:0; font-size:1.15rem; color:#245967; font-variant-numeric:tabular-nums; }
+.evaluation-bar-row svg { display:block; width:100%; height:13px; overflow:visible; }
+.evaluation-bar-row rect { fill:#347e8b; }
+.evaluation-track { stroke:#e9eff2; stroke-width:6; }
+.evaluation-endpoint { stroke:#245967; stroke-width:.55; }
+.evaluation-bar-row[data-role=baseline] rect { fill:#8d9fac; }
+.evaluation-bar-row[data-role=baseline] .evaluation-endpoint { stroke:#5c7384; }
+.evaluation-bar-row[data-role=baseline] strong { color:#5c7384; }
+.evaluation-axis { display:flex; justify-content:space-between; margin:.45rem 0 1rem; color:#73848f; font-size:.72rem; font-variant-numeric:tabular-nums; }
+.evaluation-context { margin-top:1.2rem; font-size:.82rem; line-height:1.75; color:#5a6e7e; }
+.evaluation-context p, .public-reference-context { margin:.25rem 0; }
+.evaluation-context p > span, .public-reference-context > span { display:inline-block; min-width:4.7em; padding-right:.6rem; color:#75848e; }
+.evaluation-comparison-note { color:#6d7e8a; padding-top:.4rem; }
+.evaluation-evidence { margin-top:.7rem; font-size:.8rem; }
+.evaluation-evidence summary { color:#42677e; cursor:pointer; }
+.evaluation-evidence cite { display:block; margin-top:.4rem; font-style:normal; font-size:.75rem; }
+.evaluation-source-link { font-size:.85rem; color:#315f84; text-underline-offset:.2em; }
+.project-public-references { margin-top:.5rem; padding-top:1.7rem; border-top:1px solid #dce5e9; }
+.public-reference-intro { max-width:65rem; margin:0 0 1rem; color:#5e7381; font-size:.9rem; }
+.public-reference-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr)); gap:1.2rem 2.5rem; }
+.public-reference { min-width:0; padding:1.2rem 0; border-bottom:1px solid #e3e9ed; }
+.public-reference h3 { font-size:1.1rem; margin:0 0 .3rem; color:#2c4657; }
+.public-reference-title { margin:.3rem 0 .6rem; color:#71818c; font-size:.78rem; }
+.public-reference-metric { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:baseline; margin:.8rem 0; }
+.public-reference-metric > span { color:#536d7c; font-size:.85rem; }
+.public-reference-metric strong { font-size:1.6rem; line-height:1.4; color:#3e566b; font-variant-numeric:tabular-nums; }
+.public-reference-context { color:#5a6e7e; font-size:.82rem; }
+.public-reference-note { font-size:.82rem; color:#6b7e89; margin:.65rem 0; }
+.public-reference footer { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:baseline; color:#7b8992; font-size:.73rem; margin-top:.7rem; }
+.public-reference footer a { color:#315f84; font-size:.8rem; }
+.published-evaluation-figure { margin:.8rem 0 1rem; padding:.8rem 0 0; }
+.published-evaluation-figure .evaluation-heading h4 { font-size:.95rem; margin-bottom:.7rem; }
+.published-evaluation-figure .evaluation-bar-label strong { font-size:1rem; }
+.published-evaluation-figure .evaluation-context:empty { display:none; }
+.project-result-archive > summary { font-size:1rem; font-weight:600; cursor:pointer; color:#365668; }
+.project-result-archive[open] > summary { margin-bottom:1.2rem; }
 @media (max-width:600px) {
   .project-back { margin-bottom:1rem; }
   .project-detail-tabs { gap:1rem; margin-bottom:1rem; }
@@ -67,4 +118,8 @@
   .project-article-section { padding:1.4rem 0; }
   .project-article > :last-child { padding-bottom:0; }
   .project-article-section h2 { margin-bottom:.8rem; font-size:1.3rem; }
+  .project-evaluation-grid, .public-reference-list { gap:1rem; }
+  .project-evaluation h2, .project-public-references h2 { font-size:1.25rem; }
+  .evaluation-summary { font-size:.94rem; }
+  .evaluation-bar-label { flex-wrap:wrap; gap:.2rem .7rem; }
 }

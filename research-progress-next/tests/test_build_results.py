@@ -70,6 +70,40 @@ class BuildResults(unittest.TestCase):
             self.assertIn("data:image/png;base64,", html)
             self.assertNotIn("https://rmp.wuwangwo.top/progress/api/research-results/", html)
 
+    def test_direction_method_roundtrips_into_report_and_catalogue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalogue, physical = inputs()
+            catalogue["directions"][0].update(method_overview="融合声音表征，并以语言行为解释预测。", method_source_ids=["s"])
+            self.write_inputs(root, catalogue, physical)
+            target = build(root / "synthesis.json", root / "physical.json", root / "edition")
+            summary = json.loads((target / "catalogue.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["directions"][0]["method_source_ids"], ["s"])
+            report = (target / "report.md").read_text(encoding="utf-8")
+            self.assertIn("融合声音表征，并以语言行为解释预测。", report)
+            self.assertIn("验证路线", report)
+            self.assertIn("[s](#source-s)", report)
+            self.assertNotIn("方向代表图", report)
+            self.assertIn("#### 原图", report)
+
+    def test_direction_method_rejects_missing_or_unrelated_evidence(self):
+        cases = [
+            {"method_overview": ""},
+            {"method_overview": "整体方法", "method_source_ids": []},
+            {"method_overview": "整体方法", "method_source_ids": "s"},
+            {"method_overview": "整体方法", "method_source_ids": ["s", "s"]},
+            {"method_overview": "整体方法", "method_source_ids": ["missing"]},
+            {"method_overview": "整体方法", "method_source_ids": ["outside"]},
+            {"method_source_ids": ["s"]},
+        ]
+        for method in cases:
+            with self.subTest(method=method), tempfile.TemporaryDirectory() as tmp:
+                catalogue, physical = inputs()
+                catalogue["sources"].append({"id": "outside", "title": "不是本方向项目的来源"})
+                catalogue["directions"][0].update(method)
+                with self.assertRaises(ValueError):
+                    assemble(catalogue, physical, Path(tmp))
+
     def test_rejects_unknown_result_reference_and_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

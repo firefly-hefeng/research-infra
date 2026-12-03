@@ -59,8 +59,11 @@ def preview_app(config_path, prefix):
     @app.after_request
     def preview_response(response):
         response.headers['X-Research-Preview'] = 'read-only'
-        if response.is_json:
+        if response.is_json and response.status_code not in (204, 304):
+            # Catalogue/project JSON is returned through send_file as a stream.
+            response.direct_passthrough = False
             response.set_data(json.dumps(local_links(response.get_json()), ensure_ascii=False))
+            response.headers.pop('ETag', None)
         elif response.mimetype == 'text/html' and request.path == '/':
             response.direct_passthrough = False
             content = response.get_data(as_text=True)

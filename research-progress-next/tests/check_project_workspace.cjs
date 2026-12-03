@@ -25,6 +25,28 @@ const introduction={
 const articleMethodEvidence='方法原件：使用独立录音核对，不同设备分别记录。';
 const abstractText='为检验声音检索在更换设备后能否保持表现，本项目固定录音划分，并在两批独立录音上与旧方法比较。设备甲留出录音的错误数为 0 条，新增录音为 2 条；目前仍未优于旧方法。设备乙的测量尚未完成，现有结果不能推广至所有设备。';
 const abstractEvidence='摘要原件：设备甲留出录音错误数为 0 条，新增录音错误数为 2 条，新增录音没有优于旧方法。';
+const evaluation={schema_version:1,status:'evaluated',summary:'同一批独立录音中，项目准确率为 80%，旧方法为 75%。AUC 与 loss 单独呈现；这些结果只适用于登记的测试划分。',
+  groups:[
+    {id:'accuracy',title:'独立录音上的检索准确率',metric:'准确率',unit:'%',higher_is_better:true,
+      dataset:'固定的 200 条测试录音',split:'说话人独立留出',protocol:'同一批测试录音、同一预处理、固定阈值',scope:firstScope,comparison:'same_protocol',
+      values:[{name:'项目方法',value:80,role:'project'},{name:'旧方法',value:75,role:'baseline'}],
+      evidence:[{fact_id:'results:0',quote:'200 条独立测试录音上项目方法准确率 80%，旧方法 75%。'}]},
+    {id:'auc',title:'录音风险的区分能力',metric:'AUC',unit:'',higher_is_better:true,
+      dataset:'固定的 200 条测试录音',split:'说话人独立留出',protocol:'按录音计算',scope:firstScope,comparison:'single_result',
+      values:[{name:'项目方法',value:.79317,role:'project'}],evidence:[]},
+    {id:'loss',title:'已登记的测试损失',metric:'loss',unit:'',higher_is_better:false,
+      dataset:'另一组测试录音',split:'设备乙',protocol:'同一损失函数',scope:thirdScope,comparison:'same_protocol',
+      values:[{name:'项目方法',value:.31234567,role:'project'},{name:'旧方法',value:.4,role:'baseline'}],evidence:[]},
+    {id:'zero',title:'零值与缺测区分',metric:'错误率',unit:'%',higher_is_better:false,comparison:'single_result',
+      values:[{name:'项目方法',value:0,role:'project'}],evidence:[]},
+    {id:'missing',title:'尚未完成的评测',metric:'准确率',unit:'%',higher_is_better:true,comparison:'single_result',
+      values:[{name:'待测方法',value:null,role:'project'}],evidence:[]}],
+  references:[{id:'paper',title:'公开语音检索方法论文',method:'公开方法 A',dataset:'公开数据集，非本项目录音',split:'官方测试划分',
+    metric:'准确率',value:94.5,unit:'%',protocol:'论文的原始评测方式',url:'https://example.org/research-paper',published:'2025',verified_at:'2026-12-04',
+    note:'仅供了解公开结果，尚未在本项目测试集复现。',comparability:'context_only',
+    published_baseline:{method:'论文所用原始模型',metric:'准确率',value:90,unit:'%',same_paper_protocol:true}},
+    {id:'unsafe',title:'尚未补全的引用',method:'公开方法 B',dataset:'其他数据集',metric:'AUC',value:.9,unit:'',url:'javascript:alert(1)',comparability:'context_only',
+      published_baseline:{method:'不同指标的结果',metric:'准确率',value:95,unit:'%',same_paper_protocol:true}}]};
 const articleProse={
   overview:{text:introduction.overview+'\n\n'+introduction.method,evidence:[
     {fact_id:'overview:0',quote:'短句检索准确率验证'},
@@ -36,7 +58,7 @@ const articleProse={
   next_step:{text:introduction.next,evidence:[{fact_id:'next_step:0',quote:'补充独立设备录音后再次检验。'}]}
 };
 const cardWorkbook = {mode:'generated',revision:'test',projects:[
-  {...project,article:articleProse,abstract:{text:abstractText,evidence:[{fact_id:'results:1',quote:abstractEvidence}]},level:'一级落地',overview:'短句检索准确率验证',methods:[introduction.method],
+  {...project,evaluation,article:articleProse,abstract:{text:abstractText,evidence:[{fact_id:'results:1',quote:abstractEvidence}]},level:'一级落地',overview:'短句检索准确率验证',methods:[introduction.method],
     progress:'已完成两套实验条件的核对，正在整理差异。',
     limitations:['当前结果只适用于已登记的录音与评测方式。'],next_steps:['补充独立设备录音后再次检验。'],
     reading:{overview:{text:introduction.overview,evidence:[{fact_id:'overview:0',quote:'短句检索准确率验证'}]},
@@ -488,17 +510,17 @@ async function check(browser,width) {
     '完整实验和图表留在后续页签，不拆成许多小框');
   assert.equal(await article.getByText(adverseResult,{exact:true}).count(),0);
   const overviewMetrics=article.locator('.project-introduction-metrics');
-  assert.equal(await overviewMetrics.locator('dd').count(),3,'介绍页只摘录三项登记指标');
-  assert.deepEqual(await overviewMetrics.locator('dd').allTextContents(),['0 条','1 条','2 条']);
-  assert.deepEqual(await overviewMetrics.locator('.introduction-metrics-scope').allTextContents(),[firstScope,secondScope],
-    '不同评测条件分开显示，相同条件只解释一次');
-  assert.equal(await overviewMetrics.getByText('实验 · 对照 0（run-0）',{exact:true}).count(),2);
+  assert.equal(await overviewMetrics.locator('dd').count(),3,'介绍页优先摘录三项项目效果指标');
+  assert.deepEqual(await overviewMetrics.locator('dd').allTextContents(),['80 %','0.79317','0.31234567']);
+  assert.deepEqual(await overviewMetrics.locator('.introduction-metrics-scope').allTextContents(),[firstScope,firstScope,thirdScope],
+    '不同评测协议分别显示，即使范围文字相同也不可合并');
+  assert.equal(await overviewMetrics.getByText('固定的 200 条测试录音 · 说话人独立留出 · 按录音计算',{exact:true}).count(),1);
   assert.equal(await overviewMetrics.getByRole('link',{name:'查看全部指标与图表'}).getAttribute('href'),'#project?id=S20&tab=results');
   assert.equal(await article.getByText(historicalResult,{exact:true}).count(),0,
     '项目介绍不能拼入完整历史结果');
   assert.equal(await article.getByText('对照结果 27',{exact:true}).count(),0);
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
-    ? {...item,metrics:[item.metrics[0],item.metrics[5]]} : item)};
+    ? {...item,evaluation:undefined,metrics:[item.metrics[0],item.metrics[5]]} : item)};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
   await overviewMetrics.getByText('缺测',{exact:true}).waitFor();
   assert.deepEqual(await overviewMetrics.locator('dd').allTextContents(),['0 条','缺测'],
@@ -506,7 +528,7 @@ async function check(browser,width) {
   assert.deepEqual(await overviewMetrics.locator('.introduction-metrics-scope').allTextContents(),[firstScope,thirdScope]);
   cardsPayload=cardWorkbook;
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
-  await overviewMetrics.getByText('2 条',{exact:true}).waitFor();
+  await overviewMetrics.getByText('0.31234567',{exact:true}).waitFor();
   const typography=await article.locator('.project-article-section').evaluateAll(sections=>sections.map(section=>{
     const heading=section.querySelector('h2'),paragraph=section.querySelector('p');
     return {heading:parseFloat(getComputedStyle(heading).fontSize),body:parseFloat(getComputedStyle(paragraph).fontSize),
@@ -626,6 +648,86 @@ async function check(browser,width) {
   await tabPanel.getByText('专有名词有多少？',{exact:true}).waitFor();
   assert.equal(await detail.locator('.inventory-row-link, .manual-digest').count(),0);
   await selectProjectTab('results');
+  await tabPanel.getByText(evaluation.summary,{exact:true}).waitFor();
+  assert.equal(await tabPanel.locator('.workbook-figure, .card-other-results, .card-metrics').count(),0,
+    '项目结果首页不能混入原始图、架构图、逐项实验结果或未经整理的指标');
+  const evaluated=tabPanel.locator('.project-evaluation .project-evaluation-figure');
+  assert.equal(await evaluated.count(),5);
+  assert.deepEqual(await evaluated.locator('.evaluation-chart').evaluateAll(charts=>charts.map(chart=>chart.dataset.metric)),
+    ['准确率','AUC','loss','错误率'],'不同量纲必须分图，缺测不能绘制为零');
+  const accuracy=evaluated.filter({hasText:'独立录音上的检索准确率'});
+  assert.deepEqual(await accuracy.locator('.evaluation-bar-label strong').allTextContents(),['80%','75%']);
+  assert.deepEqual(await accuracy.locator('svg rect').evaluateAll(bars=>bars.map(bar=>bar.getAttribute('width'))),['80','75']);
+  assert.deepEqual(await accuracy.locator('.evaluation-axis span').allTextContents(),['0%','50%','100%']);
+  await accuracy.getByText('同条件对照',{exact:true}).waitFor();
+  await accuracy.getByText('越高越好',{exact:true}).waitFor();
+  await accuracy.getByText('查看指标来源',{exact:true}).click();
+  await accuracy.getByText('200 条独立测试录音上项目方法准确率 80%，旧方法 75%。',{exact:false}).waitFor();
+  await accuracy.getByText('查看指标来源',{exact:true}).click();
+  const auc=evaluated.filter({hasText:'录音风险的区分能力'});
+  assert.deepEqual(await auc.locator('.evaluation-axis span').allTextContents(),['0','0.5','1']);
+  await auc.getByText('0.79317',{exact:true}).waitFor();
+  await auc.getByText('尚无同一评测条件下的基线结果。',{exact:true}).waitFor();
+  const ratios=await page.evaluate(()=>['准确率','session full@4','召回率','Recall@10','macro-AUC','loss'].map(metric=>{
+    const chart=workbookFigures.evaluation({metric,unit:'',comparison:'single_result',values:[{name:'方法',value:.4969,role:'project'}]});
+    return {metric,axis:[...chart.querySelectorAll('.evaluation-axis span')].map(el=>el.textContent),width:Number(chart.querySelector('svg rect').getAttribute('width'))};
+  }));
+  for (const ratio of ratios.filter(item=>item.metric!=='loss')) {
+    assert.deepEqual(ratio.axis,['0','0.5','1'],`${ratio.metric} 使用归一化比例完整坐标，不能把 .4969 画成接近满分`);
+    assert.ok(Math.abs(ratio.width-49.69)<1e-8);
+  }
+  assert.deepEqual(ratios.find(item=>item.metric==='loss').axis,['0','0.25','0.5'],'loss 不应被当成归一化比例');
+  const loss=evaluated.filter({hasText:'已登记的测试损失'});
+  await loss.getByText('0.31234567',{exact:true}).waitFor();
+  await loss.getByText('越低越好',{exact:true}).waitFor();
+  const zero=evaluated.filter({hasText:'零值与缺测区分'});
+  assert.equal(await zero.locator('svg rect').getAttribute('width'),'0');
+  assert.equal(await zero.locator('.evaluation-endpoint').count(),1,'实测零值仍应保留可见标记');
+  await evaluated.filter({hasText:'尚未完成的评测'}).getByText('尚无可绘制的实测数值。',{exact:true}).waitFor();
+  const publicMethods=tabPanel.locator('.project-public-references');
+  assert.equal(await publicMethods.locator('.evaluation-chart[data-context="project"]').count(),0,'公开参考中不能混入本项目的对照轴');
+  const paperComparison=publicMethods.locator('.published-evaluation-figure');
+  assert.equal(await paperComparison.count(),1,'只有同论文、同协议、同指标且同单位的基线可画对照');
+  await paperComparison.getByRole('heading',{name:'论文内部对照',exact:true}).waitFor();
+  assert.deepEqual(await paperComparison.locator('.evaluation-bar-label strong').allTextContents(),['90%','94.5%']);
+  assert.deepEqual(await paperComparison.locator('.evaluation-bar-label small').allTextContents(),['论文基线','论文方法']);
+  assert.deepEqual(await paperComparison.locator('.evaluation-axis span').allTextContents(),['0%','50%','100%']);
+  assert.equal(await paperComparison.getByText('本项目',{exact:true}).count(),0);
+  await publicMethods.getByRole('heading',{name:'公开语音检索方法论文',exact:true}).waitFor();
+  await publicMethods.locator('.public-reference-title').getByText('公开方法 A',{exact:true}).waitFor();
+  assert.match(await publicMethods.innerText(),/不能据此排名/);
+  await publicMethods.getByText('94.5%',{exact:true}).first().waitFor();
+  assert.equal(await publicMethods.getByRole('link',{name:'查看论文原文 ↗'}).getAttribute('href'),'https://example.org/research-paper');
+  assert.equal(await publicMethods.locator('a[href^="javascript:"]').count(),0);
+  if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) await detail.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'results-'+width+'.png')});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  // Engineering checks never become an overall accuracy chart, even if an inconsistent payload includes a group.
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,evaluation:{...evaluation,status:'engineering_only',summary:'只完成了软件迁移核对。',references:[]}} : item)};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await tabPanel.getByText('只完成了软件迁移核对。',{exact:true}).waitFor();
+  assert.equal(await tabPanel.locator('.evaluation-chart').count(),0);
+  assert.match(await tabPanel.innerText(),/准确率、AUC 等项目效果需要/);
+  assert.match(await tabPanel.innerText(),/当前不能判断与业界领先方法的差距/);
+  await selectProjectTab('overview');
+  assert.equal(await tabPanel.locator('.project-introduction-metrics').count(),0,
+    '仅有工程验收时，介绍页也不能把原始错误数等记录冒充项目整体效果');
+  await selectProjectTab('results');
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>{
+    const {evaluation:unusedEvaluation,...legacy}=item; return legacy;
+  })};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await tabPanel.getByRole('heading',{name:'项目指标待整理',exact:true}).waitFor();
+  assert.equal(await tabPanel.locator('.workbook-figure, .evaluation-chart').count(),0);
+  assert.equal(await tabPanel.getByRole('table',{name:'关键指标及对应评测条件'}).count(),1,'旧版本兼容保留原指标及条件');
+  cardsPayload=cardWorkbook;
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await tabPanel.getByText(evaluation.summary,{exact:true}).waitFor();
+  await tabPanel.getByRole('link',{name:'核对实验原图与逐条结果 →'}).click();
+  await checkProjectView('sources');
+  const archive=tabPanel.locator('.project-result-archive');
+  assert.equal(await archive.evaluate(el=>el.open),false);
+  await archive.getByText('实验原图、原始指标与逐条结果',{exact:true}).click();
   const metricTable=tabPanel.getByRole('table',{name:'关键指标及对应评测条件'});
   const metricRows=await metricTable.locator('tbody tr').evaluateAll(rows=>rows.map(row=>({
     name:row.cells[0].textContent,value:row.cells[1].textContent,
@@ -638,7 +740,7 @@ async function check(browser,width) {
     {name:'错误数',value:'3 条',scope:firstScope,experiment:'对照 1 · run-1'},
     {name:'错误数',value:'4 条',scope:thirdScope,experiment:'对照 1 · run-1'},
     {name:'耗时',value:'缺测',scope:thirdScope,experiment:'对照 1 · run-1'}
-  ],'指标仍在结果页显示，零值与缺测区分，实验和评测条件不混淆');
+  ],'原始指标可在依据页完整核对，零值与缺测区分，实验和评测条件不混淆');
   const moreResults=tabPanel.locator('.card-other-results');
   await moreResults.getByRole('heading',{name:'已登记的结果',exact:true}).waitFor();
   assert.equal(await moreResults.locator('li').count(),29);
@@ -656,8 +758,13 @@ async function check(browser,width) {
   assert.equal(await tabPanel.getByRole('table',{name:'基线对照'}).getByRole('cell',{name:'0',exact:true}).count(),1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   await page.reload();
-  await checkProjectView('results');
+  await checkProjectView('sources');
+  assert.equal(await archive.evaluate(el=>el.open),false);
+  await archive.getByText('实验原图、原始指标与逐条结果',{exact:true}).click();
   await tabPanel.getByRole('img',{name:'三步验证实测'}).waitFor();
+  await selectProjectTab('results');
+  await checkProjectView('results');
+  await tabPanel.getByText(evaluation.summary,{exact:true}).waitFor();
   await selectProjectTab('overview');
   await page.goBack();
   await checkProjectView('results');
@@ -761,5 +868,6 @@ async function check(browser,width) {
   assert.equal(await board.locator('.workbook-card').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 }
-(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.RESEARCH_BROWSER_EXECUTABLE});try{for(const width of [1440,390,320]) await check(browser,width);}
-  finally{await browser.close();} console.log('Project workspace passed at 1440, 390 and 320 pixels.');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const widths=process.env.RESEARCH_WORKSPACE_WIDTHS?.split(',').map(Number) || [1440,390,320];
+  const browser=await chromium.launch({headless:true,executablePath:process.env.RESEARCH_BROWSER_EXECUTABLE});try{for(const width of widths) await check(browser,width);}
+  finally{await browser.close();} console.log('Project workspace passed at '+widths.join(', ')+' pixels.');})().catch(e=>{console.error(e);process.exitCode=1;});

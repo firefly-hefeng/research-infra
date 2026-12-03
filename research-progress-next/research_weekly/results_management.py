@@ -71,7 +71,7 @@ def text(value):
     return '' if value is None else str(value)
 
 
-def default_summary(row, projects):
+def default_summary(row, projects, *, direction=False):
     choices = []
     for project in projects:
         representatives = project.get('representative_result_ids', [])
@@ -80,7 +80,8 @@ def default_summary(row, projects):
         for result in ordered:
             if result.get('source_ids'):
                 choices.append((project, result))
-    chosen = choices[:3]
+    # A direction is a portfolio of projects, not the first three experiments.
+    chosen = choices if direction else choices[:3]
     result_text = []
     refs = []
     for project, result in chosen:
@@ -89,14 +90,26 @@ def default_summary(row, projects):
         result_text.append(' '.join(filter(None, [project.get('name'), description, conditions])))
         if result.get('id'):
             refs.append({'project_id': project['id'], 'result_id': result['id']})
+    if direction:
+        result_text = []
+        for project in projects:
+            supported = [r for p, r in chosen if p['id'] == project['id']]
+            conclusion = text(project.get('conclusion')) or '；'.join(dict.fromkeys(
+                text(r.get('claim') or r.get('title')) for r in supported))
+            result_text.append(project.get('name', project['id']) + '：' + (conclusion or '尚无可核对的项目结果。'))
     return {
-        'algorithm': '、'.join(dict.fromkeys(text(r.get('model') or r.get('title')) for _, r in chosen)),
+        'algorithm': text(row.get('method_overview') or row.get('route')) if direction else '、'.join(dict.fromkeys(text(r.get('model') or r.get('title')) for _, r in chosen)),
         'summary': text(row.get('question') or row.get('description')),
         'progress': text(row.get('conclusion') or row.get('stage')),
         'result': '\n'.join(result_text),
         'limits': text(row.get('limits') or row.get('reliability') or row.get('evidence_note')),
         'next_step': text(row.get('next_step') or row.get('gaps')),
-        'source_ids': list(dict.fromkeys(s for _, r in chosen for s in r.get('source_ids', []))),
+        'source_ids': list(dict.fromkeys([
+            *(row.get('source_ids', []) if direction else []),
+            *(row.get('method_source_ids', []) if direction else []),
+            *(s for p in projects for s in p.get('source_ids', []) if direction),
+            *(s for _, r in chosen for s in r.get('source_ids', [])),
+        ])),
         'result_refs': refs,
     }
 
@@ -117,7 +130,7 @@ def summaries(catalogue):
     for kind, key in (('direction', 'directions'), ('project', 'projects')):
         for row in catalogue.get(key, []):
             projects = [p for p in catalogue['projects'] if p.get('direction_id') == row['id']] if kind == 'direction' else [row]
-            original = default_summary(row, projects)
+            original = default_summary(row, projects, direction=kind == 'direction')
             edit = latest.get((kind, row['id']))
             targets.append({'target_type': kind, 'target_id': row['id'], 'name': row.get('name', row['id']),
                             'automatic': original, 'manual': revision_json(edit, catalogue['revision']) if edit else None})

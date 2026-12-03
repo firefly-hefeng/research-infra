@@ -44,6 +44,21 @@ def test_preview_is_readonly_and_links_stay_in_preview(tmp_path):
     assert data['quote'] == '原文 /progress/ 保持原样'
 
 
+def test_streamed_catalogue_json_is_rewritten_without_server_error(tmp_path):
+    from flask import send_file
+    path, _ = config(tmp_path)
+    app = preview.preview_app(path, '/previews/review/')
+    source = tmp_path / 'catalogue.json'
+    source.write_text(json.dumps({'url': '/progress/#research'}))
+    @app.get('/catalogue')
+    def catalogue():
+        return send_file(source)
+    response = app.test_client().get('/catalogue')
+    assert response.status_code == 200
+    assert response.json['url'] == '/previews/review/#research'
+    assert 'ETag' not in response.headers
+
+
 @pytest.mark.parametrize('change', ['outside', 'symlink', 'tilde', 'no_snapshot', 'tracking', 'tracking_env'])
 def test_rejects_nonisolated_configuration_before_initialization(tmp_path, change, monkeypatch):
     path, cfg = config(tmp_path)

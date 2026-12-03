@@ -500,18 +500,24 @@ const teamHierarchy = (() => {
   }
 
   function introductionMetrics(project) {
-    const metrics=(project.metrics || []).slice(0,3);
+    const evaluation=project.evaluation;
+    if (evaluation && evaluation.status!=='evaluated') return null;
+    const metrics=(evaluation ? (evaluation.groups || []).flatMap(group=>{
+      const value=(group.values || []).find(value=>value.role==='project' && Number.isFinite(value.value));
+      return value ? [{name:group.metric,value:value.value,unit:group.unit,approximate:value.approximate,
+        scope:group.scope,context:[group.dataset,group.split,group.protocol].filter(Boolean).join(' · ')}] : [];
+    }) : project.metrics || []).slice(0,3);
     if (!metrics.length) return null;
     const area=node('div',undefined,'project-introduction-metrics');
     const heading=node('div',undefined,'introduction-metrics-heading');
     const link=node('a','查看全部指标与图表');
     link.href='#project?'+new URLSearchParams({id:project.id,tab:'results'});
-    heading.append(node('strong','已登记指标'),link); area.append(heading);
+    heading.append(node('strong',evaluation ? '项目效果指标' : '已登记指标'),link); area.append(heading);
     const experiments=new Map((project.experiments || []).map(e=>[e.id,e.name || e.id]));
     const groups=new Map();
     for (const metric of metrics) {
-      const key=JSON.stringify([metric.experiment_id || '',metric.scope || '']);
-      if (!groups.has(key)) groups.set(key,{experiment:metric.experiment_id,scope:metric.scope,metrics:[]});
+      const key=JSON.stringify([metric.experiment_id || '',metric.scope || '',metric.context || '']);
+      if (!groups.has(key)) groups.set(key,{experiment:metric.experiment_id,scope:metric.scope,context:metric.context,metrics:[]});
       groups.get(key).metrics.push(metric);
     }
     for (const group of groups.values()) {
@@ -519,10 +525,11 @@ const teamHierarchy = (() => {
       const values=node('dl');
       for (const metric of group.metrics) {
         const row=node('div');
-        const value=metric.value==null || metric.value==='' ? '缺测' : [metric.value,metric.unit].filter(v=>v!=null && v!=='').join(' ');
+        const value=metric.value==null || metric.value==='' ? '缺测' : (metric.approximate ? '约 ' : '')+[metric.value,metric.unit].filter(v=>v!=null && v!=='').join(' ');
         row.append(node('dt',metric.name),node('dd',value)); values.append(row);
       }
-      block.append(values,node('div',group.scope || '评测范围未登记','introduction-metrics-scope'));
+      block.append(values,node('div',group.scope || group.context || '评测范围未登记','introduction-metrics-scope'));
+      if (group.context && group.context!==group.scope) block.append(node('small',group.context));
       if (group.experiment) {
         const label=experiments.get(group.experiment);
         block.append(node('small','实验 · '+(label && label!==group.experiment ? label+'（'+group.experiment+'）' : group.experiment)));
@@ -568,6 +575,71 @@ const teamHierarchy = (() => {
     return article;
   }
 
+  function projectEvaluation(project) {
+    const evaluation=project.evaluation;
+    const section=node('section',undefined,'project-evaluation');
+    const statusLabels={evaluated:'项目整体表现',engineering_only:'项目效果尚待评测',not_reported:'项目效果尚待评测'};
+    section.append(node('h2',statusLabels[evaluation?.status] || '项目指标待整理'));
+    section.append(node('p',evaluation?.summary || '现有记录尚未整理为项目级评测。下方保留已登记指标及其条件，暂不据此判断项目的整体效果。','evaluation-summary'));
+    if (evaluation?.status==='evaluated' && evaluation.groups?.length) {
+      const charts=node('div',undefined,'project-evaluation-grid');
+      for (const group of evaluation.groups) charts.append(workbookFigures.evaluation(group));
+      section.append(charts);
+    } else if (evaluation) {
+      section.append(node('p',evaluation.status==='engineering_only'
+        ? '目前只有迁移、接口或流程等工程核对。准确率、AUC 等项目效果需要在明确的数据集与评测方案下补充。'
+        : '尚未登记可核对的项目效果指标。需要补充评测数据、测试划分、指标数值和基线结果。','evaluation-gap'));
+    }
+    return section;
+  }
+
+  function publicReferences(evaluation) {
+    const section=node('section',undefined,'project-public-references');
+    section.append(node('h2','公开方法参考'));
+    const references=evaluation?.references || [];
+    if (!references.length) {
+      section.append(node('p','尚未收录经过来源核对、与本项目相关的公开方法指标；当前不能判断与业界领先方法的差距。','muted'));
+      return section;
+    }
+    section.append(node('p','以下结果来自公开论文，用于了解这一任务的已有方法。数据、划分或评测方式与本项目不同，不能据此排名，也不代表已完成与当前 SOTA 的同条件对比。','public-reference-intro'));
+    const list=node('div',undefined,'public-reference-list');
+    for (const reference of references) {
+      const item=node('article',undefined,'public-reference');
+      item.append(node('h3',reference.title || reference.method));
+      if (reference.method && reference.title!==reference.method) item.append(node('p',reference.method,'public-reference-title'));
+      const metric=node('div',undefined,'public-reference-metric');
+      metric.append(node('span',reference.metric || '论文指标'),node('strong',Number.isFinite(reference.value)
+        ? String(reference.value)+(reference.unit==='%' ? '%' : reference.unit ? ' '+reference.unit : '') : '未收录数值'));
+      item.append(metric);
+      const baseline=reference.published_baseline;
+      if (baseline?.same_paper_protocol===true && baseline.metric===reference.metric &&
+          (baseline.unit || '')===(reference.unit || '') && Number.isFinite(reference.value) && Number.isFinite(baseline.value)) {
+        item.append(workbookFigures.evaluation({title:'论文内部对照',metric:reference.metric,unit:reference.unit,
+          comparison:'same_protocol',higher_is_better:reference.higher_is_better,
+          values:[{name:baseline.method || '论文所用基线',value:baseline.value,role:'baseline'},
+            {name:reference.title || reference.method || '论文方法',value:reference.value,role:'project'}]}, {published:true}));
+      }
+      for (const [label,text] of [['数据',reference.dataset],['划分',reference.split],['评测方式',reference.protocol]]) {
+        if (!text) continue;
+        const line=node('p',undefined,'public-reference-context');
+        line.append(node('span',label),document.createTextNode(text)); item.append(line);
+      }
+      if (reference.note) item.append(node('p',reference.note,'public-reference-note'));
+      const source=node('footer');
+      try {
+        const url=new URL(reference.url);
+        if (['https:','http:'].includes(url.protocol) && !url.username && !url.password) {
+          const link=node('a','查看论文原文 ↗'); link.href=url.href; link.target='_blank'; link.rel='noopener noreferrer'; source.append(link);
+        }
+      } catch (_) { /* Keep a malformed citation as text, never as an executable link. */ }
+      const dates=[reference.published && '发表 '+reference.published,reference.verified_at && '来源核对 '+reference.verified_at].filter(Boolean);
+      if (dates.length) source.append(node('span',dates.join(' · ')));
+      item.append(source); list.append(item);
+    }
+    section.append(list);
+    return section;
+  }
+
   function detailPanels(project) {
     const plain=project.reading || {}, results=project.results || [];
     const experiments=project.experiments || [], metrics=project.metrics || [];
@@ -575,12 +647,15 @@ const teamHierarchy = (() => {
     panels.overview.append(projectIntroduction(project));
     panels.experiments.append(experimentList(experiments));
     const figures=project.figures || [];
+    const archive=node('details',undefined,'project-result-archive');
+    archive.append(node('summary','实验原图、原始指标与逐条结果'));
     const gallery=node('section',undefined,'card-gallery');
     const experimentsById=new Map(experiments.map(e=>[e.id,e.name || e.id]));
+    panels.results.append(projectEvaluation(project));
     if (figures.length) {
       const plots=node('div',undefined,'card-figure-grid');
       for (const figure of figures) plots.append(workbookFigures.render(figure,experimentsById.get(figure.experiment_id)));
-      gallery.append(node('h4','图表与对照'),plots);
+      gallery.append(node('h4','实验原图与记录图表'),plots);
     }
     if (metrics.length) {
       const values=node('section',undefined,'card-metrics');
@@ -608,10 +683,17 @@ const teamHierarchy = (() => {
         if (!context.childElementCount) context.textContent='未登记';
       }
       scroll.append(table); values.append(scroll); gallery.append(values);
+      if (!project.evaluation) panels.results.append(values.cloneNode(true));
     }
-    if (gallery.childElementCount) panels.results.append(gallery);
-    if (results.length) panels.results.append(statements('已登记的结果',results,'card-block card-other-results'));
-    if (!panels.results.childElementCount) panels.results.append(node('p','尚未登记可展示的结果与图表。','muted'));
+    if (gallery.childElementCount) archive.append(gallery);
+    if (results.length) archive.append(statements('已登记的结果',results,'card-block card-other-results'));
+    if (gallery.childElementCount || results.length) {
+      const sourceLink=node('a','核对实验原图与逐条结果 →','evaluation-source-link');
+      sourceLink.href='#project?'+new URLSearchParams({id:project.id,tab:'sources'});
+      panels.results.append(sourceLink);
+      panels.sources.append(archive);
+    }
+    panels.results.append(publicReferences(project.evaluation));
     panels.resources.append(storageSection(project.storage,project.resources));
     panels.sources.append(resultEvidence(project));
     const explanation=[...Object.values(plain),...Object.values(project.article || {}),project.abstract].filter(Boolean);

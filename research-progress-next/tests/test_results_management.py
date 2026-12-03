@@ -5,7 +5,7 @@ from flask import Flask
 import pytest
 
 from research_weekly.research_results import blueprint
-from research_weekly.results_management import member_identity
+from research_weekly.results_management import default_summary, member_identity
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def workspace(tmp_path):
     revision='a'*64
     directory=root/revision
     directory.mkdir(parents=True)
-    data={'revision':revision,'directions':[{'id':'d1','name':'语音方向','question':'能否区分两种声音？','conclusion':'已完成一组比较'}],
+    data={'revision':revision,'directions':[{'id':'d1','name':'语音方向','question':'能否区分两种声音？','conclusion':'已完成一组比较','route':'语音表征与跨来源独立评测'}],
           'projects':[{'id':'p1','name':'声音比较','direction_id':'d1','question':'哪种方法更准确？','source_ids':['s1'],
                        'representative_result_ids':['r1'],'results':[{'id':'r1','model':'模型 A','claim':'测试集得分为 0.8','metric':'0.8','dataset':'测试集','source_ids':['s1']}]}],
           'sources':[{'id':'s1','title':'评测表'}]}
@@ -44,18 +44,22 @@ def post(client,payload,**headers):
 def test_revision_conflict_and_automatic_refresh_retains_manual(workspace):
     client,root,data,_=workspace
     payload=body(client)
-    assert payload['content']['algorithm']=='模型 A'
+    assert payload['content']['algorithm']=='语音表征与跨来源独立评测'
     payload['content']['progress']='已完成第一轮测试，下一步换一组声音再试。'
     assert post(client,payload).status_code==200
     assert post(client,payload).status_code==409
     data['revision']='b'*64
+    data['directions'][0]['route']='统一表征、跨中心验证和解释性评估'
     data['projects'][0]['results'][0]['metric']='0.9'
+    data['projects'][0]['conclusion']='更新后的测试集得分为 0.9。'
     directory=root/data['revision'];directory.mkdir()
     (directory/'catalogue.json').write_text(json.dumps(data))
     (root/'current').write_text(data['revision'])
     current=client.get('/api/research-results/management').json['items'][0]
     assert current['manual']['needs_review']
     assert current['manual']['progress']==payload['content']['progress']
+    assert current['manual']['algorithm']==payload['content']['algorithm']
+    assert current['automatic']['algorithm']==data['directions'][0]['route']
     assert '0.9' in current['automatic']['result']
     assert post(client,payload).status_code==409
     payload=body(client)
@@ -111,3 +115,37 @@ def test_verified_subject_allowlist_without_display_name(workspace, monkeypatch)
     assert post(client, body(client)).status_code == 200
     identity.return_value = {'subject': 'f'*64, 'name': ''}
     assert not client.get('/api/research-results/management').json['can_manage']
+
+
+def test_direction_summary_keeps_all_projects_and_their_validation_boundaries():
+    projects = [
+        {'id': 'p' + str(i), 'name': '项目 ' + str(i), 'conclusion': conclusion,
+         'source_ids': ['project-source-' + str(i)],
+         'results': [{'id': 'r' + str(i), 'model': '细粒度模型 ' + str(i),
+                      'claim': conclusion, 'source_ids': ['result-source-' + str(i)]}]}
+        for i, conclusion in enumerate([
+            '工程迁移通过，尚未验证临床效果。', '接口完成验收。',
+            '开发集 AUC 0.8，数据参与过校准。',
+            '独立队列未复制增益，区间跨零。',
+        ])
+    ]
+    direction = {'question': '跨来源后是否仍然有效？', 'route': '以语音表征和融合预测为基础，分别验证泛化与解释。',
+                 'source_ids': ['direction-source']}
+    summary = default_summary(direction, projects, direction=True)
+    assert summary['algorithm'] == direction['route']
+    assert '细粒度模型' not in summary['algorithm']
+    assert all(p['name'] in summary['result'] and p['conclusion'] in summary['result'] for p in projects)
+    assert len(summary['result_refs']) == 4
+    assert {'direction-source', 'project-source-3', 'result-source-3'} <= set(summary['source_ids'])
+    assert default_summary({}, projects, direction=True)['algorithm'] == ''
+    assert default_summary(projects[0], projects[:1])['algorithm'] == '细粒度模型 0'
+
+
+def test_direction_method_has_its_own_provenance_and_legacy_route_fallback():
+    project = {'id': 'p', 'name': '项目', 'conclusion': '仍在验证', 'source_ids': ['s'], 'results': []}
+    direction = {'method_overview': '融合语音表征进行筛查，并从语言行为解释预测。',
+                 'method_source_ids': ['s'], 'route': '以独立队列和冻结阈值核对泛化。'}
+    summary = default_summary(direction, [project], direction=True)
+    assert summary['algorithm'] == direction['method_overview']
+    assert 's' in summary['source_ids']
+    assert default_summary({'route': direction['route']}, [project], direction=True)['algorithm'] == direction['route']

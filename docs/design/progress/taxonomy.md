@@ -134,3 +134,23 @@ if (card) console.table(card.metrics.map(({experiment_id, name, value, unit, sco
 | `coverage / observed_at / note` | 记录登记目录的采集范围、时间及重叠说明。原 `storage.roots[]` 保留每个根的大小、最大子目录、扫描状态、文件计数与错误计数。 |
 
 网页请求从已发布快照读取这些字段。维护者运行 `project_storage scan` 更新节点记录，再用 `combine` 核对登记版本并发布。采集只读取文件元数据和链接目标，训练文件与权重由项目成员管理。环境和依赖目录（如 `envs`、`.venv`、`site-packages`）计入空间，但其中的 `.bin`、`.pth` 等文件不列为模型资源。原快照也能继续显示已记录容量，资源清单在下一次采集后补齐。
+
+
+## 项目整体效果图的 Schema 与核对
+
+结果页读取项目的 `evaluation`，不直接把全部原图当作项目成果。私有文件 `paths.state/project-evaluations.json` 顶层包含 `schema_version: 1`、与当前工作簿一致的 `workbook_revision` 和以正式项目 ID 为键的 `projects`。代码入口为 `research_weekly/project_evaluations.py`，在正文编辑之前基于原始工作簿验证引文，再附到项目卡 API 中。
+
+| 字段 | 约束与含义 |
+| --- | --- |
+| `schema_version / status / summary` | 版本为 1；状态为 `evaluated / engineering_only / not_reported`，分别代表已登记效果、仅工程验收和未登记效果。综述说明完整项目目前能支持的判断及边界。 |
+| `groups[]` | 一组只包含一个指标和一套评测条件。含 `id / title / metric / unit / higher_is_better / dataset / split / protocol / scope`。样本量、校准使用、开发选择、统计单位与区间等写入条件。 |
+| `groups[].comparison` | `same_protocol` 必须同时有项目及基线数据；`single_result` 只有单项实测，没有对照时不暗示提升。各组不得跨队列共轴排名。 |
+| `groups[].values[]` | `name / value / role / approximate`，数值须有限且不能是布尔或缺失值。`role` 为 `project / baseline`；必要时 `source_value` 保存原始数字写法。禁止把缺失改为 0，或将工程误差重新标成 loss、准确率。 |
+| `groups[].evidence[]` | `fact_id / quote` 指向本项目同工作簿的原始事实，连续逐字匹配；必须能核对数值与指标。不能引用编辑后的摘要自证。 |
+| `references[]` | 外部论文的方法、指标原值、单位、数据集、划分、协议、HTTPS 来源、发表和核对日期、差异说明。`comparability` 固定为 `context_only`，与内部实测分开展示。 |
+
+每份候选快照必须通过 `validate_snapshot(snapshot, raw_payload)` 后才安装；失败或工作簿换版时回退为待整理状态，不能继续展示旧指标。程序只能验证结构、原文和部分数值绑定，不能自动证明两个实验真的使用相同测试名单、输入条件或评分实现。发布前仍需逐项复核这些条件，并查看负结果是否被遗漏。
+
+界面使用 SVG 和文本值同时呈现指标，百分比从 0 到 100、AUC 从 0 到 1，其他单位按真实数值确定范围。不同指标各用自己的图和单位；零值仍可见，近似值标“约”。原图、原始指标表和逐条结果移入「原始依据」可展开查看，证据不删除。介绍页优先引用这些项目级指标，工程项目不把验收数字放到效果指标栏。
+
+公开方法的成绩可作为下一轮复现的参照。只有任务、数据版本、测试划分、输入模态、标签和评分脚本全部对齐后，才可另建有内部来源的同协议比较；现有外部引用不能自动升级为基线。论文最高数值不等于当前行业最优，未证实的 SOTA 不作为页面事实。

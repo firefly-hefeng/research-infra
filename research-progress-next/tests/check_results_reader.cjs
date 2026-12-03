@@ -8,8 +8,8 @@ const {chromium} = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright
 const base = 'http://127.0.0.1/progress/';
 const data = {
   as_of:'2026-12-01', overview:'合成审阅结论。', directions:[{id:'d',name:'示例方向',conclusion:'条件相同的记录待核对。',stage:'探索',gaps:['核对划分']}],
-  projects:[{id:'p',name:'示例项目',owners:['甲同学'],direction_id:'d',stage:'探索',conclusion:'合成项目结论。',best:'目前无法可靠判定。',
-    source_ids:['s'],results:[{title:'单次评估',metric:'3/4',source_ids:['s']}],gaps:['核对划分'],
+  projects:[{id:'p',name:'示例项目',owners:['甲同学'],direction_id:'d',stage:'探索',question:'跨来源后是否仍然有效？',description:'检验换来源后的语音判别能力。',route:'冻结方案后使用独立来源进行验证。',evidence_note:'此结果只覆盖当前来源，尚未覆盖其他语言。',conclusion:'合成项目结论。',best:'目前无法可靠判定。',
+    source_ids:['s'],results:[{title:'单次评估',metric:'3/4',dataset:'独立来源测试集',split:'按人划分',protocol:'冻结模型与阈值',source_ids:['s']}],gaps:['核对划分'],
     physical:[{roots:[{host:'lab',path:'/data/example',status:'ok',files:3,directories:1}],
       figures:[{title:'测试图片',url:'api/fixture.png',path:'/data/example/image.png',caption:'测试用图注'}],
       sources:[{path:'/data/example/evaluation.csv',table:{headers:['分组','次数'],rows:[['对照',4]]}}]}]}],
@@ -76,7 +76,14 @@ async function main() {
       await search.fill('无此项目'); await page.getByText('没有匹配的项目或成员。').waitFor();
       assert.equal(await page.locator('.rr-direction-card').count(),0);
       await search.fill('甲同学'); await page.locator('.rr-direction-card h3').getByRole('link',{name:'示例方向'}).click();
-      await page.getByRole('heading',{name:'所属项目 · 1'}).waitFor();
+      await page.getByRole('heading',{name:'关联项目 · 1'}).waitFor();
+      assert.equal(await page.locator('.rr-feature').count(),0,'do not pick a single experiment to represent a direction');
+      const related=page.locator('.rr-project-card');
+      await related.getByText('冻结方案后使用独立来源进行验证。',{exact:true}).waitFor();
+      await related.getByText('此结果只覆盖当前来源，尚未覆盖其他语言。',{exact:true}).waitFor();
+      await related.getByText('独立来源测试集 · 按人划分 · 冻结模型与阈值',{exact:true}).waitFor();
+      assert.equal(await related.locator('.rr-project-reading').isVisible(),true);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,width+'px direction overflow');
       await page.locator('.rr-project-card').getByRole('link',{name:'示例项目',exact:true}).click();
       const project = page.locator('#research-results');
       await project.getByRole('heading',{name:'示例项目',level:2,exact:true}).waitFor();
@@ -183,48 +190,16 @@ async function realEdition(browser,file) {
       await page.getByRole('heading',{name:'核心研究方向'}).waitFor();
       assert.equal(await page.locator('.rr-direction-card').count(),snapshot.directions.length);
       assert.equal(await page.locator('.rr-direction-card .rr-project-card').count(),snapshot.projects.length);
-      assert.ok(await page.locator('.rr-feature').count()>=1);
-      const pictures = page.locator('.rr-feature img');
-      const shown = await pictures.count();
-      if (shown) {
-        await pictures.evaluateAll(nodes=>Promise.all(nodes.map(img=>img.decode())));
-        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
-        assert.ok(await page.locator('.rr-direction-nav').evaluate(el=>el.compareDocumentPosition(document.querySelector('.rr-direction-card')) & Node.DOCUMENT_POSITION_FOLLOWING));
-      }
-      const overview = await page.screenshot(screenshots ? {path:path.join(screenshots,'overview-'+width+'.png')} : {});
-      const ink = await page.evaluate(async data=>{
-        const shot = new Image(); shot.src='data:image/png;base64,'+data; await shot.decode();
-        const canvas=document.createElement('canvas'); canvas.width=shot.width; canvas.height=shot.height;
-        const ctx=canvas.getContext('2d',{willReadFrequently:true}); ctx.drawImage(shot,0,0);
-        return [...document.querySelectorAll('.rr-feature img')].map(img=>{
-          const b=img.getBoundingClientRect(), x=Math.ceil(b.left), y=Math.max(0,Math.ceil(b.top));
-          const w=Math.floor(b.width), h=Math.floor(Math.min(b.bottom,innerHeight)-y);
-          if (w<=0 || h<15) return null;
-          const pixels=ctx.getImageData(x,y,w,h).data;
-          let marked=0;
-          for (let i=0;i<pixels.length;i+=4) if (Math.min(pixels[i],pixels[i+1],pixels[i+2])<205) marked++;
-          return marked/(w*h);
-        });
-      },overview.toString('base64'));
-      assert.ok(ink.filter(v=>v!==null).every(v=>v>.002),'visible original contains ink '+JSON.stringify(ink));
+      assert.equal(await page.locator('.rr-feature').count(),0);
+      assert.equal(await page.locator('.rr-direction-card img').count(),0,'direction overview must not use single-experiment figures');
+      assert.ok(await page.locator('.rr-direction-nav').evaluate(el=>el.compareDocumentPosition(document.querySelector('.rr-direction-card')) & Node.DOCUMENT_POSITION_FOLLOWING));
+      if (screenshots) await page.screenshot({path:path.join(screenshots,'overview-'+width+'.png')});
       for (const [i,direction] of snapshot.directions.entries()) {
         const card = page.locator('.rr-direction-card').nth(i);
         assert.deepEqual(await card.locator('.rr-project-card h4 a').allTextContents(),
           snapshot.projects.filter(p=>p.direction_id===direction.id).map(p=>p.name));
       }
-      for (const img of await pictures.all()) {
-        await img.scrollIntoViewIfNeeded();
-        await img.evaluate(el=>el.decode());
-      }
       if (screenshots) await page.locator('.rr-direction-head').first().screenshot({path:path.join(screenshots,'evidence-'+width+'.png')});
-      const reviewed = snapshot.projects.find(p=>p.detail_url && p.evidence_review?.tables?.length);
-      if (reviewed) {
-        const projectCard = page.locator('.rr-project-card').filter({has:page.getByRole('heading',{name:reviewed.name,exact:true})});
-        await projectCard.getByText('查看最优判定、实验结果与原始文件',{exact:true}).click();
-        await projectCard.getByRole('heading',{name:'实验原件复核'}).waitFor();
-        await projectCard.getByRole('heading',{name:reviewed.evidence_review.tables[0].title,exact:true}).waitFor();
-        assert.equal(new URL(page.url()).hash,'#research?section=directions');
-      }
       if (fs.existsSync(report)) {
         const downloaded = page.waitForEvent('download');
         await page.getByRole('link',{name:'下载完整总结'}).click();
@@ -289,7 +264,7 @@ async function realEdition(browser,file) {
         for (const observation of unassigned) await page.getByRole('heading',{name:observation.title,exact:true}).waitFor();
       }
       assert.deepEqual(errors,[]);
-      console.log('PASS reviewed edition '+width+'px · '+snapshot.directions.length+' directions, '+snapshot.projects.length+' projects, '+snapshot.sources.length+' sources; selected '+shown+' images; first viewport ink '+ink.filter(v=>v!==null).map(v=>(v*100).toFixed(2)+'%').join(', '));
+      console.log('PASS reviewed edition '+width+'px · '+snapshot.directions.length+' directions, '+snapshot.projects.length+' projects, '+snapshot.sources.length+' sources; direction summaries and full-width associated projects');
       await page.close();
     }
   } finally { server.close(); }

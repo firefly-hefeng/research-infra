@@ -5,8 +5,8 @@ const fs = require('node:fs');
 const {assets,browserOptions}=require('./browser_fixture.cjs');
 const {chromium}=require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
 const revision='a'.repeat(64), base='http://127.0.0.1/progress/';
-const content={algorithm:'算法甲',summary:'用语音帮助筛查风险。',progress:'已完成一批测试。',result:['同一批输入在迁移前后得到一致输出。这项检查覆盖文件完整性与接口行为，还需要独立数据来判断实际表现。','另一组接口测试完成模块调用、报告生成与离线加载的检查。不同实验使用的数据、比较条件和统计单位分别保留，不能把这些结论合成一个准确率。','跨来源评测的结果分别记录在原始表格中。这里保留每一项测试的条件与未完成的验证，供管理者查阅对应实验。'].join('\n'),limits:'尚未换一批数据验证。',next_step:'补做独立验证。',source_ids:['s'],result_refs:[{project_id:'p',result_id:'r'}]};
-const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:[{id:'d',name:'测试方向',question:'解决什么问题'}],projects:[{id:'p',direction_id:'d',name:'测试项目',owners:['甲'],results:[{id:'r',title:'测试结果',source_ids:['s']}],source_ids:['s']}],sources:[{id:'s',title:'测试依据',path:'/fixture/result.json'}],assets:[],conflicts:[],actions:[]};
+const content={algorithm:'先统一语音表征，再以独立数据评价筛查与解释',summary:'用语音帮助筛查风险。',progress:'已完成一批测试。',result:['同一批输入在迁移前后得到一致输出。这项检查覆盖文件完整性与接口行为，还需要独立数据来判断实际表现。','另一组接口测试完成模块调用、报告生成与离线加载的检查。不同实验使用的数据、比较条件和统计单位分别保留，不能把这些结论合成一个准确率。','跨来源评测的结果分别记录在原始表格中。这里保留每一项测试的条件与未完成的验证，供管理者查阅对应实验。'].join('\n'),limits:'尚未换一批数据验证。',next_step:'补做独立验证。',source_ids:['s'],result_refs:[{project_id:'p',result_id:'r'}]};
+const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:[{id:'d',name:'测试方向',question:'解决什么问题',method_overview:content.algorithm,method_source_ids:['s'],route:'以独立数据与固定评价方案验证。'}],projects:[{id:'p',direction_id:'d',name:'测试项目',owners:['甲'],results:[{id:'r',title:'测试结果',source_ids:['s']}],source_ids:['s']}],sources:[{id:'s',title:'测试依据',path:'/fixture/result.json'}],assets:[],conflicts:[],actions:[]};
 (async()=>{
   const browser=await chromium.launch(browserOptions);
   try {
@@ -36,6 +36,10 @@ const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:
       await page.goto(base+'#research?direction=d');
       const summary=page.locator('.rr-algorithm-summary').first();
       await summary.getByRole('button',{name:'修改说明',exact:true}).waitFor();
+      await summary.locator('.rr-summary-main dt').filter({hasText:'整体方法'}).waitFor();
+      assert.equal(await page.locator('.rr-feature').count(),0,'direction must not feature an individual experiment');
+      await page.locator('.rr-direction-head').getByText('以独立数据与固定评价方案验证。',{exact:true}).waitFor();
+      await summary.locator('.rr-summary-main').getByText(content.algorithm,{exact:true}).waitFor();
       const layout=await page.locator('.rr-direction-card').evaluate(card=>{
         const head=card.querySelector('.rr-direction-head'),summary=card.querySelector('.rr-algorithm-summary');
         return {cols:getComputedStyle(head).gridTemplateColumns.split(' ').length,headWidth:head.getBoundingClientRect().width,summaryWidth:summary.getBoundingClientRect().width};
@@ -58,11 +62,11 @@ const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:
       await summary.getByRole('button',{name:'修改说明',exact:true}).click();
       await page.getByRole('heading',{name:'修改说明 · 测试方向',exact:true}).waitFor();
       const editor=page.locator('.rr-editor');
-      await editor.getByLabel('项目要解决什么问题',{exact:true}).fill('人工核对后的简要说明。');
+      await editor.getByLabel('方向要解决什么问题',{exact:true}).fill('人工核对后的简要说明。');
       assert.equal(await page.locator('.rr-summary-reading').first().isVisible(),false);
       await page.getByRole('button',{name:'返回说明',exact:true}).click();
       await summary.getByRole('button',{name:'上传修订',exact:true}).click();
-      assert.equal(await editor.getByLabel('项目要解决什么问题',{exact:true}).inputValue(),'人工核对后的简要说明。');
+      assert.equal(await editor.getByLabel('方向要解决什么问题',{exact:true}).inputValue(),'人工核对后的简要说明。');
       if(shots){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:path.join(shots,'editor-'+width+'.png'),fullPage:true});}
       const downloading=page.waitForEvent('download');
       await editor.getByRole('button',{name:'下载 JSON 模板'}).click();
@@ -74,7 +78,7 @@ const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:
       await page.getByText('已载入，请检查内容后保存。').waitFor();
       await editor.getByRole('button',{name:'保存修改'}).click();
       await editor.getByRole('status').filter({hasText:'可先下载 JSON 保存本次编辑'}).waitFor();
-      assert.equal(await editor.getByLabel('项目要解决什么问题',{exact:true}).inputValue(),'从上传文件载入的说明。');
+      assert.equal(await editor.getByLabel('方向要解决什么问题',{exact:true}).inputValue(),'从上传文件载入的说明。');
       await editor.getByRole('button',{name:'保存修改'}).click();
       await page.getByText('负责人 · 2026-12-02 · 管理者修订',{exact:true}).waitFor();
       assert.equal(saved.content.summary,'从上传文件载入的说明。');
