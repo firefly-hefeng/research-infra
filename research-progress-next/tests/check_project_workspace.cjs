@@ -8,8 +8,16 @@ const project = {id:'S20',name:'声音项目',section:'板块甲',stage:'试验�
 const other = {id:'Q2',name:'记忆项目',section:'板块乙',stage:'待评估',members:['成员乙']};
 const framework = {state:'ready',revision:'framework-current',view_name:'人工全景',observed_at:'2026-11-30',sections:[{id:'s1',label:'板块甲'},{id:'s2',label:'板块乙'}],
   levels:[{id:'first',label:'一级落地',projects:[project]},{id:'second',label:'二级落地',projects:[other]}]};
+const firstScope='设备甲留出录音，仅统计完整句子；固定划分，不含开发集。';
+const secondScope='设备甲新增录音，按说话人独立划分；不得与第一批合并。';
+const thirdScope='设备乙跨设备录音，保留全部噪声片段，单独评估。';
+const adverseResult='第一批录音的错误数为零，但在新增录音上没有优于旧方法。';
+const experimentLimit='仅检查上述两批录音，不能证明对其他设备同样有效。';
+const historicalResult='已撤回的历史方案：曾报告整体有效，后续复核不再支持。';
 const cardWorkbook = {mode:'generated',revision:'test',projects:[
   {...project,level:'一级落地',overview:'短句检索准确率验证',methods:['五折评估'],
+    progress:'已完成两套实验条件的核对，正在整理差异。',
+    limitations:['当前结果只适用于已登记的录音与评测方式。'],next_steps:['补充独立设备录音后再次检验。'],
     reading:{overview:{text:'检查录音能否帮助找到所需内容。',evidence:[{fact_id:'overview:0',quote:'短句检索准确率验证'}]},
       result:{text:project.result,evidence:[{fact_id:'results:0',quote:project.result}]}},
     result_evidence:[{id:'result-1',text:'同批录音核对完成。',metric:'准确率 80%',dataset:'测试批次',protocol:'留出验证',
@@ -24,9 +32,19 @@ const cardWorkbook = {mode:'generated',revision:'test',projects:[
         logical_bytes:805306368,parameter_count:null,basis:'file_extension',referenced_by:['S20','Q2'],reuse:'shared'},
         ...Array.from({length:12},(_,i)=>({kind:'weight',name:'checkpoint-'+(i+1)+'.bin',node:'101',path:'/data/project/checkpoint-'+(i+1)+'.bin',
           logical_bytes:1024,parameter_count:null,basis:'file_extension',referenced_by:['S20']}))]},
-    results:[project.result,...Array.from({length:27},(_,i)=>'对照结果 '+(i+1))],
+    results:[project.result,...Array.from({length:27},(_,i)=>'对照结果 '+(i+1)),historicalResult],
+    metrics:[{name:'错误数',value:0,unit:'条',scope:firstScope,experiment_id:'run-0'},
+      {name:'漏检数',value:1,unit:'条',scope:firstScope,experiment_id:'run-0'},
+      {name:'错误数',value:2,unit:'条',scope:secondScope,experiment_id:'run-0'},
+      {name:'错误数',value:3,unit:'条',scope:firstScope,experiment_id:'run-1'},
+      {name:'错误数',value:4,unit:'条',scope:thirdScope,experiment_id:'run-1'},
+      {name:'耗时',value:null,unit:'ms',scope:thirdScope,experiment_id:'run-1'}],
     experiments:[
-      ...Array.from({length:9},(_,i)=>({type:'training',id:'run-'+i,name:'对照 '+i,status:i?'完成':'中止',method:'微调'})),
+      ...Array.from({length:9},(_,i)=>({type:'training',id:'run-'+i,name:'对照 '+i,status:i?'完成':'中止',method:'微调',
+        ...(i===0 ? {question:'同设备新录音能否保持原来的表现？',dataset:'设备甲录音',protocol:'固定留出后增加独立录音',
+          result:adverseResult,limitation:experimentLimit} :
+          i===1 ? {question:'更换录音设备后表现如何？',dataset:'设备乙录音',protocol:'跨设备独立测试',
+            result:'换设备后仍有错误，尚不能确认适用于更多设备。'} : {})})),
       {type:'exploration',id:'analysis',name:'错误复核',status:'完成',question:'专有名词有多少？',result:'3/4'},
       {type:'unknown',id:'unclear',name:'类型未填写'}],
     figures:[{kind:'line',title:'验证准确率',columns:['步数','验证'],rows:[[1,70],[2,null],[3,80]],unit:'%',alt:'三步验证实测'},
@@ -183,6 +201,16 @@ async function check(browser,width) {
   assert.equal(await detailContent.getByRole('tab').count(),0);
   assert.equal(await detailContent.getByText('检查录音能否帮助找到所需内容。',{exact:true}).count(),0,
     '未知项目不能继续显示上次打开项目的内容');
+  await page.evaluate(()=>{location.hash='project?id=Q2';});
+  await detail.getByRole('heading',{level:1,name:other.name,exact:true}).waitFor();
+  const incompleteArticle=tabPanel.locator('.project-article');
+  await incompleteArticle.getByText('收录的记忆实验',{exact:true}).waitFor();
+  await incompleteArticle.getByText('尚无已确认归属的实验记录。',{exact:true}).waitFor();
+  await incompleteArticle.getByText('近期进展尚未登记。',{exact:true}).waitFor();
+  await incompleteArticle.getByText('尚未登记可确认的实验结果。',{exact:true}).waitFor();
+  assert.equal(await incompleteArticle.locator('.project-article-experiment, .project-article-metrics').count(),0,
+    '缺少资料时不应生成实验或指标');
+  assert.equal(await incompleteArticle.getByText('设备甲录音',{exact:true}).count(),0);
   await page.evaluate(()=>{location.hash='project?id=S20';});
   await checkProjectView();
   const leaveRequest=holdNextCards();
@@ -377,7 +405,51 @@ async function check(browser,width) {
   await checkProjectView();
   assert.equal(await detail.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
   assert.equal(await detail.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
-  await tabPanel.getByText('做到了什么',{exact:true}).waitFor();
+  const article=tabPanel.locator('article.project-article');
+  await article.getByRole('heading',{level:2,name:'关键结果',exact:true}).waitFor();
+  assert.deepEqual(await article.locator('.project-article-section > h2').allTextContents(),
+    ['项目目标','方法与实验设计','当前进展','关键结果','局限与下一步']);
+  const design=article.locator('.project-article-section').filter({has:page.getByRole('heading',{level:2,name:'方法与实验设计',exact:true})});
+  const experimentalContext=design.locator('.project-article-experiment');
+  assert.equal(await experimentalContext.count(),4);
+  const firstDesign=experimentalContext.filter({has:page.getByRole('heading',{level:3,name:'对照 0',exact:true})});
+  await firstDesign.getByText('同设备新录音能否保持原来的表现？',{exact:true}).waitFor();
+  assert.deepEqual(await firstDesign.locator('dd').allTextContents(),['设备甲录音','固定留出后增加独立录音','微调','中止']);
+  const secondDesign=experimentalContext.filter({has:page.getByRole('heading',{level:3,name:'对照 1',exact:true})});
+  assert.deepEqual(await secondDesign.locator('dd').allTextContents(),['设备乙录音','跨设备独立测试','微调','完成']);
+  const articleResults=article.locator('.project-article-section').filter({has:page.getByRole('heading',{level:2,name:'关键结果',exact:true})});
+  const resultFor=index=>articleResults.locator('.project-article-experiment')
+    .filter({has:page.getByRole('heading',{level:3,name:'对照 '+index,exact:true})});
+  const tableContents=group=>group.locator('table.project-article-metrics').evaluateAll(tables=>tables.map(table=>({
+    caption:table.caption.textContent,headers:Array.from(table.tHead.rows[0].cells,cell=>cell.textContent),
+    rows:Array.from(table.tBodies[0].rows,row=>Array.from(row.cells,cell=>cell.textContent))
+  })));
+  assert.deepEqual(await tableContents(resultFor(0)),[
+    {caption:'评测条件：'+firstScope,headers:['指标','实测结果'],rows:[['错误数','0 条'],['漏检数','1 条']]},
+    {caption:'评测条件：'+secondScope,headers:['指标','实测结果'],rows:[['错误数','2 条']]}
+  ],'同一实验的不同条件须分开，零值不能显示为缺测');
+  assert.deepEqual(await tableContents(resultFor(1)),[
+    {caption:'评测条件：'+firstScope,headers:['指标','实测结果'],rows:[['错误数','3 条']]},
+    {caption:'评测条件：'+thirdScope,headers:['指标','实测结果'],rows:[['错误数','4 条'],['耗时','缺测']]}
+  ],'相同指标与相同条件也不能跨实验合并');
+  await resultFor(0).getByText(adverseResult,{exact:true}).waitFor();
+  await resultFor(0).getByText(experimentLimit,{exact:true}).waitFor();
+  await resultFor(1).getByText('换设备后仍有错误，尚不能确认适用于更多设备。',{exact:true}).waitFor();
+  assert.equal(await article.getByText(historicalResult,{exact:true}).count(),0,
+    '项目综述不能无条件拼入已撤回的历史结果');
+  assert.equal(await article.getByText('对照结果 27',{exact:true}).count(),0);
+  const articleGeometry=await article.evaluate(element=>[element,...element.querySelectorAll(':scope > .project-article-section')].map(el=>{
+    const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+    return {x:rect.x,y:rect.y,width:rect.width,bottom:rect.bottom,borderLeft:style.borderLeftWidth,
+      borderRight:style.borderRightWidth,radius:style.borderRadius,shadow:style.boxShadow};
+  }));
+  for (const [index,section] of articleGeometry.entries()) {
+    assert.equal(section.borderLeft,'0px'); assert.equal(section.borderRight,'0px');
+    assert.equal(section.radius,'0px'); assert.equal(section.shadow,'none');
+    assert.ok(Math.abs(section.x-articleGeometry[0].x)<=1 && Math.abs(section.width-articleGeometry[0].width)<=1,
+      `长文各章应在同一列内对齐（${width}px）`);
+    if(index>1) assert.ok(section.y>=articleGeometry[index-1].bottom-1,`长文各章应依次纵向排布（${width}px）`);
+  }
   assert.equal(await tabPanel.locator('.card-storage, .card-gallery, .card-experiments').count(),0);
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) {
     await detail.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'card-'+width+'.png')});
@@ -442,7 +514,8 @@ async function check(browser,width) {
   await selectProjectTab('results');
   const moreResults=tabPanel.locator('.card-other-results');
   await moreResults.getByRole('heading',{name:'已登记的结果',exact:true}).waitFor();
-  assert.equal(await moreResults.locator('li').count(),28);
+  assert.equal(await moreResults.locator('li').count(),29);
+  await moreResults.getByText(historicalResult,{exact:true}).waitFor();
   await moreResults.getByText('对照结果 27',{exact:true}).waitFor();
   await tabPanel.getByRole('img',{name:'三步验证实测'}).waitFor();
   const chart=tabPanel.locator('figure').filter({hasText:'验证准确率'});
