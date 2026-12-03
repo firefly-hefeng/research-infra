@@ -181,13 +181,13 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 默认模式 `extractive` 使用表内原文和确定的选取顺序，适合本地和离线维护。使用模型选编时设置 `project_cards.mode` 为 `api`，或在上方命令后追加 `--mode api`。两步默认继承 `summary` 中的 API 配置，可在 `project_cards` 单独覆盖 `api_base`、`model`、`api_key_env`、`timeout_seconds`、`max_tokens`、`thinking` 和 `reasoning_effort`，不影响周报设置。远程调用沿用材料共享设置，另需 `summary.allow_remote_project_cards: true`。
 
-盘点阶段从登记目录的团队摘录中选原句，卡片阶段从同版工作簿中选综述和结果，再生成附带原句依据的通俗说明。程序检查事实编号、逐字引用、数字和限制，阶段、实验与曲线点仍来自原始记录。格式或证据校验失败时最多纠正重试两次，明确反馈错误与合法编号；仍失败则保留原发布版并报告项目编号。凭据或网络故障直接停止。`--force` 可要求重新选编。DeepSeek 的简短卡片可独立配置 `thinking: {"type":"disabled"}`、`reasoning_effort: "low"`、`max_tokens: 4096`；这些设置不关闭任何证据校验。
+盘点阶段从登记目录的团队摘录中选原句，卡片阶段从同版工作簿中选综述和结果，再生成附带原句依据的项目摘要与介绍。摘要按动机、实验设计、数据、同条件基线比较和量化结果连贯叙述；这些是行文顺序，不新增五个小栏目。程序检查事实编号、逐字引用、数字和限制，阶段、实验与曲线点仍来自原始记录。格式或证据校验失败时最多纠正重试两次，明确反馈错误与合法编号；仍失败则保留原发布版并报告项目编号。凭据或网络故障直接停止。`--force` 可要求重新选编。DeepSeek 的简短卡片可独立配置 `thinking: {"type":"disabled"}`、`reasoning_effort: "low"`、`max_tokens: 4096`；这些设置不关闭任何证据校验。
 
 `web/project-detail.js` 管理项目详情路由、页签和读取状态，`project-detail.css` 负责详情版式；`team-hierarchy.js` 提供目录卡片和各栏目内容，复用同一数据与图表组件。离开详情或主动刷新时丢弃页面缓存，迟到响应不能覆盖后来打开的项目。
 
 `GET /progress/api/team/project-cards` 返回工作簿的 SHA-256 版本及项目清单。图片地址绑定同版工作簿及图片内容。图表使用 SVG，精确值以表格呈现，PNG/JPEG 原图随工作簿保存。已发布旧版工作簿仍支持读取明确归并的题项，运行刷新后即可获得完整卡片。后台读取和更新由 `project_card_inventory.py`、`project_cards.py` 和 `project_card_edition.py` 负责。
 
-通俗说明优先讲用途、做成的事情和仍待验证的地方；具体算法、指标和完整原文在详情的对应页签中保留。`state/project-card-reading-choices/` 为每个项目保存一份通过校验的中间结果，指纹绑定提示词、模型设置和输入事实。其他项目失败时可复用成功项，但网页始终只读完整发布版；缓存读取也重新校验，`--force` 会跳过缓存。旧版工作簿新增结果工作表时使用未占用的组件编号，保留已有表格与手工内容。
+目录卡优先显示 `abstract.text`，说明实验为何开展、使用何种数据与方法、同条件基线和量化结果，并保留局限。卡内同时读取节点资源快照，显示各节点已测容量、扫描日期和缺测范围，不跨节点加总共享盘，也不把历史归档包大小当作当前占用。详情 `article` 延续开篇、「当前进展」和可选「后续计划」的阅读框，正文补充已有的准确率、AUC、MAE、loss 等数值及口径；简明指标预览与完整结果页共用原始指标。当前材料未提供的数据明确标记缺失，不能补成 0，工程验收与临床效果分别解释。旧版无摘要时兼容原 `reading`。`state/project-card-reading-choices/` 为每个项目保存一份通过校验的中间结果，指纹绑定提示词、模型设置和输入事实。其他项目失败时可复用成功项，但网页始终只读完整发布版；缓存读取也重新校验，`--force` 会跳过缓存。新版 `editor_version=8` 强制新生成稿同时包含 `abstract / article`，事实输入纳入完整实验条件与已关联的非空指标；数字、单位、指标名称和原文依据分别核对，不能把其他测量值改称准确率或 loss。旧版工作簿新增结果工作表时使用未占用的组件编号，保留已有表格与手工内容。
 
 对新录入的训练或探索实验，在运行目录的 `run-manifest.json` 填写稳定的 `experiment_id`，可补充 `experiment_name`、`experiment_type`（`training` 或 `exploration`）、`run_id` 和 `protocol`。历史记录可通过已有实验登记关联。一个实验多次运行计为一项；只有输出目录时计入扫描范围，实验类型缺乏依据时显示「待核实」。文件修改日期单独用于采集记录。
 
@@ -264,3 +264,15 @@ python -m research_weekly.project_figures --config config.server.json --public-r
 - **MOSS 分轨转写**。展示 `yanzicheng/MOSS/assets/Model_Architecture.png` 中 OpenMOSS 发布的基础模型架构，并保留发行包的 Apache-2.0 许可证。换图时须核对新版本及图源。
 
 安装后的材料在下一次盘点时写入工作簿，随后可在项目卡中查看。
+
+### 独立评审预览
+
+需要先评审再上线的改动在独立分支维护。预览部署使用独立代码目录、数据副本、配置和回环端口，不合并主分支，也不替换正式服务。`deploy/serve-preview.py` 是只读启动器：配置须有 `preview.snapshot_at`；四个 `paths` 目录及 `notebooks.capture_state` 必须位于该预览目录内；`notebooks.tracking_uri` 留空，实验读取复制的归档资料。复制 SQLite 时使用其 backup API，不能直接复制正在写入的数据库文件。
+
+```sh
+.venv/bin/python deploy/serve-preview.py \
+  --config config.preview.json \
+  --prefix /previews/project-abstract-20261203/ --port 18867
+```
+
+启动器拒绝写请求，显示快照时间，并将返回数据中的进度链接改写到同一预览前缀。公开访问仍须经过平台飞书登录；反向代理将独立的 `/previews/<名称>/` 转发到该服务，沿用服务器级 `auth_request`，不能添加匿名放行。预览不配置定时更新，不加载正式环境的模型凭据。系统服务将正式进度目录和采集目录设为不可访问，仅允许写入预览副本；页面刷新不会更新快照。评审完成后由维护者停用预览服务、撤下对应代理入口，再决定是否合并和正式发布。

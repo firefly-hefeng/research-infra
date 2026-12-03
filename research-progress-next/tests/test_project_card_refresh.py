@@ -23,7 +23,9 @@ def _with_article(reply, facts):
                      if identity.startswith(groups) and len(text.strip()) >= 4), None)
         if fact:
             article[field] = {"text": fact[1], "fact_ids": [fact[0]]}
-    return {**reply, "article": article}
+    first = next(((identity, text) for identity, text in facts.items() if len(text.strip()) >= 4), None)
+    abstract = {"text": first[1], "fact_ids": [first[0]]} if first else {}
+    return {**reply, "article": article, "abstract": abstract}
 
 
 def _set_editor(monkeypatch, complete):
@@ -232,7 +234,7 @@ def test_expanded_paragraph_keeps_full_evidence_without_a_minimum_length(tmp_pat
     _set_editor(monkeypatch, complete)
     cfg = {'roots': {'state': tmp_path}, 'summary': {}}
     selected = publication._choose(cfg, [project])['P']
-    assert set(selected) == {'overview', 'results', 'reading', 'article'}
+    assert set(selected) == {'overview', 'results', 'reading', 'article', 'abstract'}
     assert set(selected['reading']) == set(originals)
     assert selected['reading']['result']['text'] == body
     assert selected['reading']['progress']['text'] == '已完成迁移。'
@@ -638,7 +640,8 @@ def test_article_combines_sourced_methods_and_conditions_without_extra_card_fiel
     def complete(settings, messages, **kwargs):
         facts = json.loads(messages[1]['content'])['facts']
         assert facts['methods:0'] == project['methods'][0]
-        return {'overview': [0], 'results': [0], 'reading': {
+        return {'overview': [0], 'results': [0], 'abstract': {
+            'text': project['overview'], 'fact_ids': ['overview:0']}, 'reading': {
             'overview': {'text': project['overview'], 'fact_ids': ['overview:0']},
             'progress': {'text': project['progress'], 'fact_ids': ['progress:0']},
             'result': {'text': project['results'][0], 'fact_ids': ['results:0']},
@@ -671,22 +674,20 @@ def test_article_combines_sourced_methods_and_conditions_without_extra_card_fiel
     assert 'article' not in legacy and legacy['reading'] == selection['reading']
 
 
-def test_article_allows_eight_conditions_and_six_exact_numbers_but_not_extra_ones():
-    facts = {f'results:{i}': f'第{i}次比较使用已登记的不同批次，结果只用于本次检查。' for i in range(6)}
-    facts.update({'results:6': '这次先检查文件是否能读取，再检查输入内容是否完整，最后才比较两种处理方式的输出；这些步骤都只用于当前批次。',
-                  'limitation:0': '尚未检查其他来源的录音；不同批次的结果不能合并，也不能据此认定实际使用效果。'})
+def test_article_allows_sourced_measurements_and_bounded_context():
+    facts = {f'results:{i}': f'第{i}次比较使用登记批次，结果仅限本次检查。' for i in range(11)}
+    facts['limitation:0'] = '尚未检查其他来源，不能合并不同批次结果。'
     body = '\n\n'.join(facts.values())
-    assert 220 < len(body) <= 1200
     item = {'text': body, 'evidence': [{'fact_id': key, 'quote': value} for key, value in facts.items()]}
     assert publication._validate_article({'progress': item}, facts)['progress'] == item
     with pytest.raises(ValueError, match=r'article.progress.*数字过多'):
-        publication._validate_article({'progress': {**item, 'text': body + '重复第0次。'}}, facts)
+        publication._validate_article({'progress': {**item, 'text': body + '重复第0次。' * 6}}, facts)
     with pytest.raises(ValueError, match=r'article.progress.*原文以外的数字'):
-        publication._validate_article({'progress': {**item, 'text': '8次比较尚未完成。'}}, facts)
-    facts['results:7'] = '另有一项已登记的核对工作。'
-    with pytest.raises(ValueError, match=r'article.progress.*一到八条'):
+        publication._validate_article({'progress': {**item, 'text': '99次比较尚未完成。'}}, facts)
+    facts['results:12'] = '另有一项已登记的核对工作。'
+    with pytest.raises(ValueError, match=r'article.progress.*一到十二条'):
         publication._validate_article({'progress': {**item, 'evidence': item['evidence'] + [
-            {'fact_id': 'results:7', 'quote': facts['results:7']}]}}, facts)
+            {'fact_id': 'results:12', 'quote': facts['results:12']}]}}, facts)
 
 
 @pytest.mark.parametrize('change,error', [
@@ -744,7 +745,7 @@ def test_missing_article_retries_then_keeps_previous_published_edition_on_exhaus
     original = workbook.read_bytes()
     editions = {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')}
     edition = json.loads(next(iter(editions.values())))
-    assert edition['editor_version'] == 7
+    assert edition['editor_version'] == 8
     assert edition['selections']['P']['article']
     missing = True
     row['purpose'] = '核对新版本的输出。'
@@ -763,7 +764,8 @@ def test_methods_alone_can_form_article_and_method_updates_invalidate_cache(tmp_
     def complete(settings, messages, **kwargs):
         data = json.loads(messages[1]['content'])
         calls.append(data)
-        return {'overview': [], 'results': [], 'article': {'overview': {
+        return {'overview': [], 'results': [], 'abstract': {
+            'text': data['facts']['methods:0'], 'fact_ids': ['methods:0']}, 'article': {'overview': {
             'text': data['facts']['methods:0'], 'fact_ids': ['methods:0']}}}
     monkeypatch.setattr(publication, 'complete_json', complete)
     cfg = {'roots': {'state': tmp_path}, 'summary': {}}
@@ -773,3 +775,106 @@ def test_methods_alone_can_form_article_and_method_updates_invalidate_cache(tmp_
     second = publication._choose(cfg, [project])
     assert len(calls) == 2 and first != second
     assert second['P']['article']['overview']['evidence'][0]['quote'] == project['methods'][0]
+
+
+def test_metrics_and_experiment_facts_keep_the_exact_evaluation_context():
+    experiment = {'id': 'E', 'name': '同数据对照', 'question': '新方法是否降低误差？',
+                  'method': '固定方案与新方案', 'dataset': '留出集47人',
+                  'protocol': '同一划分、同一量表', 'result': 'MAE 3.694，对照MAE 3.812',
+                  'limitation': '尚未独立外部验证。'}
+    project = {'overview': '比较误差。', 'experiments': [experiment], 'metrics': [
+        {'name': 'MAE', 'value': 3.694, 'unit': '', 'experiment_id': 'E', 'scope': '相同测试划分'},
+        {'name': '训练loss', 'value': 0, 'experiment_id': 'E'},
+        {'name': '验证loss', 'value': None, 'experiment_id': 'E'},
+        {'name': '准确率', 'value': '', 'experiment_id': 'E'},
+        {'name': '其他值', 'value': False}, {'value': 99},
+        {'name': '未匹配指标', 'value': 2, 'experiment_id': 'missing'},
+    ]}
+    facts = publication._reading_facts(project, ['比较误差。'], [])
+    metric = facts['metrics:0']
+    assert 'MAE = 3.694' in metric and '测量范围：相同测试划分' in metric
+    assert all(value in metric for value in experiment.values() if value != 'E')
+    assert '问题：新方法是否降低误差？' in facts['experiments:0']
+    assert '训练loss = 0' in facts['metrics:1']
+    assert '尚未关联到实验' in facts['metrics:2']
+    assert all('验证loss' not in value and '准确率' not in value for key, value in facts.items() if key.startswith('metrics:'))
+    assert len([key for key in facts if key.startswith('metrics:')]) == 3
+
+
+def test_abstract_and_article_allow_metrics_but_never_rename_engineering_values():
+    fact = '工程迁移检查7条构造输入，最大绝对误差0；准确率和loss未记录，尚未独立临床测试。'
+    def item(body):
+        return {'text': body, 'evidence': [{'fact_id': 'results:0', 'quote': fact}]}
+    good = '为核对迁移，在7条构造输入上做对照，最大绝对误差0；这是工程校验，准确率和loss未记录，尚未独立临床测试。'
+    assert publication._validate_abstract(item(good), {'results:0': fact})['text'] == good
+    for bad in ['准确率为0，尚未独立临床测试。', 'loss=0，尚未独立临床测试。']:
+        with pytest.raises(ValueError, match='指标.*不匹配'):
+            publication._validate_abstract(item(bad), {'results:0': fact})
+        with pytest.raises(ValueError, match='指标.*不匹配'):
+            publication._validate_article({'progress': item(bad)}, {'results:0': fact})
+    for body, error in [('最大绝对误差0%，尚未独立临床测试。', '原文以外的数字'),
+                        ('最大绝对误差0，模型效果已全面验证。', '限制'),
+                        ('最大绝对误差0，显著优于基线，尚未独立临床测试。', '显著性')]:
+        with pytest.raises(ValueError, match=error):
+            publication._validate_abstract(item(body), {'results:0': fact})
+
+
+def test_abstract_supports_sourced_numeric_comparison_and_missing_training_metrics():
+    fact = '相同留出集47人，新方案MAE 3.694，对照MAE 3.812；尚未独立外部验证。'
+    text = {'overview': [], 'results': [fact], 'facts': {'results:0': fact}}
+    body = '在相同留出集47人上比较新方案与对照，MAE分别为3.694和3.812；尚未独立外部验证，当前资料未记录训练loss。'
+    reply = {'overview': [], 'results': [0], 'abstract': {'text': body, 'fact_ids': ['results:0']},
+             'article': {'progress': {'text': body, 'fact_ids': ['results:0']}}}
+    result = publication._validate_selection(reply, text, require_article=True, require_abstract=True)
+    assert result['abstract']['evidence'] == [{'fact_id': 'results:0', 'quote': fact}]
+    for field in ('abstract', 'article'):
+        missing = {key: value for key, value in reply.items() if key != field}
+        with pytest.raises(ValueError, match=field):
+            publication._validate_selection(missing, text, require_article=True, require_abstract=True)
+    # Historical editions are still valid without claiming an abstract was generated.
+    assert publication._validate_selection({'overview': [], 'results': [0]}, text) == {'overview': [], 'results': [0]}
+
+
+@pytest.mark.parametrize('change,error', [
+    ({'text': '字' * 701}, '700'),
+    ({'text': '尚未验证，' + '0 ' * 13}, '数字过多'),
+    ({'evidence': []}, '一到十二条'),
+    ({'evidence': [{'fact_id': 'results:0', 'quote': '尚未验证0值。'}] * 2}, '重复'),
+    ({'evidence': [{'fact_id': 'results:404', 'quote': '尚未验证0值。'}]}, '引文'),
+])
+def test_abstract_keeps_bounded_provenance(change, error):
+    fact = '尚未验证0值。'
+    item = {'text': fact, 'evidence': [{'fact_id': 'results:0', 'quote': fact}]}
+    with pytest.raises(ValueError, match=error):
+        publication._validate_abstract({**item, **change}, {'results:0': fact})
+
+
+def test_new_generation_rejects_legacy_cache_then_retries_missing_abstract(tmp_path, monkeypatch):
+    project = {'id': 'P', 'name': '迁移', 'stage': '', 'overview': '核对同一批输入的结果。',
+               'experiments': [], 'results': []}
+    cfg = {'roots': {'state': tmp_path}, 'summary': {}}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        payload = json.loads(messages[1]['content']); calls.append(messages)
+        response = _with_article({'overview': [0], 'results': []}, payload['facts'])
+        if len(calls) == 2:
+            response.pop('abstract')
+        return response
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    first = publication._choose(cfg, [project])
+    cache = next((tmp_path / 'project-card-reading-choices').glob('*.json'))
+    cached = json.loads(cache.read_text()); cached['selection'].pop('abstract')
+    cache.write_text(json.dumps(cached))
+    assert publication._choose(cfg, [project]) == first and len(calls) == 3
+    assert 'abstract' in json.loads(calls[-1][-1]['content'])['校验错误']
+    assert '准确率' in calls[-1][0]['content'] and '同数据划分' in calls[-1][0]['content']
+    assert publication._choose(cfg, [project]) == first and len(calls) == 3
+
+
+def test_quantitative_checks_preserve_zero_sign_and_recall_alias():
+    fact = '同批工程回放的INT召回90.04%；训练loss=0；增益区间[-0.0105,+0.1699]，尚未独立验证。'
+    text = '同批工程回放的召回率为90.04%，训练loss为0；增益区间[-0.0105,0.1699]，尚未独立验证。'
+    item = {'text': text, 'evidence': [{'fact_id': 'results:0', 'quote': fact}]}
+    assert publication._validate_abstract(item, {'results:0': fact})['text'] == text
+    with pytest.raises(ValueError, match='数值符号'):
+        publication._validate_abstract({**item, 'text': text.replace('-0.0105', '0.0105')}, {'results:0': fact})

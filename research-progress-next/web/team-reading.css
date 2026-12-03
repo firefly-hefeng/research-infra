@@ -183,6 +183,16 @@
 .workbook-card .card-overview { font-size: .91rem; line-height: 1.8; color: #5c6975; white-space: pre-line; overflow-wrap: anywhere; }
 .workbook-card .project-experiment { display: grid; gap: .95rem; min-width: 0; }
 .workbook-card .project-experiment:empty { display: none; }
+.workbook-card .project-experiment:has(.card-abstract) { gap:.35rem; }
+.workbook-card .card-abstract-label { font-size:.72rem; font-weight:650; color:#66817c; letter-spacing:.06em; }
+.workbook-card .card-abstract { font-size:.94rem; line-height:1.9; color:#334957; white-space:pre-line; overflow-wrap:anywhere; }
+.workbook-card .card-resource-preview { display:grid; gap:.4rem; padding-top:.85rem; border-top:1px solid #e9edf0; font-size:.78rem; line-height:1.6; color:#536c74; }
+.workbook-card .card-resource-preview > strong { color:#47636c; font-size:.76rem; font-weight:650; }
+.workbook-card .card-resource-amounts { display:flex; flex-wrap:wrap; gap:.35rem 1.25rem; }
+.workbook-card .card-resource-amounts > span { display:block; }
+.workbook-card .card-resource-amounts b { color:#294953; font-weight:650; font-variant-numeric:tabular-nums; }
+.workbook-card .card-resource-amounts small { display:block; font-size:.7rem; color:#6d7c85; }
+.workbook-card .card-resource-note { font-size:.7rem; color:#6d7c85; overflow-wrap:anywhere; }
 .workbook-card .project-preview { display: block; font-size: .9rem; line-height: 1.8; overflow-wrap: anywhere; }
 .workbook-card .project-preview-value { white-space: pre-line; }
 .workbook-card .project-preview-label {

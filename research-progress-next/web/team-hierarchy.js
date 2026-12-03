@@ -295,6 +295,31 @@ const teamHierarchy = (() => {
     return value.toLocaleString('zh-CN',{maximumFractionDigits:2})+' '+units[index];
   }
 
+  function resourcePreview(project) {
+    const area=node('span',undefined,'card-resource-preview');
+    area.append(node('strong','登记目录占用'));
+    const summaries=project.resources?.nodes || [];
+    const amounts=node('span',undefined,'card-resource-amounts');
+    for (const summary of summaries) {
+      const measured=Number.isFinite(summary.disk_bytes) && summary.disk_bytes>=0;
+      const value=(measured && summary.partial ? '至少 ' : '')+folderSize(summary.disk_bytes);
+      const item=node('span');
+      item.append(node('span','节点 '+summary.node+' · '),node('b',value));
+      if (Number.isInteger(summary.measured_roots) && Number.isInteger(summary.registered_roots)) {
+        item.append(node('small','已读 '+summary.measured_roots+'/'+summary.registered_roots+' 个目录'));
+      }
+      amounts.append(item);
+    }
+    if (!summaries.length) amounts.append(node('span','未测量'));
+    area.append(amounts);
+    const observed=dayLabel(project.storage?.observed_at);
+    const note=[observed ? '观测于 '+observed+'（北京时间）' : '观测日期未登记'];
+    if (summaries.length) note.push('仅登记目录；共享挂载可能重叠，各节点不相加');
+    else note.push('尚无可核实的目录容量');
+    area.append(node('small',note.join(' · '),'card-resource-note'));
+    return area;
+  }
+
   function storageSection(storage, resources) {
     const section=node('section',undefined,'card-block card-storage');
     section.append(node('h4','项目文件与占用空间'));
@@ -423,21 +448,25 @@ const teamHierarchy = (() => {
     stage.dataset.stage=/^\s*(\d+)/.exec(project.stage || '')?.[1] || '';
     head.append(identity,stage);
     const introduction=node('span',undefined,'card-introduction');
-    introduction.append(node('strong',project.name,'card-project-name'),
-      node('span',plain.overview?.text || simpleText(project.overview) || '这个项目要解决的问题还待补充。','card-overview'));
+    introduction.append(node('strong',project.name,'card-project-name'));
     const reading=node('span',undefined,'project-experiment');
-    const results=project.results || [];
-    const primary=plain.result?.text ? [plain.result.text] : results.filter(result => result !== project.progress && result !== project.overview).slice(0,1);
-    const finding=node('span',undefined,'card-finding');
-    if (primary.length) finding.append(previewLine('做到了什么',plain.result?.text || simpleText(primary[0]),'project-result'));
-    if (project.progress && project.progress !== project.overview) {
-      reading.append(previewLine('最近做了什么',plain.progress?.text || simpleText(project.progress),'project-progress'));
+    if (project.abstract?.text) {
+      reading.append(node('span','项目摘要','card-abstract-label'),node('span',project.abstract.text,'card-abstract'));
+    } else {
+      introduction.append(node('span',plain.overview?.text || simpleText(project.overview) || '这个项目要解决的问题还待补充。','card-overview'));
+      const results=project.results || [];
+      const primary=plain.result?.text ? [plain.result.text] : results.filter(result => result !== project.progress && result !== project.overview).slice(0,1);
+      const finding=node('span',undefined,'card-finding');
+      if (primary.length) finding.append(previewLine('做到了什么',plain.result?.text || simpleText(primary[0]),'project-result'));
+      if (project.progress && project.progress !== project.overview) {
+        reading.append(previewLine('最近做了什么',plain.progress?.text || simpleText(project.progress),'project-progress'));
+      }
+      if ((plain.limitation || project.limitations?.length) && (primary.length || project.progress)) {
+        const limit=previewLine('还差什么',plain.limitation?.text || simpleText(project.limitations?.[0]),'project-limit');
+        (primary.length ? finding : reading).append(limit);
+      }
+      if (primary.length) reading.prepend(finding);
     }
-    if ((plain.limitation || project.limitations?.length) && (primary.length || project.progress)) {
-      const limit=previewLine('还差什么',plain.limitation?.text || simpleText(project.limitations?.[0]),'project-limit');
-      (primary.length ? finding : reading).append(limit);
-    }
-    if (primary.length) reading.prepend(finding);
     const experiments=project.experiments || [];
     const footer=node('span',undefined,'project-card-footer');
     const counts=node('span',undefined,'card-experiment-count');
@@ -466,8 +495,41 @@ const teamHierarchy = (() => {
     action.textContent='查看项目详情';
     if (attribution.childElementCount) footer.append(attribution);
     footer.append(counts,action);
-    summary.append(head,introduction,reading,footer); item.append(summary);
+    summary.append(head,introduction,reading,resourcePreview(project),footer); item.append(summary);
     return item;
+  }
+
+  function introductionMetrics(project) {
+    const metrics=(project.metrics || []).slice(0,3);
+    if (!metrics.length) return null;
+    const area=node('div',undefined,'project-introduction-metrics');
+    const heading=node('div',undefined,'introduction-metrics-heading');
+    const link=node('a','查看全部指标与图表');
+    link.href='#project?'+new URLSearchParams({id:project.id,tab:'results'});
+    heading.append(node('strong','已登记指标'),link); area.append(heading);
+    const experiments=new Map((project.experiments || []).map(e=>[e.id,e.name || e.id]));
+    const groups=new Map();
+    for (const metric of metrics) {
+      const key=JSON.stringify([metric.experiment_id || '',metric.scope || '']);
+      if (!groups.has(key)) groups.set(key,{experiment:metric.experiment_id,scope:metric.scope,metrics:[]});
+      groups.get(key).metrics.push(metric);
+    }
+    for (const group of groups.values()) {
+      const block=node('div',undefined,'introduction-metrics-group');
+      const values=node('dl');
+      for (const metric of group.metrics) {
+        const row=node('div');
+        const value=metric.value==null || metric.value==='' ? '缺测' : [metric.value,metric.unit].filter(v=>v!=null && v!=='').join(' ');
+        row.append(node('dt',metric.name),node('dd',value)); values.append(row);
+      }
+      block.append(values,node('div',group.scope || '评测范围未登记','introduction-metrics-scope'));
+      if (group.experiment) {
+        const label=experiments.get(group.experiment);
+        block.append(node('small','实验 · '+(label && label!==group.experiment ? label+'（'+group.experiment+'）' : group.experiment)));
+      }
+      area.append(block);
+    }
+    return area;
   }
 
   function projectIntroduction(project) {
@@ -488,6 +550,7 @@ const teamHierarchy = (() => {
       ['后续计划',plain.next_step?.text ? [plain.next_step.text] : project.next_steps],
     ];
     const seen=new Set();
+    const metrics=introductionMetrics(project);
     for (const [title,values] of sections) {
       const paragraphs=(values || []).filter(v=>typeof v==='string')
         .flatMap(v=>v.split(/\n\s*\n/)).map(v=>v.trim())
@@ -497,9 +560,11 @@ const teamHierarchy = (() => {
         title ? 'project-article-section' : 'project-article-opening');
       if (title) section.append(node('h2',title));
       for (const text of paragraphs) section.append(node('p',text));
+      if (title==='当前进展' && metrics) section.append(metrics);
       article.append(section);
     }
     if (!article.childElementCount) article.append(node('p','暂无项目介绍。','muted'));
+    if (metrics && !metrics.parentElement) article.append(metrics);
     return article;
   }
 
@@ -549,7 +614,7 @@ const teamHierarchy = (() => {
     if (!panels.results.childElementCount) panels.results.append(node('p','尚未登记可展示的结果与图表。','muted'));
     panels.resources.append(storageSection(project.storage,project.resources));
     panels.sources.append(resultEvidence(project));
-    const explanation=[...Object.values(plain),...Object.values(project.article || {})];
+    const explanation=[...Object.values(plain),...Object.values(project.article || {}),project.abstract].filter(Boolean);
     if (explanation.length) {
       const original=node('details',undefined,'card-source-coverage');
       original.append(node('summary','查看这段说明的原始依据'));
@@ -612,7 +677,7 @@ const teamHierarchy = (() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matches = project => {
       const searchable = [project.id,project.name,project.section,project.stage,project.overview,project.version,
-        project.progress,...(project.methods || []),...(project.results || []),...(project.owners || []),...(project.members || [])].join(' ').toLowerCase();
+        project.progress,project.abstract?.text,...(project.methods || []),...(project.results || []),...(project.owners || []),...(project.members || [])].join(' ').toLowerCase();
       return (!selectedSection || project.section === selectedSection) && (!selectedStage || project.stage === selectedStage)
         && words.every(word=>searchable.includes(word));
     };

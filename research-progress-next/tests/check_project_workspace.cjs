@@ -23,6 +23,8 @@ const introduction={
   next:'接下来先补充独立设备录音，再按已登记的方法重新检查。完成后对照原来的结果，说明哪些差异仍然存在。新的检查完成前继续保留当前限制。'
 };
 const articleMethodEvidence='方法原件：使用独立录音核对，不同设备分别记录。';
+const abstractText='为检验声音检索在更换设备后能否保持表现，本项目固定录音划分，并在两批独立录音上与旧方法比较。设备甲留出录音的错误数为 0 条，新增录音为 2 条；目前仍未优于旧方法。设备乙的测量尚未完成，现有结果不能推广至所有设备。';
+const abstractEvidence='摘要原件：设备甲留出录音错误数为 0 条，新增录音错误数为 2 条，新增录音没有优于旧方法。';
 const articleProse={
   overview:{text:introduction.overview+'\n\n'+introduction.method,evidence:[
     {fact_id:'overview:0',quote:'短句检索准确率验证'},
@@ -34,7 +36,7 @@ const articleProse={
   next_step:{text:introduction.next,evidence:[{fact_id:'next_step:0',quote:'补充独立设备录音后再次检验。'}]}
 };
 const cardWorkbook = {mode:'generated',revision:'test',projects:[
-  {...project,article:articleProse,level:'一级落地',overview:'短句检索准确率验证',methods:[introduction.method],
+  {...project,article:articleProse,abstract:{text:abstractText,evidence:[{fact_id:'results:1',quote:abstractEvidence}]},level:'一级落地',overview:'短句检索准确率验证',methods:[introduction.method],
     progress:'已完成两套实验条件的核对，正在整理差异。',
     limitations:['当前结果只适用于已登记的录音与评测方式。'],next_steps:['补充独立设备录音后再次检验。'],
     reading:{overview:{text:introduction.overview,evidence:[{fact_id:'overview:0',quote:'短句检索准确率验证'}]},
@@ -48,7 +50,9 @@ const cardWorkbook = {mode:'generated',revision:'test',projects:[
     storage:{observed_at:'2026-12-02T12:00:00Z',roots:[{node:'101',path:'/data/project',status:'complete',
       disk_bytes:1073741824,logical_bytes:1073741824,observed_at:'2026-12-02T12:00:00Z',files:2,links:0,errors:0,mount_boundaries:0,
       children:[{name:'weights',disk_bytes:805306368},{name:'results',disk_bytes:268435456}]}]},
-    resources:{schema_version:1,nodes:[{node:'101',disk_bytes:1073741824,partial:false,measured_roots:1,registered_roots:1}],
+    resources:{schema_version:1,nodes:[{node:'101',disk_bytes:1073741824,partial:false,measured_roots:1,registered_roots:1},
+      {node:'47',disk_bytes:null,partial:true,measured_roots:0,registered_roots:1},
+      {node:'empty',disk_bytes:0,partial:true,measured_roots:1,registered_roots:2}],
       datasets:[{name:'验证录音',experiment_id:'analysis',source:'实验登记'}],
       entries:[{kind:'weight',name:'shared.bin',node:'101',path:'/data/project/shared.bin',target:'/data/share/models/shared.bin',
         logical_bytes:805306368,parameter_count:null,basis:'file_extension',referenced_by:['S20','Q2'],reuse:'shared'},
@@ -313,7 +317,7 @@ async function check(browser,width) {
   await returnToProjects();
   const updatedIntroduction='目录刷新后，这个项目已有新的介绍。';
   cardsPayload={...cardWorkbook,revision:'updated-after-return',projects:cardWorkbook.projects.map(item=>item.id==='S20'
-    ? {...item,reading:{...item.reading,overview:{...item.reading.overview,text:updatedIntroduction}},
+    ? {...item,abstract:{...item.abstract,text:updatedIntroduction},reading:{...item.reading,overview:{...item.reading.overview,text:updatedIntroduction}},
       article:{...item.article,overview:{...item.article.overview,text:updatedIntroduction}}} : item)};
   await page.locator('#team-hierarchy').getByRole('button',{name:'刷新总览'}).click();
   const updatedCard=page.locator('.manual-project[data-project="S20"] a.project-card-link');
@@ -340,7 +344,18 @@ async function check(browser,width) {
   assert.equal(await linked.evaluate(el=>el.tagName),'ARTICLE');
   assert.equal(await linkedHeading.getAttribute('aria-label'),'查看项目详情 · '+project.name);
   assert.equal(await linkedHeading.getAttribute('href'),'#project?id=S20');
-  await linkedHeading.getByText(introduction.overview,{exact:true}).waitFor();
+  await linkedHeading.getByText(abstractText,{exact:true}).waitFor();
+  assert.equal(await linked.locator('.card-finding, .card-overview, .project-progress').count(),0,
+    '摘要版卡片不再重复展示旧的用途、结果和进展片段');
+  const cardResources=linked.locator('.card-resource-preview');
+  await cardResources.getByText('1 GiB',{exact:true}).waitFor();
+  await cardResources.getByText('至少 0 B',{exact:true}).waitFor();
+  assert.match(await cardResources.innerText(),/节点 47 · 未测量/);
+  assert.match(await cardResources.innerText(),/已读 0\/1 个目录/);
+  assert.match(await cardResources.innerText(),/2026\/12\/2/);
+  assert.match(await cardResources.innerText(),/共享挂载可能重叠，各节点不相加/);
+  assert.equal(await linked.locator('.card-resource-amounts b').count(),3,'按节点列出占用，不生成跨挂载总和');
+  await board.locator('.manual-project[data-project="Q2"] .card-resource-preview').getByText('未测量',{exact:true}).waitFor();
   assert.equal(await linked.locator(':scope > summary, .workbook-body').count(),0);
   const highlights=board.locator('#team-highlights');
   await board.locator('.manual-project').first().waitFor();
@@ -424,7 +439,7 @@ async function check(browser,width) {
   await page.locator('#digest-refresh').click();
   await story.locator('.reading-statement').filter({hasText:evidence}).waitFor();
   const firstCard=board.locator('.manual-project').first();
-  await firstCard.locator('.project-card-link .project-preview-value').filter({hasText:project.result}).waitFor();
+  await firstCard.locator('.project-card-link .card-abstract').filter({hasText:abstractText}).waitFor();
   await story.getByRole('link',{name:'查看项目详情 · '+project.name}).focus();
   await page.keyboard.press('Enter');
   await checkProjectView();
@@ -467,15 +482,31 @@ async function check(browser,width) {
   assert.deepEqual(await article.locator('p').allTextContents(),
     [introduction.overview,introduction.method,introduction.progress,introduction.result+' '+introduction.limitation,introduction.next],
     '独立正文的空行应分成完整段落，不截短、不重排，也不重新拆成六个主题');
-  assert.equal(await article.locator('.project-article-opening > :not(p), .project-article-section > :not(h2):not(p)').count(),0,
-    '介绍页仅展示普通段落和必要的两个小标题');
-  assert.equal(await article.locator('h3, dl, table, figure, details, summary, .project-article-experiment, [class*="card-"]').count(),0,
-    '实验、指标、图表、卡片与折叠内容应留在后续标签页');
+  assert.equal(await article.locator('.project-article-opening > :not(p), .project-article-section > :not(h2):not(p):not(.project-introduction-metrics)').count(),0,
+    '介绍页以连贯段落为主，只附已登记指标');
+  assert.equal(await article.locator('h3, table, figure, details, summary, .project-article-experiment, [class*="card-"]').count(),0,
+    '完整实验和图表留在后续页签，不拆成许多小框');
   assert.equal(await article.getByText(adverseResult,{exact:true}).count(),0);
-  assert.equal(await article.getByText(firstScope,{exact:true}).count(),0);
+  const overviewMetrics=article.locator('.project-introduction-metrics');
+  assert.equal(await overviewMetrics.locator('dd').count(),3,'介绍页只摘录三项登记指标');
+  assert.deepEqual(await overviewMetrics.locator('dd').allTextContents(),['0 条','1 条','2 条']);
+  assert.deepEqual(await overviewMetrics.locator('.introduction-metrics-scope').allTextContents(),[firstScope,secondScope],
+    '不同评测条件分开显示，相同条件只解释一次');
+  assert.equal(await overviewMetrics.getByText('实验 · 对照 0（run-0）',{exact:true}).count(),2);
+  assert.equal(await overviewMetrics.getByRole('link',{name:'查看全部指标与图表'}).getAttribute('href'),'#project?id=S20&tab=results');
   assert.equal(await article.getByText(historicalResult,{exact:true}).count(),0,
     '项目介绍不能拼入完整历史结果');
   assert.equal(await article.getByText('对照结果 27',{exact:true}).count(),0);
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,metrics:[item.metrics[0],item.metrics[5]]} : item)};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await overviewMetrics.getByText('缺测',{exact:true}).waitFor();
+  assert.deepEqual(await overviewMetrics.locator('dd').allTextContents(),['0 条','缺测'],
+    '介绍中的指标不能将未测量值显示成 0');
+  assert.deepEqual(await overviewMetrics.locator('.introduction-metrics-scope').allTextContents(),[firstScope,thirdScope]);
+  cardsPayload=cardWorkbook;
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await overviewMetrics.getByText('2 条',{exact:true}).waitFor();
   const typography=await article.locator('.project-article-section').evaluateAll(sections=>sections.map(section=>{
     const heading=section.querySelector('h2'),paragraph=section.querySelector('p');
     return {heading:parseFloat(getComputedStyle(heading).fontSize),body:parseFloat(getComputedStyle(paragraph).fontSize),
@@ -525,6 +556,9 @@ async function check(browser,width) {
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) {
     await detail.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'card-'+width+'.png')});
   }
+  await overviewMetrics.getByRole('link',{name:'查看全部指标与图表'}).click();
+  await checkProjectView('results');
+  await selectProjectTab('overview');
   await selectProjectTab('sources');
   const references=tabPanel.locator('.card-result-evidence');
   await references.getByText('同批录音核对完成。',{exact:true}).click();
@@ -534,6 +568,7 @@ async function check(browser,width) {
   await tabPanel.getByText('查看这段说明的原始依据',{exact:true}).click();
   await tabPanel.locator('.card-source-coverage blockquote').getByText('短句检索准确率验证',{exact:true}).waitFor();
   await tabPanel.locator('.card-source-coverage blockquote').getByText(articleMethodEvidence,{exact:true}).waitFor();
+  await tabPanel.locator('.card-source-coverage blockquote').getByText(abstractEvidence,{exact:true}).waitFor();
   await selectProjectTab('resources');
   const resources=tabPanel.locator('.card-storage');
   await resources.locator('.resource-totals').getByText('1 GiB',{exact:true}).waitFor();
