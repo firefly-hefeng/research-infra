@@ -140,6 +140,11 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
         raise ValueError('分页或筛选参数无效')
     record = saved(state, root, rel)
     rows = record['tree']
+    # An unvisited directory's own inode blocks are not its content size.
+    # Normalize existing snapshots as well, without rewriting their totals.
+    for row in rows:
+        if row['kind'] == 'directory' and row['status'] == 'unscanned':
+            row['disk_bytes'] = row['logical_bytes'] = None
     current = next((r for r in rows if r['relative'] == rel), None)
     if current is None or current['kind'] != 'directory':
         raise ValueError('只能打开清单中已有的目录')

@@ -126,6 +126,17 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(result['tree'][0]['status'],'partial')
         self.assertEqual(measure(self.root,[],100,tree=True,seconds=0)['status'],'limited')
 
+    def test_unvisited_directory_does_not_claim_zero_content_size(self):
+        (self.data/'first').mkdir()
+        (self.data/'first/large').write_bytes(b'actual content')
+        (self.data/'second').mkdir()
+        self.scan(limit=1)
+        child=self.view()['items'][0]
+        self.assertEqual(child['status'], 'unscanned')
+        self.assertIsNone(child['logical_bytes'])
+        self.assertIsNone(child['disk_bytes'])
+        self.assertIsNone(self.view(child['relative'])['current']['logical_bytes'])
+
     def test_pagination_and_hostile_names_are_metadata(self):
         for i in range(105): (self.data/f'{i:03}.txt').write_text('x')
         (self.data/'<img src=x onerror=alert(1)>').write_text('x')
