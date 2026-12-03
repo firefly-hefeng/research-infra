@@ -471,121 +471,25 @@ const teamHierarchy = (() => {
   }
 
   function projectIntroduction(project) {
-    const plain=project.reading || {}, experiments=project.experiments || [], metrics=project.metrics || [];
+    const plain=project.reading || {};
     const article=node('article',undefined,'project-article');
-    const key=text=>String(text || '').replace(/\s+/g,'').trim();
-    function paragraphs(parent,texts,className) {
-      const seen=new Set();
-      for (const text of texts.filter(Boolean)) {
-        if (seen.has(key(text))) continue;
-        seen.add(key(text)); parent.append(node('p',text,className));
-      }
+    // The introduction explains the project. Detailed experiments, metrics and
+    // evidence keep their own tabs; never pad the prose by repeating those records.
+    const sections=[
+      ['这个项目做什么',[plain.overview?.text || simpleText(project.overview)],'项目目标尚未登记。'],
+      ['采用的方法',project.methods,'采用的方法尚未登记。'],
+      ['最近做了什么',[plain.progress?.text || simpleText(project.progress)],'近期进展尚未登记。'],
+      ['做到了什么',[plain.result?.text || simpleText(project.results?.[0])],'尚未登记可确认的实验结果。'],
+      ['还差什么',plain.limitation?.text ? [plain.limitation.text] : project.limitations,'当前限制尚未登记。'],
+      ['接下来做什么',plain.next_step?.text ? [plain.next_step.text] : project.next_steps,'后续计划尚未登记。'],
+    ];
+    for (const [title,values,missing] of sections) {
+      const section=node('section',undefined,'project-article-section');
+      section.append(node('h2',title));
+      const paragraphs=[...new Set((values || []).filter(Boolean))];
+      for (const text of paragraphs.length ? paragraphs : [missing]) section.append(node('p',text));
+      article.append(section);
     }
-    function section(title) {
-      const block=node('section',undefined,'project-article-section');
-      block.append(node('h2',title)); article.append(block); return block;
-    }
-    function tabLink(parent,label,tab) {
-      const link=node('a',label,'project-article-link');
-      link.href='#project?'+new URLSearchParams({id:project.id,tab}); parent.append(link);
-    }
-    // Use reviewed prose as the lead, with registered experimental context below it.
-    // Historical result paragraphs may describe withdrawn schemes or different protocols.
-    const goal=section('项目目标');
-    paragraphs(goal,[plain.overview?.text || simpleText(project.overview) || '项目目标尚未登记。'],'project-article-lead');
-
-    const design=section('方法与实验设计');
-    paragraphs(design,project.methods || []);
-    if (experiments.length) {
-      const shown=experiments.slice(0,4);
-      design.append(node('p','目前已登记 '+experiments.length+' 项实验。'+(experiments.length>shown.length ? '以下介绍前 '+shown.length+' 项的研究问题与评测条件。' : '研究问题与评测条件如下。'),'project-article-note'));
-      for (const experiment of shown) {
-        const block=node('div',undefined,'project-article-experiment');
-        block.append(node('h3',experiment.name || experiment.id));
-        paragraphs(block,[experiment.question]);
-        const context=node('dl',undefined,'project-article-context');
-        appendFacts(context,[['使用数据',experiment.dataset],['评测方式',experiment.protocol],
-          ['实验方法',experiment.method],['记录状态',experiment.status]]);
-        if (context.childElementCount) block.append(context);
-        design.append(block);
-      }
-      tabLink(design,'查看完整实验记录（'+experiments.length+' 项）','experiments');
-    } else design.append(node('p','尚无已确认归属的实验记录。','project-article-note'));
-
-    const progress=section('当前进展');
-    paragraphs(progress,[plain.progress?.text || simpleText(project.progress) || '近期进展尚未登记。']);
-
-    const results=section('关键结果');
-    const resultText=plain.result?.text || simpleText(project.results?.[0]);
-    paragraphs(results,[resultText],'project-article-lead');
-    const resultGroups=new Map();
-    for (const metric of metrics) {
-      const id=metric.experiment_id || '';
-      if (!resultGroups.has(id)) resultGroups.set(id,[]);
-      resultGroups.get(id).push(metric);
-    }
-    function appendResult(experiment,id,values) {
-      const block=node('div',undefined,'project-article-experiment');
-      block.append(node('h3',experiment?.name || (id ? '实验 '+id : '项目级指标')));
-      const context=node('dl',undefined,'project-article-context');
-      appendFacts(context,[['使用数据',experiment?.dataset],['评测方式',experiment?.protocol]]);
-      if (context.childElementCount) block.append(context);
-      if (values?.length) appendMetrics(block,values);
-      // A numeric table cannot replace conclusions that also contain caveats or adverse results.
-      if (experiment?.result && key(experiment.result)!==key(resultText)) paragraphs(block,[experiment.result]);
-      if (experiment?.limitation) {
-        block.append(node('h4','结果的适用范围'));
-        paragraphs(block,[experiment.limitation]);
-      }
-      results.append(block);
-    }
-    const linkedResults=experiments.filter(e=>resultGroups.has(e.id) || e.result);
-    for (const experiment of linkedResults.slice(0,4)) {
-      appendResult(experiment,experiment.id,resultGroups.get(experiment.id));
-      resultGroups.delete(experiment.id);
-    }
-    // Keep every metric with its own scope, including unbound project-level metrics.
-    for (const [id,values] of resultGroups) appendResult(experiments.find(e=>e.id===id),id,values);
-    function appendMetrics(parent,values) {
-      const scopes=new Map();
-      for (const metric of values) {
-        const scope=metric.scope || '未登记评测条件';
-        if (!scopes.has(scope)) scopes.set(scope,[]);
-        scopes.get(scope).push(metric);
-      }
-      for (const [scope,rows] of scopes) {
-        const table=node('table',undefined,'project-article-metrics');
-        table.setAttribute('aria-label','实验指标及适用条件');
-        table.append(node('caption','评测条件：'+scope));
-        const row=table.createTHead().insertRow();
-        for (const text of ['指标','实测结果']) {
-          const cell=node('th',text); cell.scope='col'; row.append(cell);
-        }
-        const body=table.createTBody();
-        for (const metric of rows) {
-          const row=body.insertRow(), label=node('th',metric.name); label.scope='row'; row.append(label);
-          row.insertCell().textContent=metric.value==null || metric.value==='' ? '缺测' : [metric.value,metric.unit].filter(value=>value!=null && value!=='').join(' ');
-        }
-        parent.append(table);
-      }
-    }
-    if (!resultText && !linkedResults.length && !metrics.length) results.append(node('p','尚未登记可确认的实验结果。','project-article-note'));
-    else tabLink(results,'查看全部结果与图表','results');
-
-    const next=section('局限与下一步');
-    function completeReading(field,originals) {
-      const reading=plain[field];
-      const cited=new Set((reading?.evidence || []).map(item=>key(item.quote)));
-      return [reading?.text,...(originals || []).filter(text=>!reading?.text || !cited.has(key(text)))].filter(Boolean);
-    }
-    const limitations=completeReading('limitation',project.limitations);
-    const steps=completeReading('next_step',project.next_steps);
-    if (limitations.length) {
-      next.append(node('h3','目前还不能说明什么')); paragraphs(next,limitations);
-    }
-    if (steps.length) { next.append(node('h3','接下来要做什么')); paragraphs(next,steps); }
-    if (!limitations.length && !steps.length) next.append(node('p','当前限制和后续计划尚未登记。','project-article-note'));
-    tabLink(next,'核对原始依据与资料覆盖范围','sources');
     return article;
   }
 

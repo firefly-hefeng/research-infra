@@ -140,8 +140,17 @@ def _choose(cfg, projects):
     settings = project_card_settings(cfg)
     instructions = (
         "你为从未接触这个项目、完全不懂算法的普通同事写项目卡。用最简单的日常中文回答：做什么、做到了什么、还差什么。"
-        "每栏一到两句，优先60至100字、最多220字；意思简单就更短，不为凑字数添加内容。"
+        "每栏写成一个自然段，通常两到四个短句、80至180字，最多220字。"
+        "材料本身只有一句或信息很少时可以更短，不设最低字数，不为凑字数重复或添加内容。"
+        "把原有主题解释完整，不增加主题，不输出小标题、列表、实验清单、指标表或引用原文的长段落。"
+        "overview解释项目面向什么对象、要核对或解决什么问题；progress解释已经做过什么、目前完成到哪一步；"
+        "result说明结果意味着什么以及适用边界，不复述整张指标表；limitation解释尚缺什么、为什么不能得出更大的结论；"
+        "next_step解释下一步要核对什么、原材料规定的条件是什么，不自行承诺日期或新增行动。"
+        "各栏围绕自己的主题展开，不把同一段背景、结果和限制重复填入所有栏目；但结果成立的必要条件仍须就近保留。"
         "读者不应需要查技术名词才能理解。只说明材料支持的实际用途和进展，不直接复制技术原句。"
+        "原句是简写时，把其中已有的对象、动作和目的解释清楚；不要只换几个近义词，或把同一个意思写两遍。"
+        "例如语音编码器可解释为处理声音的模型；排序和阈值判别可解释为把录音按判断结果排开，再按设定标准区分。"
+        "只有原文含有相应动作时才这样改写。权重文件不是模型参数个数，72个权重不能写成只有72个参数。"
         "具体算法名、测量指标和数字已在原始结果与方法区展示，reading 不需要重复。"
         "正文最多保留三个必要数值，选择一个最能说明当前结果的数字即可；不要罗列全部测试指标。"
         "例如均方根误差、秩相关系数、概率模型、RMSE、MAE、LoRA都不要直接出现在正文；"
@@ -179,11 +188,11 @@ def _choose(cfg, projects):
         "下一步只引用next_step类型的事实。没有依据的栏目省略。禁止新增数字、日期、路径和保证性结论。"
         '只返回JSON。以下是各事实均存在时的完整格式示例，示例正文不可当作当前项目事实：'
         '{"overview":[0],"results":[0],"reading":{'
-        '"overview":{"text":"检查模型换机器后是否得到相同结果。","fact_ids":["overview:0"]},'
-        '"progress":{"text":"已经完成同一批输入的比较。","fact_ids":["progress:0"]},'
-        '"result":{"text":"这批输入得到的结果相同，还需用新数据检验。","fact_ids":["results:0"]},'
-        '"limitation":{"text":"目前只检查了同一批输入。","fact_ids":["limitation:0"]},'
-        '"next_step":{"text":"接下来用新数据检验。","fact_ids":["next_step:0"]}}}。'
+        '"overview":{"text":"检查模型搬到新机器后，是否仍能对同一批输入给出原来的判断。重点是核对换运行环境有没有改变这些输入的结果，而不是把搬迁完成当作模型效果已经得到验证。","fact_ids":["overview:0"]},'
+        '"progress":{"text":"模型和相关程序已经搬到新机器，并完成了同一批输入的核对。另用一条公开录音检查了从输入到得到结果的流程；这里完成的是迁移和流程检查，新的独立数据测试仍未完成。","fact_ids":["progress:0"]},'
+        '"result":{"text":"在这批构造输入上，两台机器给出的结果相同，说明这次检查没有发现迁移前后的输出差异。这个结果只适用于已核对的输入；还没有用独立的新数据验证，不能据此判断模型在新场景中的效果。","fact_ids":["results:0"]},'
+        '"limitation":{"text":"目前只检查了同一批构造输入，还缺少独立新数据的测试。由于新的使用场景没有得到检验，现有结果还不能回答模型换一批数据后是否仍然有效。","fact_ids":["limitation:0"]},'
+        '"next_step":{"text":"接下来用未参与前期测试的新数据继续核验。需要按照已约定的检查条件比较结果，完成后再判断是否具备继续推进的依据。","fact_ids":["next_step:0"]}}}。'
     )
     selections = {}
     for project in projects:
@@ -250,7 +259,7 @@ def _choose(cfg, projects):
                 raise ValueError(f"项目 {project['id']} 卡片校验失败（共 3 次）：{error}") from None
             messages.append({"role": "user", "content": json.dumps({"校验错误": error,
                 "可选编号": allowed, "可用事实编号": list(text["facts"]),
-                "要求": "重新返回完整 JSON。空候选只能用 []。reading 每项只含 text 和 fact_ids；fact_ids 为一到两个已存在且不重复的事实编号，不输出 evidence 或 quote。每栏最多220字，保留引用事实中的数字和限制。"}, ensure_ascii=False)})
+                "要求": "重新返回完整 JSON。空候选只能用 []。reading 每项只含 text 和 fact_ids；fact_ids 为一到两个已存在且不重复的事实编号，不输出 evidence 或 quote。每栏用两到四个短句解释原有主题，通常80至180字、最多220字；材料少可更短，不凑字数、不增加栏目或表格。保留引用事实中的数字和限制。"}, ensure_ascii=False)})
         write_json(cache_path, {"input": cache_key, "selection": reply})
         selections[project["id"]] = reply
     return selections
@@ -307,7 +316,7 @@ def refresh_cards(cfg, *, mode=None, force=False):
         edition_path = _edition_path(cfg, revision)
         cached = json.loads(read_text(edition_path, 8 * 1024 * 1024)) if edition_path.exists() else {}
         # Bump when changing the selector prompt or candidate ordering.
-        identity = {"revision": revision, "mode": mode, "editor_version": 5}
+        identity = {"revision": revision, "mode": mode, "editor_version": 6}
         if mode == "api":
             settings = project_card_settings(cfg)
             identity["provider"] = sha256(json.dumps([settings.get(k) for k in (

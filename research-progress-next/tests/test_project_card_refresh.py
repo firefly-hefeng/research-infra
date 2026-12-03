@@ -193,6 +193,76 @@ def test_plain_reading_survives_publication_with_originals(tmp_path, monkeypatch
     assert all(set(item) == {"text", "evidence"} for item in project["reading"].values())
 
 
+def test_expanded_paragraph_keeps_full_evidence_without_a_minimum_length(tmp_path, monkeypatch):
+    result = ("同一批构造输入在迁移前后得到相同结果，未发现输出差异。"
+              "这些输入用于检查迁移前后的变化，尚未用独立新数据验证模型效果。")
+    body = ("已经比较了同一批构造输入在两台机器上的输出，没有发现迁移前后的结果差异。"
+            "这说明已核对的输入在这次搬迁中保留了原来的结果，核对范围仍限于这批构造输入。"
+            "独立新数据的验证还没有完成，因此不能据此判断模型换一批数据后的效果。")
+    assert 80 <= len(body) <= 180
+    project = {'id': 'P', 'name': '迁移核对', 'stage': '验证', 'overview': '核对迁移前后的结果。',
+               'progress': '已完成迁移。', 'results': [result], 'experiments': [],
+               'limitations': ['尚未用独立新数据验证。'], 'next_steps': ['用独立新数据验证。']}
+    originals = {'overview': project['overview'], 'progress': project['progress'], 'result': result,
+                 'limitation': project['limitations'][0], 'next_step': project['next_steps'][0]}
+    def complete(settings, messages, **kwargs):
+        return {'overview': [0], 'results': [0], 'reading': {
+            field: {'text': body if field == 'result' else fact,
+                    'fact_ids': [('results' if field == 'result' else field) + ':0']}
+            for field, fact in originals.items()}}
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    cfg = {'roots': {'state': tmp_path}, 'summary': {}}
+    selected = publication._choose(cfg, [project])['P']
+    assert set(selected) == {'overview', 'results', 'reading'}
+    assert set(selected['reading']) == set(originals)
+    assert selected['reading']['result']['text'] == body
+    assert selected['reading']['progress']['text'] == '已完成迁移。'
+    for field, item in selected['reading'].items():
+        assert set(item) == {'text', 'evidence'}
+        assert item['evidence'][0]['quote'] == originals[field]
+    assert publication._choose(cfg, [project])['P'] == selected
+    # The longer prose still has the original maximum and numeric/source restrictions.
+    facts = publication._reading_facts(project, [project['overview']], [result])
+    with pytest.raises(ValueError, match='简短句子'):
+        publication._validate_reading({'result': {**selected['reading']['result'], 'text': body * 3}}, facts)
+    with pytest.raises(ValueError, match='原文以外的数字'):
+        publication._validate_reading({'result': {**selected['reading']['result'], 'text': body + '准确率为99%。'}}, facts)
+
+
+def test_previous_short_prose_edition_is_rebuilt_without_changing_workbook(tmp_path, monkeypatch):
+    row = dict(id='P', name='迁移核对', section='工程', stage='验证', version='', members=[],
+               purpose='核对迁移前后同一批输入的结果。', result='', limit='', next='')
+    monkeypatch.setattr(inventory.team_framework, 'read', lambda cfg: {
+        'state': 'ready', 'observed_at': '2026-12-02', 'levels': [{'label': '工程', 'projects': [row]}]})
+    cfg = {'roots': {'state': tmp_path}, 'summary': {'model': 'test'}}
+    expanded = '核对模型搬到新机器后是否保留原来的判断。比较使用同一批输入，检查的是迁移前后的结果是否相同。'
+    calls = []
+    def complete(settings, messages, **kwargs):
+        calls.append(True)
+        return {'overview': [0], 'results': [], 'reading': {'overview': {
+            'text': expanded, 'fact_ids': ['overview:0']}}}
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    first = publication.refresh_cards(cfg, mode='api')
+    workbook = tmp_path / 'team-inventory' / FILENAME
+    original = workbook.read_bytes()
+    edition = tmp_path / 'project-card-editions' / (first['revision'] + '.json')
+    prior = json.loads(edition.read_text())
+    prior['editor_version'] = 5
+    prior['selections']['P']['reading']['overview']['text'] = '检查搬迁结果。'
+    edition.write_text(json.dumps(prior))
+    choice = next((tmp_path / 'project-card-reading-choices').glob('*.json'))
+    old_choice = json.loads(choice.read_text())
+    old_choice['input'] = 'previous-short-prose-prompt'
+    choice.write_text(json.dumps(old_choice))
+    assert publication.refresh_cards(cfg, mode='api')['status'] == 'published'
+    assert len(calls) == 2 and workbook.read_bytes() == original
+    payload = publication.apply_edition(cfg, build_cards(workbook))
+    assert payload['projects'][0]['reading']['overview']['text'] == expanded
+    assert payload['projects'][0]['overview'] == row['purpose']
+    assert publication.refresh_cards(cfg, mode='api')['status'] == 'unchanged'
+    assert len(calls) == 2
+
+
 def test_source_selection_retries_format_and_index_then_caches(tmp_path, monkeypatch):
     cfg = {"roots": {"state": tmp_path}, "summary": {}}
     calls = []
