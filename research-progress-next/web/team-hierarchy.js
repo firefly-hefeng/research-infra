@@ -249,6 +249,7 @@ const teamHierarchy = (() => {
         const page=entries.slice(rendered,rendered+8);
         for (const e of page) {
           const row=node('details',undefined,'workbook-experiment');
+          row.open=true;
           const header=node('summary');
           const name=node('strong',e.name || e.id,'experiment-title');
           const state=node('span',e.status || '状态待核实','experiment-status');

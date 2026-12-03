@@ -414,10 +414,29 @@ async function check(browser,width) {
   await selectProjectTab('experiments');
   await tabPanel.getByRole('heading',{name:'全部实验 · 11'}).waitFor();
   const training=tabPanel.locator('.experiment-group').filter({hasText:'训练类'});
-  assert.equal(await training.locator('.workbook-experiment').count(),8);
+  const trainingRows=training.locator('.workbook-experiment');
+  assert.equal(await trainingRows.count(),8);
+  for (let index=0;index<8;index++) {
+    await trainingRows.nth(index).getByText('微调',{exact:true}).waitFor();
+    await trainingRows.nth(index).getByText('run-'+index,{exact:true}).waitFor();
+  }
+  await trainingRows.first().locator('summary').click();
+  assert.equal(await trainingRows.first().getByText('微调',{exact:true}).isVisible(),false);
+  await trainingRows.first().locator('summary').press('Enter');
+  await trainingRows.first().getByText('微调',{exact:true}).waitFor();
   await training.getByRole('button',{name:/继续显示训练类/}).click();
-  assert.equal(await training.locator('.workbook-experiment').count(),9);
-  await tabPanel.getByText('错误复核',{exact:true}).click();
+  assert.equal(await trainingRows.count(),9);
+  await trainingRows.nth(8).getByText('微调',{exact:true}).waitFor();
+  await trainingRows.nth(8).getByText('run-8',{exact:true}).waitFor();
+  await trainingRows.nth(8).locator('summary').click();
+  assert.equal(await trainingRows.nth(8).getByText('微调',{exact:true}).isVisible(),false);
+  await trainingRows.nth(8).locator('summary').press('Enter');
+  await trainingRows.nth(8).getByText('微调',{exact:true}).waitFor();
+  await tabPanel.getByText('专有名词有多少？',{exact:true}).waitFor();
+  const exploration=tabPanel.locator('.workbook-experiment').filter({hasText:'错误复核'});
+  await exploration.locator('summary').click();
+  assert.equal(await exploration.getByText('专有名词有多少？',{exact:true}).isVisible(),false);
+  await exploration.locator('summary').press('Enter');
   await tabPanel.getByText('专有名词有多少？',{exact:true}).waitFor();
   assert.equal(await detail.locator('.inventory-row-link, .manual-digest').count(),0);
   await selectProjectTab('results');
