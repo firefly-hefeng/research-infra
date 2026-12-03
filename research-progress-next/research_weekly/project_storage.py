@@ -172,6 +172,8 @@ def measure(root, evidence, limit, *, tree=False, seconds=None):
                             target = os.path.normpath(os.path.join(str(current), os.readlink(entry.name, dir_fd=directory_fd)))
                         except OSError:
                             result['errors'] += 1
+                        if item is not None:
+                            item['target'] = target or None
                         if not dependency and len(result['resources']) < 80 and target.startswith(('/data/share/datasets/', '/data/share/models/')):
                             result['resources'].append(dict(kind='dataset' if '/datasets/' in target else 'model',
                                 name=entry.name, path=str(current / entry.name), target=target,
