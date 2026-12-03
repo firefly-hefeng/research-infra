@@ -145,69 +145,85 @@
 .project-stage[data-stage="6"] { background: #f7eaf0; color: #72314f; }
 
 .workbook-card {
-  container-type: inline-size; min-width: 0; border: 1px solid #d7dfe7; border-radius: 12px;
-  background: #fff; color: #213044; box-shadow: 0 2px 6px rgb(35 55 78 / 4%);
+  container-type: inline-size; min-width: 0; border: 1px solid #dce3e7; border-radius: 14px;
+  background: #fff; color: #243544; box-shadow: 0 1px 3px rgb(28 47 61 / 3%);
+  transition: border-color .16s ease, box-shadow .16s ease;
 }
-.workbook-card:hover { border-color: #adbcca; }
+.workbook-card:hover, .workbook-card:focus-within {
+  border-color: #a8bebc; box-shadow: 0 3px 12px rgb(28 47 61 / 5%);
+}
 .workbook-card > .project-card-link {
-  display: flex; flex-direction: column; gap: .85rem; box-sizing: border-box; height: 100%;
-  padding: 1.1rem 1.2rem .85rem; font-weight: 400; text-align: start;
+  display: flex; flex-direction: column; gap: 1.05rem; box-sizing: border-box; height: 100%;
+  padding: 1.3rem 1.35rem 1rem; font-weight: 400; text-align: start;
   color: inherit; text-decoration: none; border-radius: inherit;
 }
 .workbook-card > .project-card-link:focus-visible {
   outline: 2px solid var(--rp-focus, #2563a5); outline-offset: 2px; border-radius: inherit;
 }
-.card-heading, .card-reference, .card-attribution, .card-experiment-count {
+.workbook-card :is(.card-heading, .card-reference, .card-attribution, .card-experiment-count) {
   display: flex; align-items: baseline; flex-wrap: wrap;
 }
-.card-heading { justify-content: space-between; align-items: flex-start; gap: .4rem .65rem; }
-.card-reference { flex: 1 1 10rem; gap: .28rem .55rem; min-width: 0; }
-.card-code { font: 600 .77rem/1.6 ui-monospace, Menlo, Consolas, monospace; color: #485a71; }
-.card-reference .project-section-name {
-  border: 0; padding: 0; background: transparent; color: #576676; font-size: .77rem; line-height: 1.6;
+.workbook-card .card-heading { justify-content: space-between; align-items: flex-start; gap: .5rem .75rem; }
+.workbook-card .card-reference { flex: 1 1 11rem; gap: .25rem .55rem; min-width: 0; }
+.workbook-card .card-code {
+  font: 600 .73rem/1.7 ui-monospace, Menlo, Consolas, monospace; color: #697983;
+  letter-spacing: .015em; overflow-wrap: anywhere;
 }
-.card-introduction { display: grid; align-content: start; gap: .28rem; }
-.card-project-name { color: #172637; font-size: clamp(1.15rem, 1.03rem + .26vw, 1.38rem); line-height: 1.38; }
-.card-overview { font-size: .93rem; line-height: 1.65; color: #49586a; white-space: pre-line; }
-.workbook-card .project-experiment { display: grid; gap: .7rem; min-width: 0; }
+.workbook-card .card-reference .project-section-name {
+  border: 0; padding: 0; background: transparent; color: #607575;
+  font-size: .75rem; line-height: 1.7; font-weight: 500; overflow-wrap: anywhere;
+}
+.workbook-card .project-stage { padding: .2rem .55rem; border-radius: 6px; font-size: .73rem; line-height: 1.55; }
+.workbook-card .card-introduction { display: grid; align-content: start; gap: .55rem; }
+.workbook-card .card-project-name {
+  color: #1c303e; font-size: clamp(1.18rem, 1.06rem + .25vw, 1.4rem);
+  font-weight: 700; line-height: 1.45; letter-spacing: -.015em; overflow-wrap: anywhere;
+}
+.workbook-card:hover .card-project-name { color: #285f64; }
+.workbook-card .card-overview { font-size: .91rem; line-height: 1.8; color: #5c6975; white-space: pre-line; overflow-wrap: anywhere; }
+.workbook-card .project-experiment { display: grid; gap: .95rem; min-width: 0; }
 .workbook-card .project-experiment:empty { display: none; }
-.project-preview { display: block; font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
-.project-preview-value { white-space: pre-line; }
-.project-preview-label { font-weight: 650; font-size: .78rem; margin-inline-end: .55rem; }
-.card-finding {
-  display: grid; gap: .28rem; padding: .62rem .76rem; border-inline-start: 3px solid #6087ac;
-  background: #f2f6fa; border-radius: 0 6px 6px 0; color: #24394f;
+.workbook-card .project-preview { display: block; font-size: .9rem; line-height: 1.8; overflow-wrap: anywhere; }
+.workbook-card .project-preview-value { white-space: pre-line; }
+.workbook-card .project-preview-label {
+  display: block; margin: 0 0 .3rem; font-weight: 650; font-size: .76rem; line-height: 1.6;
 }
-.project-result .project-preview-label { display: block; color: #325978; }
-.project-limit, .project-progress { color: #536273; }
-.project-limit { font-size: .83rem; }
-.project-progress .project-preview-label { color: #394a5e; }
+.workbook-card .card-finding {
+  display: grid; gap: .65rem; padding: .85rem .95rem; border: 1px solid #e7eeec;
+  background: #f5f8f7; border-radius: 8px; color: #2b4646;
+}
+.workbook-card .project-result .project-preview-label { color: #376258; }
+.workbook-card :is(.project-limit, .project-progress) { color: #596875; }
+.workbook-card .project-limit { font-size: .85rem; }
+.workbook-card .card-finding .project-limit { border-top: 1px solid #e1e8e5; padding-top: .6rem; }
+.workbook-card .project-limit .project-preview-label { color: #63736d; }
+.workbook-card .project-progress .project-preview-label { color: #536470; }
 .workbook-card .project-card-footer {
-  margin-top: auto; border-top: 1px solid #e4e8ed; padding-top: .58rem;
-  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .24rem .5rem;
-  font-size: .78rem; color: #526274;
+  margin-top: auto; border-top: 1px solid #e9edf0; padding-top: .8rem;
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .65rem .7rem;
+  font-size: .76rem; line-height: 1.6; color: #677784;
 }
-.card-attribution { grid-column: 1/-1; gap: .12rem .75rem; }
-.card-attribution .project-version, .card-attribution .card-date {
+.workbook-card .card-attribution { grid-column: 1/-1; gap: .2rem .8rem; }
+.workbook-card .project-contributors { flex: 1 1 10rem; color: #536471; }
+.workbook-card .card-date { margin-inline-start: auto; }
+.workbook-card .card-attribution .project-version {
+  flex-basis: 100%; order: 1; color: #74808a; font-size: .73rem;
+}
+.workbook-card .card-attribution :is(.project-version, .card-date) {
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
-.card-experiment-count { gap: .12rem .55rem; }
-.card-experiment-count strong { color: #34465b; font-weight: 650; }
-.card-disclosure {
-  display: inline-flex; align-items: center; gap: .38rem; white-space: nowrap;
-  color: #315d85; font-weight: 600; font-size: .8rem;
+.workbook-card .card-experiment-count { gap: .12rem .55rem; font-size: .73rem; }
+.workbook-card .card-experiment-count strong { color: #536672; font-weight: 600; }
+.workbook-card .card-disclosure {
+  display: inline-flex; align-items: center; gap: .45rem; min-height: 2rem; white-space: nowrap;
+  color: #2c6269; font-weight: 650; font-size: .78rem;
 }
-.card-disclosure::after {
+.workbook-card .card-disclosure::after {
   content: ""; width: .43em; height: .43em; border: solid currentColor;
   border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
 }
-@container (min-width: 48rem) {
-  .workbook-card > .project-card-link {
-    display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
-    align-content: start; align-items: start; column-gap: clamp(1rem, 3cqi, 3rem);
-  }
-  .card-heading, .project-card-footer { grid-column: 1 / -1; }
-  .card-introduction:has(+ .project-experiment:empty) { grid-column: 1 / -1; }
+@media (prefers-reduced-motion: reduce) {
+  .workbook-card { transition: none; }
 }
 .workbook-body {
   margin: 0;
@@ -340,7 +356,10 @@
 }
 
 @media (max-width: 650px) {
-  .workbook-card > .project-card-link { padding: .85rem .9rem; gap: .72rem; }
+  .workbook-card > .project-card-link { padding: 1rem .95rem .85rem; gap: .9rem; }
+  .workbook-card .card-project-name { font-size: 1.18rem; }
+  .workbook-card .card-finding { padding: .75rem .8rem; }
+  .workbook-card .card-date { margin-inline-start: 0; }
   .inventory-facts { grid-template-columns: minmax(0, 1fr); }
 }
 .card-storage .card-table-scroll { overflow-x:auto; }

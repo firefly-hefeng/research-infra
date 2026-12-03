@@ -488,15 +488,38 @@ async function check(browser,width) {
   }
   const articleGeometry=await article.evaluate(element=>[element,...element.querySelectorAll(':scope > .project-article-opening, :scope > .project-article-section')].map(el=>{
     const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
-    return {x:rect.x,y:rect.y,width:rect.width,bottom:rect.bottom,borderLeft:style.borderLeftWidth,
-      borderRight:style.borderRightWidth,radius:style.borderRadius,shadow:style.boxShadow};
+    return {x:rect.x,y:rect.y,width:rect.width,bottom:rect.bottom,
+      borderLeft:parseFloat(style.borderLeftWidth),borderRight:parseFloat(style.borderRightWidth),
+      borderTop:parseFloat(style.borderTopWidth),borderBottom:parseFloat(style.borderBottomWidth),
+      paddingLeft:parseFloat(style.paddingLeft),paddingRight:parseFloat(style.paddingRight),
+      radius:parseFloat(style.borderTopLeftRadius),shadow:style.boxShadow,background:style.backgroundColor};
   }));
-  for (const [index,section] of articleGeometry.entries()) {
-    assert.equal(section.borderLeft,'0px'); assert.equal(section.borderRight,'0px');
-    assert.equal(section.radius,'0px'); assert.equal(section.shadow,'none');
-    assert.ok(Math.abs(section.x-articleGeometry[0].x)<=1 && Math.abs(section.width-articleGeometry[0].width)<=1,
-      `长文各章应在同一列内对齐（${width}px）`);
-    if(index>1) assert.ok(section.y>=articleGeometry[index-1].bottom-1,`长文各章应依次纵向排布（${width}px）`);
+  const [articleBox,...articleSections]=articleGeometry;
+  assert.ok([articleBox.borderLeft,articleBox.borderRight,articleBox.borderTop,articleBox.borderBottom].every(value=>value>0),
+    '整篇介绍应共用一个完整边框');
+  assert.notEqual(articleBox.background,'rgba(0, 0, 0, 0)','介绍容器应有独立底色');
+  assert.ok(articleBox.radius>0 && articleBox.paddingLeft>=14 && articleBox.paddingRight>=14,
+    `介绍容器应为正文保留左右留白（${width}px）`);
+  const textLeft=articleBox.x+articleBox.borderLeft+articleBox.paddingLeft;
+  const textRight=articleBox.x+articleBox.width-articleBox.borderRight-articleBox.paddingRight;
+  for (const [index,section] of articleSections.entries()) {
+    assert.equal(section.borderLeft,0); assert.equal(section.borderRight,0);
+    assert.equal(section.radius,0); assert.equal(section.shadow,'none',
+      '内部章节不应再次形成独立卡片');
+    assert.ok(Math.abs(section.x-textLeft)<=1 && Math.abs(section.x+section.width-textRight)<=1,
+      `长文各章应在容器留白内同列对齐（${width}px）`);
+    if(index>0) assert.ok(section.y>=articleSections[index-1].bottom-1,`长文各章应依次纵向排布（${width}px）`);
+  }
+  const paragraphBounds=await article.locator('p').evaluateAll(paragraphs=>paragraphs.map(p=>{
+    const rect=p.getBoundingClientRect();
+    return {left:rect.left,right:rect.right,width:p.clientWidth,scrollWidth:p.scrollWidth,
+      height:p.clientHeight,scrollHeight:p.scrollHeight};
+  }));
+  for(const paragraph of paragraphBounds) {
+    assert.ok(paragraph.left>=textLeft-1 && paragraph.right<=textRight+1,
+      `所有段落应处于容器留白内（${width}px）`);
+    assert.ok(paragraph.scrollWidth<=paragraph.width+1 && paragraph.scrollHeight<=paragraph.height+1,
+      `正文不应横向溢出或被固定高度截断（${width}px）`);
   }
   assert.equal(await tabPanel.locator('.card-storage, .card-gallery, .card-experiments').count(),0);
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) {

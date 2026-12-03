@@ -27,13 +27,20 @@
 .project-detail-panel blockquote { margin:1rem 0; padding:.75rem 1rem; background:#f5f8fa; border-left:3px solid #9dafbf; color:#536477; font-size:.88rem; }
 .project-detail-panel .card-other-results { border-top:1px solid #dce3eb; padding-top:1.2rem; }
 #project-tab-panel[aria-labelledby=project-tab-overview] .project-detail-panel { display:block; }
-.project-article { min-width:0; width:100%; max-width:58rem; margin-inline:auto; color:#29394a; font-size:1rem; line-height:1.9; overflow-wrap:anywhere; }
+.project-article {
+  min-width:0; width:100%; max-width:64rem; margin-inline:auto;
+  padding:clamp(1.25rem,3.5vw,3rem); border:1px solid #dce5e9; border-top:3px solid #73978f;
+  border-radius:16px; background:#fff; color:#293e50;
+  box-shadow:0 8px 28px rgb(30 58 72 / 5%),0 1px 3px rgb(30 58 72 / 3%);
+  font-size:1rem; line-height:1.95; overflow-wrap:anywhere;
+}
 .project-article p { margin:0; white-space:pre-line; }
-.project-article p + p { margin-top:1rem; }
-.project-article-opening { padding:.3rem 0 2rem; }
-.project-article-section { padding:2rem 0; margin:0; border-top:1px solid #e1e6ec; }
-.project-article-section:first-child { border-top:0; padding-top:.3rem; }
-.project-article-section h2 { margin:0 0 1rem; color:#1d2e42; font-size:1.5rem; line-height:1.45; font-weight:700; letter-spacing:0; }
+.project-article p + p { margin-top:1.05rem; }
+.project-article-opening { padding:0 0 1.8rem; color:#314e5b; }
+.project-article-section { padding:1.8rem 0; margin:0; border-top:1px solid #e4ebee; }
+.project-article-section:first-child { border-top:0; padding-top:0; }
+.project-article > :last-child { padding-bottom:0; }
+.project-article-section h2 { margin:0 0 .9rem; color:#203b46; font-size:1.5rem; line-height:1.45; font-weight:700; letter-spacing:0; }
 @media (max-width:600px) {
   .project-back { margin-bottom:1rem; }
   .project-detail-tabs { gap:1rem; margin-bottom:1rem; }
@@ -43,8 +50,9 @@
   .project-detail-actions a { width:100%; }
   .project-detail-actions button { margin-left:0; }
   .project-detail-panel.workbook-body { font-size:.9rem; }
-  .project-article { font-size:1rem; line-height:1.9; }
-  .project-article-opening { padding-bottom:1.6rem; }
-  .project-article-section { padding:1.6rem 0; }
-  .project-article-section h2 { margin-bottom:.85rem; font-size:1.3rem; }
+  .project-article { padding:1.25rem 1.15rem; border-radius:12px; font-size:1rem; line-height:1.9; }
+  .project-article-opening { padding-bottom:1.4rem; }
+  .project-article-section { padding:1.4rem 0; }
+  .project-article > :last-child { padding-bottom:0; }
+  .project-article-section h2 { margin-bottom:.8rem; font-size:1.3rem; }
 }
