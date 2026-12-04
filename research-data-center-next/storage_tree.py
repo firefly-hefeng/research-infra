@@ -1,0 +1,256 @@
+"""Saved storage metadata and bounded job requests. HTTP reads never scan disks."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import tempfile
+import time
+import uuid
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()[:24]
+
+
+def read(path, default=None):
+    try:
+        return json.loads(Path(path).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return default
+
+
+def write(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, name = tempfile.mkstemp(prefix='.storage-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            json.dump(value, stream, ensure_ascii=True, separators=(',', ':'))
+            stream.write('\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+@contextmanager
+def lock(path, nonblocking=False):
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0))
+        yield
+    finally:
+        os.close(fd)
+
+
+def relative(value):
+    if not isinstance(value, str) or len(value) > 4096 or '\\' in value or any(ord(c) < 32 for c in value):
+        raise ValueError('目录参数无效')
+    if value and (str(PurePosixPath(value)) != value or value.startswith('/') or '..' in PurePosixPath(value).parts or value == '.'):
+        raise ValueError('只允许已登记目录内的相对路径')
+    return value
+
+
+def settings(state):
+    config = read(Path(state) / 'settings.json', {}) if state else {}
+    roots = config.get('roots', [])
+    if len(roots) > 1000 or len({r['id'] for r in roots}) != len(roots):
+        raise ValueError('目录登记重复或超限')
+    for root in roots:
+        if root['id'] != digest(root['node'] + ':' + root['path']) or not root['path'].startswith('/') or str(PurePosixPath(root['path'])) != root['path'] or '..' in PurePosixPath(root['path']).parts:
+            raise ValueError('目录登记无效')
+    return config
+
+
+def root_for(config, root_id):
+    return next((r for r in config.get('roots', []) if r['id'] == root_id), None)
+
+
+def scope_key(root, rel):
+    return root['id'] + '-' + digest(relative(rel))
+
+
+def snapshot_path(state, root, rel):
+    return Path(state) / 'snapshots' / (scope_key(root, rel) + '.json')
+
+
+def fresh(when, seconds=86400):
+    try:
+        return 0 <= time.time() - datetime.fromisoformat(when.replace('Z', '+00:00')).timestamp() < seconds
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def worker_status(state, node):
+    heartbeat = read(Path(state) / 'workers' / (digest(node) + '.json'), {}) if state else {}
+    return dict(observed_at=heartbeat.get('observed_at'), available=fresh(heartbeat.get('observed_at'), 180))
+
+
+def job_status(state, root, rel):
+    job = read(Path(state) / 'jobs' / (scope_key(root, rel) + '.json'))
+    if job and job.get('mode') != 'full' and job['status'] in ('queued', 'running') and not fresh(job.get('updated_at'), 300):
+        job['status'] = 'interrupted'
+    return job
+
+
+def seed_rows(root):
+    seed = root.get('seed', {})
+    known = seed.get('status') in ('complete', 'partial', 'limited')
+    base = dict(relative='', name=PurePosixPath(root['path']).name, kind='directory',
+                status='summary_only' if known else seed.get('status', 'unscanned'),
+                listing_complete=False, disk_bytes=seed.get('disk_bytes') if known else None,
+                logical_bytes=seed.get('logical_bytes') if known else None, mtime_ns=None, uid=None)
+    children = [dict(relative=c['name'], name=c['name'], kind='directory', status='summary_only',
+                     listing_complete=False, disk_bytes=c.get('disk_bytes'), logical_bytes=c.get('logical_bytes'),
+                     mtime_ns=None, uid=None) for c in seed.get('children', []) if isinstance(c.get('name'), str) and '/' not in c['name'] and c['name'] not in ('.', '..', '')]
+    return [base, *children]
+
+
+def saved(state, root, rel):
+    """Closest explicit subtree snapshot wins; ancestors keep their original totals."""
+    candidates = [rel]
+    while candidates[-1]:
+        parent = str(PurePosixPath(candidates[-1]).parent)
+        candidates.append('' if parent == '.' else parent)
+    heads = read(Path(state) / 'heads' / (root['id'] + '.json'), {})
+    for scope in candidates:
+        if scope not in heads:
+            continue
+        if heads[scope].get('database'):
+            return heads[scope]
+        record = read(snapshot_path(state, root, scope))
+        if record:
+            return record
+    return dict(scope='', observed_at=root.get('seed', {}).get('observed_at'), source='team_progress',
+                status=root.get('seed', {}).get('status', 'unscanned'), tree=seed_rows(root))
+
+
+def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
+    root = root_for(config, root_id)
+    if root is None:
+        raise ValueError('目录未登记')
+    rel = relative(rel)
+    if not 1 <= page <= 100000 or sort not in ('size', 'name', 'modified') or len(q) > 200:
+        raise ValueError('分页或筛选参数无效')
+    record = saved(state, root, rel)
+    if record.get('database'):
+        from storage_tree_full import page as full_page
+        current, children, total = full_page(state, record, rel, page, sort, q)
+        heads = read(Path(state)/'heads'/(root['id']+'.json'),{})
+        for child in children:
+            override = heads.get(child['relative'])
+            if override and override['observed_at'] >= record['observed_at']:
+                child.update(override['current'],observed_at=override['observed_at'])
+        return dict(root={k:v for k,v in root.items() if k!='seed'},relative=rel,current=current,
+                    observed_at=record['observed_at'],stale=not fresh(record['observed_at']),source=record['source'],
+                    scan_status=record['status'],total=total,page=page,page_size=100,items=children,
+                    job=job_status(state,root,rel),worker=worker_status(state,root['node']),
+                    scan_enabled=config.get('enabled',False),counts=record['counts'])
+    rows = record['tree']
+    # An unvisited directory's own inode blocks are not its content size.
+    # Normalize existing snapshots as well, without rewriting their totals.
+    for row in rows:
+        if row['kind'] == 'directory' and row['status'] == 'unscanned':
+            row['disk_bytes'] = row['logical_bytes'] = None
+    current = next((r for r in rows if r['relative'] == rel), None)
+    if current is None or current['kind'] != 'directory':
+        raise ValueError('只能打开清单中已有的目录')
+    children = [dict(r) for r in rows if r['relative'] != rel and (str(PurePosixPath(r['relative']).parent) if '/' in r['relative'] else '') == rel]
+    heads = read(Path(state) / 'heads' / (root['id'] + '.json'), {})
+    for row in children:
+        if row['kind'] == 'directory':
+            override = heads.get(row['relative'])
+            if override and override['observed_at'] >= (record.get('observed_at') or ''):
+                row.update(override['current'])
+                row['observed_at'] = override['observed_at']
+    if q:
+        children = [r for r in children if q.casefold() in r['name'].casefold()]
+    key = (lambda r: r['name'].casefold()) if sort == 'name' else (lambda r: -(r.get('mtime_ns') or 0)) if sort == 'modified' else (lambda r: -(r.get('disk_bytes') or 0))
+    children.sort(key=lambda r: (r['kind'] != 'directory', key(r), r['name']))
+    return dict(root={k: v for k, v in root.items() if k != 'seed'}, relative=rel,
+                current=current, observed_at=record.get('observed_at'), stale=not fresh(record.get('observed_at')),
+                source=record['source'], scan_status=record['status'], total=len(children), page=page, page_size=100,
+                items=children[(page-1)*100:page*100], job=job_status(state, root, rel),
+                worker=worker_status(state, root['node']), scan_enabled=config.get('enabled', False))
+
+
+def index(state):
+    config = settings(state)
+    items = []
+    summary = dict(total=len(config.get('roots',[])),queued=0,running=0,complete=0,issues=0,not_started=0)
+    for root in config.get('roots', []):
+        record = read(Path(state) / 'heads' / (root['id'] + '.json'), {}).get('', {})
+        current = record.get('current') or seed_rows(root)[0]
+        when = record.get('observed_at') or root.get('seed', {}).get('observed_at')
+        job = job_status(state,root,'') if state else None
+        if job and job.get('mode')=='full':
+            state_key = job['status'] if job['status'] in ('queued','running') else 'complete' if job.get('scan_status')=='complete' else 'issues'
+            summary[state_key] += 1
+        else:
+            summary['not_started'] += 1
+        items.append(dict({k:v for k,v in root.items() if k != 'seed'}, status=current.get('status', 'unscanned'),
+                          disk_bytes=current.get('disk_bytes'), observed_at=when, stale=not fresh(when),job=job))
+    return dict(configured=bool(config), enabled=config.get('enabled', False), roots=items,
+                workers={r['node']:worker_status(state, r['node']) for r in items}, demo=config.get('demo', False),scan_summary=summary,
+                coverage='仅覆盖已登记目录；未登记路径、软链接目标和跨挂载目录未扫描。共享盘按同一路径合并，嵌套目录的容量不可相加。')
+
+
+def enqueue(state, root_id, rel):
+    config = settings(state)
+    if not state or not config.get('enabled'):
+        raise ValueError('补扫未启用，请先配置节点采集器')
+    view = directory(state, config, root_id, rel)
+    if view['current']['status'] == 'mount_boundary':
+        raise ValueError('跨挂载目录需要负责人单独登记')
+    root = root_for(config, root_id)
+    if not view['worker']['available']:
+        raise ValueError('对应服务器的采集器离线，已有结果仍可查看')
+    with lock(Path(state) / 'queue.lock'):
+        existing = job_status(state, root, rel)
+        if existing and (existing['status'] in ('queued', 'running') or fresh(existing.get('updated_at'), 60)):
+            return existing
+        pending = [read(p) for p in (Path(state) / 'jobs').glob('*.json')]
+        if sum(j['status'] in ('queued', 'running') and fresh(j.get('updated_at'), 300) for j in pending) >= 16:
+            raise ValueError('扫描队列已满，请稍后重试')
+        job = dict(id=scope_key(root, rel), root_id=root_id, relative=relative(rel), node=root['node'],
+                   registered_path=root['path'], status='queued', created_at=stamp(), updated_at=stamp(),
+                   mode=config.get('scan_mode','bounded'),generation=uuid.uuid4().hex)
+        write(Path(state) / 'jobs' / (job['id'] + '.json'), job)
+        return job
+
+
+def import_roots(payload):
+    """Reuse team-visible project capacity snapshots, deduplicating shared mounts."""
+    roots = {}
+    for project in payload.get('projects', []):
+        for row in project.get('storage', {}).get('roots', []):
+            path = row['path']
+            parts = PurePosixPath(path).parts
+            if (str(row['node']) not in ('101', '47') or str(PurePosixPath(path)) != path or '..' in parts
+                    or not ((parts[:3] == ('/', 'data', 'users') and len(parts) >= 5)
+                            or (parts[:4] == ('/', 'data', 'share', 'public') and len(parts) >= 6))):
+                raise ValueError('团队进度目录不符合已登记项目范围')
+            node = '101' if path.startswith('/data/share/') else str(row['node'])
+            key = digest(node + ':' + path)
+            entry = roots.setdefault(key, dict(id=key, node=node, path=path, shared=path.startswith('/data/share/'),
+                                               aliases=[], projects=[], seed=row))
+            if row['node'] not in entry['aliases']:
+                entry['aliases'].append(row['node'])
+            if project['id'] not in entry['projects']:
+                entry['projects'].append(project['id'])
+            if (row.get('observed_at') or '') > (entry['seed'].get('observed_at') or ''):
+                entry['seed'] = row
+    for name in ('datasets', 'models'):
+        path = '/data/share/' + name
+        key = digest('101:' + path)
+        roots.setdefault(key, dict(id=key, node='101', path=path, shared=True, aliases=['101', '47'], projects=[]))
+    return sorted(roots.values(), key=lambda r:(not r['shared'], r['node'], r['path']))

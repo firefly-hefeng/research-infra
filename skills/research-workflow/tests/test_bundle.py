@@ -1,0 +1,179 @@
+"""Local package portability and receipt rejection checks; no business services."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('workflow_bundle', ROOT / 'scripts/bundle.py')
+bundle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bundle)
+
+
+class PortablePackageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        cls.archive = Path(cls.work.name) / 'workflow.zip'
+        bundle.build(cls.archive)
+
+    def extract(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        with zipfile.ZipFile(self.archive) as archive:
+            archive.extractall(work.name)
+        return (Path(work.name) / 'research-workflow').resolve()
+
+    def test_cli_works_outside_source_repository(self):
+        root = self.extract()
+        for command in ['context', 'validate']:
+            result = subprocess.run([sys.executable, str(root / 'scripts/bundle.py'), command],
+                                    cwd=root.parent, check=True, capture_output=True, text=True)
+            value = json.loads(result.stdout)
+            self.assertEqual(value['mode'], 'bundle')
+            if command == 'context':
+                for key in ['policy', 'ingestion_protocol', 'lab_mlflow', 'paper_curator']:
+                    self.assertTrue(Path(value[key]).is_file())
+                    self.assertTrue(Path(value[key]).is_relative_to(root))
+                self.assertEqual(len(value['stages']), 10)
+
+    def test_policy_and_original_dependencies_are_unchanged(self):
+        root = self.extract()
+        source, packaged = bundle.context(), bundle.context(root)
+        self.assertEqual(Path(source['policy']).read_bytes(), Path(packaged['policy']).read_bytes())
+        self.assertEqual(Path(source['ingestion_protocol']).read_bytes(), Path(packaged['ingestion_protocol']).read_bytes())
+        for key in ['lab_mlflow', 'paper_curator']:
+            src, dst = Path(source[key]).parent, Path(packaged[key]).parent
+            source_files = {p.relative_to(src): p.read_bytes() for p in bundle.files_in(src)}
+            target_files = {p.relative_to(dst): p.read_bytes() for p in bundle.files_in(dst)}
+            self.assertEqual(source_files, target_files)
+        self.assertTrue((root / 'references/templates/field-guide.md').is_file())
+        self.assertTrue((root / 'references/templates/incoming-submission.schema.json').is_file())
+
+    def test_tampering_missing_and_extra_files_are_rejected(self):
+        for change in ['tamper', 'missing', 'extra']:
+            with self.subTest(change=change):
+                root = self.extract()
+                path = root / 'dependencies/lab-mlflow/SKILL.md'
+                if change == 'tamper':
+                    path.write_text(path.read_text() + '\nUnexpected edit\n')
+                elif change == 'missing':
+                    path.unlink()
+                else:
+                    (root / 'unrecorded.txt').write_text('unrecorded')
+                with self.assertRaises((ValueError, OSError)):
+                    bundle.validate(root)
+
+    def test_existing_output_is_never_overwritten(self):
+        before = self.archive.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            bundle.build(self.archive)
+        self.assertEqual(self.archive.read_bytes(), before)
+
+    def test_bundle_cannot_be_rebuilt_as_source(self):
+        root = self.extract()
+        with self.assertRaisesRegex(ValueError, 'source repository'):
+            bundle.build(root.parent / 'second.zip', root)
+
+    def test_package_path_traversal_and_symlinks_are_rejected(self):
+        root = self.extract()
+        for name in ['../outside', '/tmp/outside']:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                bundle.inside(root, name)
+        (root / 'linked').symlink_to(root / 'references', target_is_directory=True)
+        with self.assertRaises(ValueError):
+            bundle.inside(root, 'linked/execution.md')
+        with self.assertRaises(ValueError):
+            list(bundle.files_in(root))
+
+
+class ConfigurationAndReceiptTests(unittest.TestCase):
+    def config(self):
+        value = bundle.read(ROOT / 'assets/project-config.example.json')
+        value.update(project_root='/tmp/workflow-fixture', project_id='fixture-project',
+                     member_id='fixture-member', linux_user='fixture-user', node='fixture-node')
+        return value
+
+    def receipt(self):
+        value = bundle.read(ROOT / 'assets/receipt.example.json')
+        value.update(project_id='fixture-project', member_id='fixture-member',
+                     observed_at='2026-12-04T10:00:00+08:00', status='complete',
+                     scope=['fixture code review'],
+                     evidence=[dict(check='fixture test', reference='fixture-only:result', result='pass')])
+        return value
+
+    def test_unfilled_templates_are_not_accepted(self):
+        with self.assertRaises(ValueError):
+            bundle.check_config(bundle.read(ROOT / 'assets/project-config.example.json'))
+        with self.assertRaises(ValueError):
+            bundle.check_receipt(bundle.read(ROOT / 'assets/receipt.example.json'))
+
+    def test_basic_configuration_does_not_imply_training_readiness(self):
+        value = self.config()
+        self.assertEqual(bundle.check_config(value)['validation'], 'structure_only')
+        with self.assertRaises(ValueError):
+            bundle.check_config(value, training=True)
+        value['checkpoint_policy'].update(save_trigger='each fixture epoch', max_count=2,
+            roles=['latest', 'best'], recovery_requirements='fixture complete optimizer state',
+            retention_and_review='fixture owner reviews after run')
+        self.assertTrue(bundle.check_config(value, training=True)['valid'])
+        for bad in [0, -1, True, 1.5]:
+            value['checkpoint_policy']['max_total_bytes'] = bad
+            with self.subTest(budget=bad), self.assertRaises(ValueError):
+                bundle.check_config(value, training=True)
+
+    def test_longer_review_interval_requires_owner_exception(self):
+        value = self.config()
+        value['review_interval_days'] = 14
+        with self.assertRaises(ValueError):
+            bundle.check_config(value)
+        value['review_exception'] = dict(owner='fixture-owner', reason='archived fixture', review_date='2026-12-18')
+        self.assertTrue(bundle.check_config(value)['valid'])
+
+    def test_receipt_reports_only_structure_validation(self):
+        self.assertEqual(bundle.check_receipt(self.receipt())['validation'], 'structure_only')
+
+    def test_complete_rejects_failed_unchecked_or_absent_evidence(self):
+        for evidence in [[], [dict(check='test', reference='fixture', result='fail')],
+                         [dict(check='test', reference='fixture', result='not_checked')]]:
+            value = self.receipt()
+            value['evidence'] = evidence
+            with self.subTest(evidence=evidence), self.assertRaises(ValueError):
+                bundle.check_receipt(value)
+
+    def test_blocking_findings_require_incomplete_status_and_owner(self):
+        value = self.receipt()
+        value['findings'] = [dict(severity='blocking', description='Fixture missing evidence',
+                                  owner='fixture-member', review_date='2026-12-05')]
+        with self.assertRaises(ValueError):
+            bundle.check_receipt(value)
+        value['status'] = 'blocked'
+        with self.assertRaises(ValueError):
+            bundle.check_receipt(value)
+        value['next_owner'] = 'fixture-member'
+        self.assertTrue(bundle.check_receipt(value)['valid'])
+
+    def test_unknown_stage_version_and_naive_time_are_rejected(self):
+        for key, bad in [('stage', 'unknown'), ('policy_revision', 'old'),
+                         ('observed_at', '2026-12-04T10:00:00'), ('scope', [])]:
+            value = self.receipt()
+            value[key] = bad
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bundle.check_receipt(value)
+
+    def test_ambiguous_or_nonobject_json_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'input.json'
+            for raw in ['{"schema_version":1,"schema_version":2}', '{"value":NaN}', '[]']:
+                path.write_text(raw)
+                with self.subTest(raw=raw), self.assertRaises(ValueError):
+                    bundle.read(path)
+
+
+if __name__ == '__main__':
+    unittest.main()

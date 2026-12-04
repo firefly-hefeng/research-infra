@@ -28,6 +28,7 @@ from research_portfolio import research_portfolio
 from dataset_cards import card_readme
 from resource_library import library_payload
 from resource_directory import load_directory, query_directory, resource_readme
+import storage_tree
 
 from catalog import CatalogError, KINDS, STATUSES, export_catalog, export_csv, get_asset, get_summary, open_catalog, query_assets
 
@@ -249,6 +250,13 @@ def openapi_document(auth_enabled: bool = False) -> dict:
     response = lambda schema: {"200": {"description": "Success", "content": {"application/json": {"schema": schema}}},
                                "400": {"description": "Invalid query"}, "503": {"description": "Catalog unavailable"}}
     paths = {
+        '/api/platform/storage': {'get': {'summary': 'Read registered directory snapshots; never scans disks',
+            'parameters': [{'name':key,'in':'query','schema':{'type':'string'}} for key in ('root','relative','page','sort','q')],
+            'responses': response({'type':'object'})}},
+        '/api/platform/storage/scan': {'post': {'summary': 'Queue a complete background metadata scan of an already registered directory',
+            'parameters': [{'name':'X-Storage-Request','in':'header','required':True,'schema':{'type':'string','enum':['scan']}}],
+            'requestBody': {'required':True,'content':{'application/json':{'schema':{'type':'object','required':['root','relative'],'additionalProperties':False,'properties':{'root':{'type':'string'},'relative':{'type':'string'}}}}}},
+            'responses': {'202':{'description':'Queued, already running, or rate-limited existing job'},'400':{'description':'Unknown scope, disabled/offline collector or queue full'},'401':{'description':'Authentication required'},'403':{'description':'Invalid origin or request header'},'503':{'description':'Private job state unavailable'}}}},
         "/api/platform/servers": {"get": {"summary": "Read a central public hardware snapshot; never opens SSH", "responses": response({"type": "object"})}},
         "/api/platform/compute-reports": {"get": {"summary": "List saved compute reports or read one calendar period",
             "parameters": [{"name": key, "in": "query", "schema": {"type": "string"}} for key in ("kind", "start")],
@@ -425,6 +433,16 @@ class CatalogHandler(BaseHTTPRequestHandler):
             self._error(503, "catalog_unavailable", "Catalog unavailable. Import a metadata snapshot and check service configuration.")
 
     def _api(self, path: str, query: str):
+        if path == '/api/platform/storage':
+            if not query:
+                return self._json(storage_tree.index(self.server.storage_state))
+            params = parse_qs(query, keep_blank_values=True, max_num_fields=5)
+            if 'root' not in params or any(k not in ('root', 'relative', 'page', 'sort', 'q') or len(v) != 1 for k, v in params.items()):
+                return self._error(400, 'invalid_query', 'Invalid storage query.')
+            values = {k:v[0] for k,v in params.items()}
+            return self._json(storage_tree.directory(self.server.storage_state,
+                storage_tree.settings(self.server.storage_state), values['root'], values.get('relative', ''),
+                int(values.get('page', '1')), values.get('sort', 'size'), values.get('q', '')))
         if path == "/api/platform/library" or path.startswith("/api/platform/library/"):
             if query:
                 return self._error(400, "invalid_query", "The library does not accept query parameters.")
@@ -688,6 +706,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if self.path == '/api/platform/storage/scan':
+            return self._storage_scan()
         if urlsplit(self.path).path == "/progress" or urlsplit(self.path).path.startswith("/progress/"):
             return proxy_progress(self)
         if not self._session_request_allowed():
@@ -718,11 +738,36 @@ class CatalogHandler(BaseHTTPRequestHandler):
                     "authenticated": self.server.auth_token is None}, extra_headers={
             "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
 
+    def _storage_scan(self):
+        if not self._valid_host() or not self._same_origin() or self.headers.get('X-Storage-Request') != 'scan':
+            return self._error(403, 'invalid_origin', 'Use a same-origin storage scan request.')
+        if not self._authenticated():
+            return self._error(401, 'unauthenticated', 'Authentication is required.')
+        try:
+            lengths = self.headers.get_all('Content-Length', [])
+            if len(lengths) != 1 or self.headers.get('Transfer-Encoding'):
+                return self._error(411, 'length_required', 'A single Content-Length is required.')
+            length = int(lengths[0])
+            if not 1 <= length <= 8192:
+                return self._error(413, 'body_too_large', 'Request exceeds 8192 bytes.')
+            if self.headers.get_content_type() != 'application/json':
+                return self._error(415, 'invalid_content_type', 'Use application/json.')
+            self.connection.settimeout(10)
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict) or set(body) != {'root', 'relative'} or not all(isinstance(v, str) for v in body.values()):
+                raise ValueError('只允许 root 和 relative 两个字符串参数')
+            return self._json(storage_tree.enqueue(self.server.storage_state, body['root'], body['relative']), 202)
+        except (ValueError, UnicodeError) as exc:
+            return self._error(400, 'invalid_scan', str(exc)[:160])
+        except OSError:
+            return self._error(503, 'storage_unavailable', '扫描队列暂不可用，未修改数据文件。')
+
     do_PUT = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _method_not_allowed
 
 
 def create_server(db_path: str | Path, host: str = "127.0.0.1", port: int = 8765, root: str | Path = ROOT,
-                  token: str | None = None, state_dir: str | Path | None = None) -> ThreadingHTTPServer:
+                  token: str | None = None, state_dir: str | Path | None = None,
+                  storage_state: str | Path | None = None) -> ThreadingHTTPServer:
     host = loopback_host(host)
     server_type = ThreadingHTTPServer
     if ":" in host:
@@ -736,6 +781,7 @@ def create_server(db_path: str | Path, host: str = "127.0.0.1", port: int = 8765
     server.auth_token = token
     server.session_key = secrets.token_bytes(32)
     server.state_dir = Path(state_dir).expanduser().resolve() if state_dir else None
+    server.storage_state = Path(storage_state).expanduser().resolve() if storage_state else None
     return server
 
 
@@ -748,13 +794,15 @@ def main() -> int:
     parser.add_argument("--token-file", type=Path, help="Private file containing the access token; required for a shared production server")
     parser.add_argument("--state-dir", type=Path, default=os.environ.get("RCA_STATE_DIR") or None,
                         help="Local ingestion state directory (or RCA_STATE_DIR); read-only, never created by this server")
+    parser.add_argument('--storage-state', type=Path, default=os.environ.get('RCA_STORAGE_STATE') or None,
+                        help='Private storage snapshot/job directory; allows bounded scan requests only')
     args = parser.parse_args()
     try:
         # Fail at startup rather than serving an empty or malformed database.
         with closing(open_catalog(args.db)) as connection:
             get_summary(connection)
         token = read_token_file(args.token_file) if args.token_file else None
-        server = create_server(args.db, args.host, args.port, root=args.root, token=token, state_dir=args.state_dir)
+        server = create_server(args.db, args.host, args.port, root=args.root, token=token, state_dir=args.state_dir, storage_state=args.storage_state)
     except (ValueError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f"Cannot start catalog server: {exc}\n")
     host_label = f"[{server.server_address[0]}]" if ":" in server.server_address[0] else server.server_address[0]

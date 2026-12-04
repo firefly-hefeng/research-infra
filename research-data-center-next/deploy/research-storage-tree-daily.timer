@@ -1,0 +1,12 @@
+[Unit]
+Description=Queue the daily storage scan at 02:00 Beijing time (101 only)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Shanghai
+AccuracySec=1s
+# Do not replay a missed night during daytime after a reboot.
+Persistent=false
+Unit=research-storage-tree-daily.service
+
+[Install]
+WantedBy=timers.target
