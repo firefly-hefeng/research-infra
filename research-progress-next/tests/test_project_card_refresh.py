@@ -268,7 +268,7 @@ def test_previous_short_prose_edition_is_rebuilt_without_changing_workbook(tmp_p
     original = workbook.read_bytes()
     edition = tmp_path / 'project-card-editions' / (first['revision'] + '.json')
     prior = json.loads(edition.read_text())
-    prior['editor_version'] = 8
+    prior['editor_version'] = 9
     prior['selections']['P'].pop('article')
     prior['selections']['P']['reading']['overview']['text'] = '检查搬迁结果。'
     edition.write_text(json.dumps(prior))
@@ -745,7 +745,7 @@ def test_missing_article_retries_then_keeps_previous_published_edition_on_exhaus
     original = workbook.read_bytes()
     editions = {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')}
     edition = json.loads(next(iter(editions.values())))
-    assert edition['editor_version'] == 9
+    assert edition['editor_version'] == 10
     assert edition['selections']['P']['article']
     missing = True
     row['purpose'] = '核对新版本的输出。'
@@ -878,3 +878,75 @@ def test_quantitative_checks_preserve_zero_sign_and_recall_alias():
     assert publication._validate_abstract(item, {'results:0': fact})['text'] == text
     with pytest.raises(ValueError, match='数值符号'):
         publication._validate_abstract({**item, 'text': text.replace('-0.0105', '0.0105')}, {'results:0': fact})
+
+
+@pytest.mark.parametrize('metric', ['F1', 'Macro-F1', 'micro_f1', 'weighted F1', '宏F1'])
+def test_metric_name_digits_are_not_measurements_or_numeric_allowance(metric):
+    fact = f'{metric}为0.691，尚未独立验证。'
+    body = f'使用{metric}描述分类表现，{metric}为0.691，尚未独立验证。'
+    # Repeated metric names do not consume the budget for one real measurement.
+    publication._validate_claim_text(body, [fact], 'abstract', max_numbers=1)
+    publication._validate_quantitative_claims(body, [fact], 'abstract')
+    # A digit in the name cannot ground a newly invented score or count.
+    with pytest.raises(ValueError, match='原文以外的数字'):
+        publication._validate_claim_text('还需1次独立验证。', [fact], 'abstract', max_numbers=1)
+    with pytest.raises(ValueError, match='原文以外的数字'):
+        publication._validate_claim_text(body.replace('0.691', '0.692'), [fact], 'abstract', max_numbers=1)
+
+
+def test_f1_actual_zero_or_one_remains_a_verified_numeric_measurement():
+    fact = 'F1为1，训练loss为0，尚未独立验证。'
+    item = {'text': fact, 'evidence': [{'fact_id': 'results:0', 'quote': fact}]}
+    assert publication._validate_abstract(item, {'results:0': fact})['text'] == fact
+    with pytest.raises(ValueError, match='数字过多'):
+        publication._validate_claim_text(fact, [fact], 'abstract', max_numbers=1)
+    with pytest.raises(ValueError, match='指标.*不匹配'):
+        publication._validate_abstract({**item, 'text': 'F1为0，训练loss为1，尚未独立验证。'},
+                                      {'results:0': fact})
+
+
+def test_prompt_explains_real_world_problem_without_missing_information_section(tmp_path, monkeypatch):
+    project = {'id': 'P', 'name': '声音研究', 'stage': '研究',
+               'overview': '尝试从声音中发现可能的认知风险。', 'experiments': [], 'results': []}
+    calls = []
+    def complete(settings, messages, **kwargs):
+        calls.append(messages)
+        return _with_article({'overview': [0], 'results': []}, json.loads(messages[1]['content'])['facts'])
+    monkeypatch.setattr(publication, 'complete_json', complete)
+    selection = publication._choose({'roots': {'state': tmp_path}, 'summary': {}}, [project])['P']
+    prompt = calls[0][0]['content']
+    assert '项目背景先讲现实问题' in prompt and '具体服务对象、应用场景和当前困难必须有事实依据' in prompt
+    assert '不要生成“尚需补充的信息”“缺失信息”等区块、清单' in prompt
+    assert '必要限制紧邻结果用一句话说明' in prompt
+    assert set(selection) == {'overview', 'results', 'abstract', 'article'}
+
+
+def test_force_refresh_bypasses_edition_prose_and_source_selection_caches(tmp_path, monkeypatch):
+    note = '在同一留出集验证，前后两版的预测结果一致。'
+    snapshot = {'host': '47', 'ended_at': '2026-12-05T00:00:00Z', 'roots': [
+        {'project_id': 'P', 'status': 'scanned', 'sources': [
+            {'path': '/registered/README.md', 'status': 'verified', 'sha256': 'a' * 64, 'text': '1: ' + note}]}]}
+    path = tmp_path / 'scan.json.gz'
+    path.write_bytes(gzip.compress(json.dumps(snapshot).encode()))
+    row = dict(id='P', name='声音研究', section='工程', stage='验证', version='', members=[],
+               purpose='尝试从声音中发现可能的认知风险。', result='', limit='', next='')
+    monkeypatch.setattr(inventory.team_framework, 'read', lambda cfg: {
+        'state': 'ready', 'observed_at': '2026-12-05', 'levels': [{'label': '工程', 'projects': [row]}]})
+    cfg = {'roots': {'state': tmp_path}, 'summary': {'model': 'test'},
+           'results_agent': {'snapshots': [path]}}
+    source_calls, prose_calls = [], []
+    def select(settings, messages, **kwargs):
+        source_calls.append(messages)
+        return {'items': [0]}
+    def compose(settings, messages, **kwargs):
+        prose_calls.append(messages)
+        return _with_article({'overview': [0], 'results': []}, json.loads(messages[1]['content'])['facts'])
+    monkeypatch.setattr(evidence, 'complete_json', select)
+    monkeypatch.setattr(publication, 'complete_json', compose)
+    first = publication.refresh_cards(cfg, mode='api')
+    assert len(source_calls) == len(prose_calls) == 1
+    assert publication.refresh_cards(cfg, mode='api')['status'] == 'unchanged'
+    assert len(source_calls) == len(prose_calls) == 1
+    forced = publication.refresh_cards(cfg, mode='api', force=True)
+    assert forced['status'] == 'published' and forced['revision'] == first['revision']
+    assert len(source_calls) == len(prose_calls) == 2

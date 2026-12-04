@@ -8,7 +8,7 @@
 
 [进度总览](../docs/design/progress/taxonomy.md) · [电子实验记录本](docs/eln-design.md)（[打印版](docs/eln-design.pdf)） · [成果管理](../docs/design/progress/results.md)
 
-维护资料包括[项目卡 Agent 工作规范](docs/project-card-agent.md)、[旧设计归档](docs/archive/README.md)和[验收记录](experiments/README.md)。
+维护资料包括[内容生成提示词草案](docs/agent-content-prompts-draft.md)、[旧设计归档](docs/archive/README.md)和[验收记录](experiments/README.md)。
 
 在统一工作台侧栏打开「团队进度」（`/#progress/team`），再从子导航选择「实验记录本」（`/#progress/notebooks`）。下表的原有书签也可在平台中打开，项目 ID、报告参数和下载地址沿用本模块的约定。
 
@@ -189,13 +189,17 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 `GET /progress/api/team/project-cards` 返回工作簿的 SHA-256 版本及项目清单。图片地址绑定同版工作簿及图片内容。图表使用 SVG，精确值以表格呈现，PNG/JPEG 原图随工作簿保存。已发布旧版工作簿仍支持读取明确归并的题项，运行刷新后即可获得完整卡片。后台读取和更新由 `project_card_inventory.py`、`project_cards.py` 和 `project_card_edition.py` 负责。
 
-目录卡优先显示 `abstract.text`，说明实验为何开展、使用何种数据与方法、同条件基线和量化结果，并保留局限。卡内同时读取节点资源快照，显示各节点已测容量、扫描日期和缺测范围，不跨节点加总共享盘，也不把历史归档包大小当作当前占用。详情 `article.overview` 写项目研究摘要，`progress` 写当前判断与关键限制，`next_step` 写已有依据的下一步验证，后两项合并呈现。主要结果与完整结果页共用 `evaluation.groups` 的原值，代表评测选择不按历史最高分排序。当前材料未提供的数据明确标记缺失，不能补成 0，工程验收与临床效果分别解释。旧版无摘要时兼容原 `reading`。`state/project-card-reading-choices/` 为每个项目保存一份通过校验的中间结果，指纹绑定提示词、模型设置和输入事实。其他项目失败时可复用成功项，但网页始终只读完整发布版；缓存读取也重新校验，`--force` 会跳过缓存。新版 `editor_version=9` 要求新生成稿同时包含 `abstract / article`，并以整个项目的研究内容组织介绍，事实输入纳入完整实验条件与已关联的非空指标；数字、单位、指标名称和原文依据分别核对，不能把其他测量值改称准确率或 loss。旧版工作簿新增结果工作表时使用未占用的组件编号，保留已有表格与手工内容。
+目录卡优先显示 `abstract.text`，说明实验为何开展、使用何种数据与方法、同条件基线和量化结果，并保留局限。卡内同时读取节点资源快照，显示各节点已测容量、扫描日期和缺测范围，不跨节点加总共享盘，也不把历史归档包大小当作当前占用。详情 `article.overview` 写项目研究摘要，`progress` 写当前判断与关键限制，`next_step` 写已有依据的下一步验证，后两项合并呈现。主要结果与完整结果页共用 `evaluation.groups` 的原值，代表评测选择不按历史最高分排序。当前材料未提供的数据明确标记缺失，不能补成 0，工程验收与临床效果分别解释。旧版无摘要时兼容原 `reading`。`state/project-card-reading-choices/` 为每个项目保存一份通过校验的中间结果，指纹绑定提示词、模型设置和输入事实。其他项目失败时可复用成功项，但网页始终只读完整发布版；缓存读取也重新校验，`--force` 会跳过缓存。新版 `editor_version=10` 要求新生成稿同时包含 `abstract / article`，并以整个项目的研究内容组织介绍，事实输入纳入完整实验条件与已关联的非空指标；数字、单位、指标名称和原文依据分别核对，不能把其他测量值改称准确率或 loss。旧版工作簿新增结果工作表时使用未占用的组件编号，保留已有表格与手工内容。
 
 对新录入的训练或探索实验，在运行目录的 `run-manifest.json` 填写稳定的 `experiment_id`，可补充 `experiment_name`、`experiment_type`（`training` 或 `exploration`）、`run_id` 和 `protocol`。历史记录可通过已有实验登记关联。一个实验多次运行计为一项；只有输出目录时计入扫描范围，实验类型缺乏依据时显示「待核实」。文件修改日期单独用于采集记录。
 
 团队结果摘录标注来源节点和扫描日期。项目的登记目录有一部分不可读时，卡片仍使用已核实的材料，观测范围按节点列出已读、部分可读和未读的目录数。如沿用该目录上次核实的原句，卡片会标为历史摘录并保留当时的日期。快照文件整体丢失、损坏或结构异常时停止本次发布，保留上次工作簿。
 
-服务器可沿用已有的节点扫描及快照导入任务，并启用 `deploy/research-project-cards.service` 和同名 `.timer`，每小时盘点一次当前已同步的材料。飞书快照按上面的导出和安装步骤更新。服务读取私有配置和凭据，产物保存在原有进度服务的状态目录。
+服务器启用 `deploy/research-project-cards.service` 和同名 `.timer`，北京时间 **2026-12-05 04:00** 首次执行，此后严格每三天的 04:00 重新生成项目卡片，后续日期为 12 月 8 日、11 日等，跨月不重置。timer 每天 04:00 唤醒，`deploy/refresh-project-cards-scheduled.py` 按固定起点计算到期日；非到期日直接退出。实际执行使用 `refresh-project-cards --mode api --force`，同时绕过整版、正文和原文选择缓存，即使材料未变化也重新调用服务器模型。
+
+调度由服务器 systemd 执行，不依赖个人电脑。允许任务在 04 点内稍晚启动；`Persistent=false`，重启错过后不在白天补跑。可用 `.venv/bin/python deploy/refresh-project-cards-scheduled.py --config config.server.json --status` 只读查询下次实际生成时间。飞书快照仍按上面的导出和安装步骤更新，节点扫盘及快照导入任务保持各自周期。服务读取私有配置和凭据，产物保存在原有进度服务的状态目录。
+
+项目背景先用日常语言说明实际问题与有依据的服务对象，再介绍必要方法；不生成“尚需补充的信息”区块或逐项缺测清单，仅在结果旁保留影响判断的必要限制。线上保留 `abstract/article` 兼容结构，缓存版本为 10；F1 名称中的 1 不计为测量值，实际数值和来源核验仍保留。
 
 项目卡以只读方式查询实验索引。SQLite 使用 WAL 时可能需要在数据库旁创建共享内存文件，服务模板为采集器的 `/var/lib/rmp-experiment-collector/workspace` 预留了写入权限。自定义 `notebooks.capture_state` 的部署应在该服务的 `ReadWritePaths` 中指定实际索引目录。
 

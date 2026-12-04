@@ -1,5 +1,5 @@
 [Unit]
-Description=Publish team project cards from registered research evidence
+Description=Force project-card regeneration on the anchored three-day overnight schedule
 After=network-online.target research-notebook-import.service
 RequiresMountsFor=/data/rmp/research-progress
 
@@ -10,7 +10,7 @@ Group=rmp
 WorkingDirectory=/data/rmp/research-progress
 EnvironmentFile=/etc/research-weekly/environment
 EnvironmentFile=-/etc/research-results-agent.env
-ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.cli --config /data/rmp/research-progress/config.server.json refresh-project-cards
+ExecStart=/data/rmp/research-progress/.venv/bin/python /data/rmp/research-progress/deploy/refresh-project-cards-scheduled.py --config /data/rmp/research-progress/config.server.json
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
