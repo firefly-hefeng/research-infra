@@ -20,6 +20,6 @@ ProtectHome=true
 ReadWritePaths=/data/share/public/rmp/.storage-tree /var/lib/research-storage-tree
 Nice=15
 IOSchedulingClass=idle
-CPUQuota=50%
+CPUQuota=100%
 MemoryMax=256M
 TimeoutStartSec=infinity
