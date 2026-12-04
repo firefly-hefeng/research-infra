@@ -28,3 +28,11 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 数据资料现支持 `/#datasets/<资源ID>` 独立阅读页：上方为真实格式预览，正文采用 README 结构，右侧集中展示元数据。编辑方式、清单来源和音频样例边界见 [Dataset Card 共读说明](data/README.md#dataset-card-独立详情页)。
 
 数据集与模型页沿用平台原有导航和主题配色，资料区采用紧凑列表与独立详情布局，支持研究方向、样例、文件清单和来源筛选，以及名称/更新时间排序、网格/列表切换。资料区样式集中在 `static/dataset-hub.css`，仅对数据资料库生效；底色、文字和强调色复用 `static/platform-theme.css`，不单独设置页面主题；布局和交互分别在 `static/index.html` 与 `static/workspace.js` 中维护。卡片只展示已有规模和记录日期，不填充下载量、点赞等虚构指标。
+
+### 存储文件树
+
+服务器资源 → 存储文件树：复用团队进度的目录登记，后台完整遍历并保存可续扫检查点；分页读取磁盘索引，不以条目上限截断目录。配置、状态与本地演示见 [storage-tree.md](docs/storage-tree.md)。扫描只写私有元数据与任务状态，不更改原始文件；现有 MCP 保持只读。
+
+两节点完整扫描的实际覆盖、权限缺口和验证结果见 [2026-12-04 完整扫描验收记录](docs/storage-tree-full-scan-validation-20261204.md)。
+
+每日扫描由 101 的 `research-storage-tree-daily.timer` 在北京时间 02:00 统一入队，两个节点分别执行；上轮仍有待处理任务时跳过新一轮。网页读取已有索引，手动扫描保留；约 15 秒一次的节点队列检查不等于重新扫盘。[调度与维护](docs/storage-tree.md#linux-配置和任务启动)

@@ -1,0 +1,19 @@
+[Unit]
+Description=Queue one nightly full storage metadata scan for both nodes
+After=network-online.target
+RequiresMountsFor=/data/share/public/rmp/.storage-tree
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+EnvironmentFile=/etc/research-storage-tree.env
+ExecStart=/bin/sh -c 'exec /data/services/miniforge3/bin/python "$RCA_STORAGE_CODE/research-data-center-next/tools/storage_tree_worker.py" --state /data/share/public/rmp/.storage-tree queue-all --if-idle'
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/data/share/public/rmp/.storage-tree
+Nice=15
+TimeoutStartSec=5min
