@@ -41,6 +41,17 @@ def file_upload(c,text,uid='alice',week='2026-W42',filename='weekly.md'):
     return c.post('/api/uploads',data={'member_id':uid,'week':week,'file':(io.BytesIO(text.encode() if isinstance(text,str) else text),filename)},headers=HEADERS)
 
 
+def test_framing_is_scoped_to_the_workspace_html(env):
+    _, app, _ = env
+    client = app.test_client()
+    for method in (client.get, client.head):
+        response = method('/?workspace=1')
+        assert response.status_code == 200
+        assert "frame-ancestors 'self'" in response.headers['Content-Security-Policy']
+    for path in ('/', '/?workspace=0', '/api/public?workspace=1', '/assets/app.js?workspace=1'):
+        assert "frame-ancestors 'none'" in client.get(path).headers['Content-Security-Policy']
+
+
 def test_no_login_and_no_original_read_endpoints(env):
     cfg,app,_=env;c=app.test_client();seed(cfg)
     assert c.get('/').status_code==200

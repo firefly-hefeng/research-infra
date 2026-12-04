@@ -229,7 +229,11 @@
     state.longitude+=dx*.014; state.latitude=Math.max(-1.45,Math.min(1.45,state.latitude-dy*.014)); draw();
   });
   svg.addEventListener('pointerup', e => { if (drag?.id !== e.pointerId) return;
-    if (!drag.moved && drag.node) location.hash=href(state.nodes.get(drag.node));
+    if (!drag.moved && drag.node) {
+      const hash = href(state.nodes.get(drag.node));
+      if (window.RmpWorkspace?.child) window.RmpWorkspace.setHash(hash, {replace: false, notify: true});
+      else location.hash = hash;
+    }
     drag=null; });
   svg.addEventListener('pointercancel', () => {drag=null;});
   svg.addEventListener('keydown', e => {

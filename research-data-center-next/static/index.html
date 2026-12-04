@@ -17,6 +17,7 @@
   <script src="/workspace.js" defer></script>
   <script src="/agent-context.js" defer></script>
   <script src="/gpu-accounts.js" defer></script>
+  <script src="/workspace-navigation.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/storage-tree.js" defer></script>
   <link rel="stylesheet" href="/storage-tree.css">
@@ -52,11 +53,28 @@
     <nav class="navigation platform-navigation" aria-label="科研工作区">
       <a class="nav-link" href="#overview" data-platform-link="home"><svg class="icon"><use href="#i-grid"/></svg>工作台</a>
       <a class="nav-link" href="#data-platform" data-platform-link="data-platform"><svg class="icon"><use href="#i-database"/></svg>数据管理<span id="nav-count" hidden></span></a>
-      <a class="nav-link" href="/progress/#team"><svg class="icon"><use href="#i-feature"/></svg>团队进度</a>
-      <a class="nav-link" href="/progress/#notebooks"><svg class="icon"><use href="#i-book"/></svg>实验记录本</a>
-      <a class="nav-link" href="/papers/"><svg class="icon"><use href="#i-book"/></svg>文献管理</a>
+      <a class="nav-link" href="#progress/team" data-platform-link="progress"><svg class="icon"><use href="#i-feature"/></svg>团队进度</a>
+      <a class="nav-link" href="#papers/discover" data-platform-link="papers"><svg class="icon"><use href="#i-book"/></svg>文献管理</a>
       <a class="nav-link" href="#servers" data-platform-link="servers"><svg class="icon"><use href="#i-server"/></svg>服务器资源</a>
       <a class="nav-link" href="#documents" data-platform-link="documents"><svg class="icon"><use href="#i-file"/></svg>原点文档</a>
+    </nav>
+    <form id="progress-search" class="module-search" role="search" aria-label="搜索团队项目" hidden>
+      <button type="submit" aria-label="搜索项目"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+      <input id="progress-query" type="search" placeholder="搜索项目、编号或成员" aria-label="搜索项目名称、编号或成员" maxlength="120" autocomplete="off">
+    </form>
+    <nav id="progress-navigation" class="navigation navigation-secondary module-navigation" hidden aria-label="科研进度导航">
+      <a class="nav-link" href="/progress/#team">进度总览</a>
+      <a class="nav-link" href="/progress/#notebooks">实验记录本</a>
+      <a class="nav-link" href="/progress/#research">成果管理</a>
+      <a class="nav-link" href="/progress/#daily">提交日报</a>
+      <a class="nav-link" href="/progress/#upload">提交周报</a>
+      <a class="nav-link" href="/progress/#knowledge">使用说明</a>
+    </nav>
+    <nav id="papers-navigation" class="navigation navigation-secondary module-navigation" hidden aria-label="文献快捷入口">
+      <a class="nav-link" href="/papers/#discover">发现文献</a>
+      <a class="nav-link" href="/papers/#catalog">全部文献</a>
+      <a class="nav-link" href="/papers/#screen">文献初筛</a>
+      <a class="nav-link" href="/papers/#graph">文献图谱</a>
     </nav>
     <nav id="data-navigation" class="navigation navigation-secondary" hidden aria-label="数据管理快捷入口">
       <a class="nav-link" href="#data-platform">数据集</a>
@@ -70,6 +88,7 @@
   <div class="workspace">
     <header class="topbar"><div class="breadcrumb">守忆科技 <span>/</span> <b id="workspace-label">工作台</b></div><div class="topbar-right"><a class="workspace-report" href="/progress/#daily">写日报</a><a class="workspace-report" href="/progress/#upload">交周报</a><button id="logout" class="logout-button" type="button" hidden>退出</button><button id="refresh" class="icon-button" aria-label="刷新当前页面的数据" title="刷新当前页面的数据"><svg class="icon"><use href="#i-refresh"/></svg></button></div></header>
     <main id="main" tabindex="-1">
+      <div id="module-workspace" hidden></div>
       <section id="overview" class="overview section-anchor" aria-labelledby="page-title">
         <div class="workbench-hero">
           <img class="workbench-sky" src="/astronomy/hubble-1024.webp" srcset="/astronomy/hubble-640.webp 640w, /astronomy/hubble-1024.webp 1024w" sizes="(max-width: 760px) 100vw, 65vw" width="1024" height="973" alt="" fetchpriority="high">
@@ -85,14 +104,14 @@
           <aside class="workbench-team" aria-label="团队进展">
             <h2>团队进展</h2>
             <p id="home-team-status">查看各成员记录与周报汇总</p>
-            <a id="home-team-link" href="/progress/#team"><span>查看团队进度</span> <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            <a id="home-team-link" href="#progress/team"><span>查看团队进度</span> <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </aside>
         </div>
       </section>
       <section id="home-progress" class="home-progress" aria-labelledby="home-progress-title">
         <header class="home-progress-heading">
           <div><span class="section-eyebrow">RESEARCH BRIEF</span><h2 id="home-progress-title">团队研究全景</h2><p id="home-progress-status" role="status">正在读取近期研究记录…</p></div>
-          <div><a class="workspace-link" href="/progress/#research">团队成果与证据 <span aria-hidden="true">↗</span></a> <a class="workspace-link" href="/progress/#team">完整进展与报告 <span aria-hidden="true">↗</span></a></div>
+          <div><a class="workspace-link" href="/progress/#research">团队成果与证据 <span aria-hidden="true">↗</span></a> <a class="workspace-link" href="#progress/team">完整进展与报告 <span aria-hidden="true">↗</span></a></div>
         </header>
         <div id="home-progress-overview"></div>
         <details id="home-progress-rhythm" class="home-progress-rhythm" hidden><summary>查看日报与周报的记录节律</summary><div id="home-progress-rhythm-chart"></div></details>
@@ -104,8 +123,8 @@
       </section>
       <nav id="platform-launchers" class="platform-launchers workbench-platforms" aria-label="研究工作入口">
         <a href="#data-platform" data-platform-link="data-platform"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg></span><strong>数据管理 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>浏览公共数据、模型与公司数据台账。</span><small id="updated-label">正在连接资源目录…</small></a>
-        <a href="/progress/#team"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-feature"/></svg></span><strong>团队进度 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>查阅成员记录、周报汇总和各方向下一步。</span></a>
-        <a href="/papers/"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></span><strong>文献管理 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>检索论文和研究来源。</span></a>
+        <a href="#progress/team" data-platform-link="progress"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-feature"/></svg></span><strong>团队进度 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>查阅成员记录、周报汇总和各方向下一步。</span></a>
+        <a href="#papers/discover" data-platform-link="papers"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></span><strong>文献管理 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>检索论文和研究来源。</span></a>
         <a href="#servers" data-platform-link="servers"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg></span><strong>服务器资源 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>查看 GPU 使用情况、内存和磁盘余量。</span><small id="compute-launcher-status">读取观察快照</small></a>
       </nav>
       <section id="home-guide" class="workbench-reading" aria-labelledby="home-guide-title">
@@ -318,7 +337,11 @@
     </div>
   </dialog>
   <dialog id="asset-dialog" class="asset-dialog" aria-labelledby="drawer-title"><div class="drawer-shell"><div class="drawer-top"><span class="eyebrow">RESOURCE DETAILS</span><button id="close-drawer" class="icon-button" aria-label="关闭资源详情"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="drawer-content" class="drawer-content"></div></div></dialog>
-  <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-title"><form id="auth-form"><div class="auth-mark"><svg class="icon"><use href="#i-shield"/></svg></div><div class="eyebrow">RESEARCH RESOURCE ACCESS</div><h2 id="auth-title">目录访问验证</h2><p>此部署额外启用了目录验证。专用目录令牌由管理员提供，与 SSH 密码不同，也不能替代线上飞书登录。</p><label for="auth-token">目录令牌</label><input id="auth-token" type="password" autocomplete="current-password" required placeholder="输入管理员提供的目录令牌"><div id="auth-error" class="auth-error" role="alert" hidden></div><button id="auth-submit" class="button button-primary" type="submit">进入资源目录<svg class="icon"><use href="#i-arrow"/></svg></button><small>此验证仅建立当前浏览器的目录访问会话。</small></form></dialog>
+  <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-title"><form id="auth-form"><div class="auth-mark"><svg class="icon"><use href="#i-shield"/></svg></div><div class="eyebrow">RESEARCH RESOURCE ACCESS</div><h2 id="auth-title">目录访问验证</h2><p>此部署额外启用了目录验证。专用目录令牌由管理员提供，与 SSH 密码不同，也不能替代线上飞书登录。</p><label for="auth-token">目录令牌</label><input id="auth-token" type="password" autocomplete="current-password" required placeholder="输入管理员提供的目录令牌"><div id="auth-error" class="auth-error" role="alert" hidden></div><button id="auth-submit" class="button button-primary" type="submit">进入资源目录<svg class="icon"><use href="#i-arrow"/></svg></button><small>此验证仅建立当前浏览器的目录访问会话。</small></form>
+    <nav class="auth-module-links" aria-label="其他科研模块">
+      <a href="/progress/#team">团队进度</a><a href="/papers/">文献管理</a>
+    </nav>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <noscript><div class="noscript">此界面需要启用 JavaScript。也可直接访问 <a href="/api/export.json">JSON 台账</a> 或 <a href="/api/export.csv">CSV 台账</a>。</div></noscript>
 </body>

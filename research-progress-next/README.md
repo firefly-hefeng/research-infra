@@ -10,6 +10,8 @@
 
 维护资料包括[项目卡 Agent 工作规范](docs/project-card-agent.md)、[旧设计归档](docs/archive/README.md)和[验收记录](experiments/README.md)。
 
+在统一工作台侧栏打开「团队进度」（`/#progress/team`），再从子导航选择「实验记录本」（`/#progress/notebooks`）。下表的原有书签也可在平台中打开，项目 ID、报告参数和下载地址沿用本模块的约定。
+
 | 常用入口 | 使用方式 |
 | --- | --- |
 | `/progress/api/lab-review` | 成员直接阅读校审稿，按“实验室核心结论 → 研究主题 → 成员证据”三级金字塔导读逐层核对。Agent 在同一飞书会话加 `?format=json`，或加 `?format=json&version=auto` 阅读新材料的自动稿；引文按来源 ID 核对。 |

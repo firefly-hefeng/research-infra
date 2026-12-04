@@ -138,6 +138,7 @@ async function main(){
       assert.deepEqual(await primary.getByRole('link').allTextContents(),
         ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '原点文档']);
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
+      assert.equal(await navigation.getByRole('link', {name: '实验记录本'}).getAttribute('href'), '#notebooks');
       assert.equal(await navigation.getByRole('link', { name: '进度总览' }).getAttribute('aria-current'), 'page');
       assert.ok(await teamLink.isVisible());
       if (width <= 760) {

@@ -1,5 +1,29 @@
 'use strict';
 
+function progressPageVisible() {
+  return !document.hidden && window.RmpWorkspace?.visible !== false;
+}
+
+function setProgressHash(value, {replace = false} = {}) {
+  const hash = value.startsWith('#') ? value : '#' + value;
+  if (window.RmpWorkspace?.child) {
+    window.RmpWorkspace.setHash(hash, {replace, notify: !replace});
+  } else if (replace) {
+    history.replaceState(null, '', hash);
+  } else {
+    location.hash = hash;
+  }
+}
+
+function progressLoginUrl() {
+  const login = new URL('/auth/login', location.origin);
+  const returnTo = window.RmpWorkspace?.child
+    ? window.RmpWorkspace.returnTo()
+    : location.pathname + location.search + location.hash;
+  login.searchParams.set('return_to', returnTo);
+  return login.href;
+}
+
 class ProgressSidebar extends HTMLElement {
   static get observedAttributes() { return ['active-view']; }
 
@@ -27,7 +51,7 @@ class ProgressSidebar extends HTMLElement {
     const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24">' + icons[name] + '</svg>';
     const primary = [
       ['工作台', '/#overview', 'grid'], ['数据管理', '/#data-platform', 'database'],
-      ['团队进度', '#team', 'chart'], ['文献管理', '/papers/', 'book'],
+      ['团队进度', '#team', 'chart'], ['文献管理', '/#papers/discover', 'book'],
       ['服务器资源', '/#servers', 'server'], ['原点文档', '/#documents', 'file'],
     ];
     const views = [
@@ -48,8 +72,8 @@ class ProgressSidebar extends HTMLElement {
         </button>
         <div class="sidebar-global" id="progress-workspaces">
           <nav class="navigation platform-navigation" aria-label="科研工作区">
-            ${primary.map(([label, href, symbol]) => href === '#team'
-              ? `<a class="nav-link active" data-progress-section="team" aria-current="location">${icon(symbol)}${label}</a>`
+            ${primary.map(([label, href, symbol]) => href.startsWith('#')
+              ? `<a class="nav-link active" aria-current="location" data-progress-section="${href.slice(1)}">${icon(symbol)}${label}</a>`
               : `<a class="nav-link" href="${href}">${icon(symbol)}${label}</a>`).join('')}
           </nav>
           <a class="nav-link sidebar-agent-mobile" href="/#agent">${icon('code')}Agent 接入</a>
@@ -69,7 +93,9 @@ class ProgressSidebar extends HTMLElement {
     form.onsubmit = event => {
       event.preventDefault();
       const q = search.value.trim();
-      location.href = home + '#team' + (q ? '?' + new URLSearchParams({q}) : '');
+      const hash = '#team' + (q ? '?' + new URLSearchParams({q}) : '');
+      if (home) location.href = home + hash;
+      else setProgressHash(hash);
     };
     this.bindMenu();
     this.updateSelection();

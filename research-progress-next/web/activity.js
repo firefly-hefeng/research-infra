@@ -42,7 +42,7 @@ const teamActivity = (() => {
     const year = thursday.getUTCFullYear();
     const week = Math.ceil((thursday-new Date(Date.UTC(year,0,1))+86400000)/604800000);
     const value = `${year}-W${String(week).padStart(2,'0')}`;
-    location.hash = kind === 'weekly' ? weekRoute(value) : dailyRoute(value);
+    setProgressHash(kind === 'weekly' ? weekRoute(value) : dailyRoute(value));
   }
   function safeDownload(value) {
     try {
@@ -267,15 +267,21 @@ const teamActivity = (() => {
     if(query.has('date'))$('activity-records').open=true;
     if(query.get('report')==='weekly')$('weekly-archive').open=false;
     refreshScope('daily');progressDigest.start();
-    timer=setInterval(()=>{if(!document.hidden)refreshAll();},30000);return refreshScope('weekly',false);
+    timer=setInterval(()=>{if(progressPageVisible())refreshAll();},30000);return refreshScope('weekly',false);
   }
   function refreshAll(){return Promise.all([refreshScope('weekly'),refreshScope('daily'),progressDigest.refresh()]);}
   for(const kind of ['weekly','daily']) {
     const prefix=kind==='weekly'?'activity':'daily';$(prefix+'-prev').onclick=()=>adjacent(kind,-1);$(prefix+'-next').onclick=()=>adjacent(kind,1);
-    $(prefix+'-current').onclick=()=>{const state=scopes[kind].state;if(state)location.hash=kind==='weekly'?weekRoute(state.current_week):dailyRoute(state.current_week);};
-    $(kind==='weekly'?'activity-member':'daily-member-filter').onchange=event=>{const state=scopes[kind].state;if(state)location.hash=kind==='weekly'?weekRoute(state.week,event.target.value):dailyRoute(state.week,event.target.value);};
+    $(prefix+'-current').onclick=()=>{
+      const state=scopes[kind].state;
+      if (state) setProgressHash(kind==='weekly' ? weekRoute(state.current_week) : dailyRoute(state.current_week));
+    };
+    $(kind==='weekly'?'activity-member':'daily-member-filter').onchange=event=>{
+      const state=scopes[kind].state;
+      if (state) setProgressHash(kind==='weekly' ? weekRoute(state.week,event.target.value) : dailyRoute(state.week,event.target.value));
+    };
   }
-  document.addEventListener('visibilitychange',()=>{if(active&&!document.hidden)refreshAll();});
+  document.addEventListener('visibilitychange',()=>{if(active&&progressPageVisible())refreshAll();});
   return {open,stop,refresh:refreshAll,week:()=>scopes.weekly.state?.week,weeklyMember:()=>scopes.weekly.filter.member,weekRoute,
     setArchive(items){archive=items||[];if(scopes.weekly.state&&!recordsFor('weekly',scopes.weekly.state).length)renderFeed('weekly',scopes.weekly.state);}};
 })();

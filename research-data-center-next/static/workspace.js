@@ -436,7 +436,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     const states = {running: "正在整理新记录", stale: "有新记录，等待整理", failed: "更新暂未完成", pending: "等待首次整理", disabled: "自动整理尚未启用"};
     const statusText = states[status.state];
     const link = $("home-team-link");
-    link.href = "/progress/#team";
+    link.href = "#progress/team";
     link.querySelector("span").textContent = "查看整体与成员进展";
     if (!doc) {
       for (const id of ["home-progress-overview", "home-progress-members", "home-progress-direction-list", "home-progress-rhythm-chart"]) $(id).replaceChildren();

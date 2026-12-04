@@ -37,7 +37,8 @@ for (const id of ['nav-all-count', 'nav-favorite-count', 'nav-pending-count', 's
 check(/class="[^"]*\bagent-state\b/.test(html), 'Agent state selector must resolve');
 check(/<input\b[^>]*id="api-key"[^>]*type="password"/.test(html), 'API key input must remain masked');
 check(!html.includes('onclick='), 'Page events remain in the CSP-compatible external script');
-check(/<footer>.*<a href="\/auth\/account">飞书账号<\/a>.*<\/footer>/.test(html), 'Feishu account footer remains available');
+check(/<footer>.*<a href="\/auth\/account" target="_top">飞书账号<\/a>.*<\/footer>/.test(html), 'Feishu account opens in the top-level window');
+check(byId.get('management-link').attributes.includes('target="_top"'), 'Paper administration keeps its own top-level entry');
 for (const file of [...html.matchAll(/(?:src|href)="\.\/([^?"#]+\.(?:css|js))(?:\?[^"]*)?"/g)].map(match => match[1])) {
   const version = crypto.createHash('sha256').update(fs.readFileSync('web/' + file)).digest('hex').slice(0, 12);
   check(html.includes(`./${file}?v=${version}`), `${file} cache version must match its current SHA-256 prefix`);

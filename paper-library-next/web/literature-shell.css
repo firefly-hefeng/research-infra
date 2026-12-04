@@ -1,4 +1,7 @@
 /* The workbench owns the page shell. Paper cards and reading tools share a local palette. */
+html.workspace-embedded body > .sidebar { display: none; }
+html.workspace-embedded body > .workspace { margin-left: 0; }
+
 :where(.paper-module .recommendations, .paper-module #categories, .paper-module #library-view,
        #detail, #pc-dialog, .paper-upload-dialog) {
   --background: #f7f7f6;

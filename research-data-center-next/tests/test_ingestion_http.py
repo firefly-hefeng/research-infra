@@ -191,6 +191,20 @@ class IngestionHTTPTests(unittest.TestCase):
             self.assertEqual(json.loads(self.request('/progress/api/uploads', 'POST')[2]), {'retained': True})
             self.assertEqual(proxy.call_count, 2)
 
+    def test_framing_is_scoped_to_the_workspace_html(self):
+        def page(handler):
+            handler._send(200, b'<main></main>', 'text/html; charset=utf-8')
+
+        with mock.patch('server.proxy_progress', side_effect=page):
+            for path, allowed in [('/progress/?workspace=1', True), ('/progress/', False),
+                                  ('/progress/api/team?workspace=1', False), ('/progress/?workspace=0', False)]:
+                with self.subTest(path=path):
+                    status, headers, _ = self.request(path)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers['X-Frame-Options'], 'SAMEORIGIN' if allowed else 'DENY')
+                    self.assertIn("frame-ancestors " + ("'self'" if allowed else "'none'"),
+                                  headers['Content-Security-Policy'])
+
     def test_optional_auth_development_mode_remains_read_only(self):
         token = self.server.auth_token
         self.server.auth_token = None

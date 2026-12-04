@@ -73,8 +73,15 @@ class Gateway(BaseHTTPRequestHandler):
         if self.headers.get('Origin') not in (None, ORIGIN, 'http://localhost:18081'):
             return self.send_error(403)
         path = self.path
-        if urlsplit(path).path in ('/papers','/progress'):
-            self.send_response(302); self.send_header('Location',path+'/'); self.end_headers(); return
+        parts = urlsplit(path)
+        if parts.path in ('/papers','/progress'):
+            self.send_response(302)
+            target = parts.path + '/'
+            if parts.query:
+                target += '?' + parts.query
+            self.send_header('Location', target)
+            self.end_headers()
+            return
         port = 8765
         if path.startswith('/papers/'):
             port, path = 4186, path[len('/papers'):]

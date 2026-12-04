@@ -10,9 +10,7 @@ let submittedDailySnapshot, submittedWeeklySnapshot;
 let sessionRecoveryBusy = false;
 const sessionExpiredMessage = '飞书登录已过期。请在新标签中重新登录，然后返回这里继续。';
 function updateSessionLogin() {
-  const login = new URL('/auth/login', location.origin);
-  login.searchParams.set('return_to', location.pathname + location.search + location.hash);
-  $('session-login').href = login.href;
+  $('session-login').href = progressLoginUrl();
 }
 function requireSession() {
   updateSessionLogin();
@@ -229,7 +227,7 @@ function selectWeek(week) {
   const hash = teamActivity.weekRoute(week);
   $('weekly-archive').open = true;
   if (location.hash === hash) loadTeam(week);
-  else location.hash = hash;
+  else setProgressHash(hash);
 }
 function renderWeeks(activeWeek = selectedWeek) {
   $('team-list').replaceChildren();
@@ -484,11 +482,11 @@ async function renderRoute() {
   if (slug === 'main-content') return;
   const params = new URLSearchParams(query);
   if ((slug === 'team' || !slug) && params.get('project')) {
-    history.replaceState(null, '', '#project?' + new URLSearchParams({id:params.get('project')}));
+    setProgressHash('#project?' + new URLSearchParams({id:params.get('project')}), {replace:true});
     return renderRoute();
   }
   const legacy = slug === 'directions' && params.has('item');
-  if (slug === 'directions' && !legacy) history.replaceState(null, '', '#research');
+  if (slug === 'directions' && !legacy) setProgressHash('#research', {replace:true});
   const view = slug === 'directions' ? 'research' : ['daily', 'upload', 'research', 'knowledge', 'notebooks', 'project'].includes(slug) ? slug : 'team';
   directionEpoch++;
   $('direction-list').hidden = !legacy;
