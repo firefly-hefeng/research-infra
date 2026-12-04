@@ -32,3 +32,5 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 ### 存储文件树
 
 服务器资源 → 存储文件树：复用团队进度的目录登记，后台完整遍历并保存可续扫检查点；分页读取磁盘索引，不以条目上限截断目录。配置、状态与本地演示见 [storage-tree.md](docs/storage-tree.md)。扫描只写私有元数据与任务状态，不更改原始文件；现有 MCP 保持只读。
+
+两节点完整扫描的实际覆盖、权限缺口和验证结果见 [2026-12-04 完整扫描验收记录](docs/storage-tree-full-scan-validation-20261204.md)。

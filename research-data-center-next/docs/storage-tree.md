@@ -80,3 +80,5 @@ uv run --python 3.12 python research-data-center-next/tools/storage_tree_demo.py
 演示只写被 Git 忽略的 `.local-dev/storage-demo`，随演示进程退出而停止。测试涵盖超过旧 20,000 条限制、目录检查点恢复、中途终止重试、失效路径、稀疏文件/硬链接、异常目录继续处理、完整索引分页和旧结果保留。
 
 升级前核对线上版本并保留原代码，只发布本功能文件。回退时停用节点采集器、恢复门户代码/静态入口及服务配置，保留原始数据和已发布快照。首次上线历史记录 storage-tree-validation-20261204.md 中的限额扫描描述旧版本，不代表本次完整扫描结果。
+
+本轮两节点扫描的最终数量、无法读取的目录、测试与部署版本见 [完整扫描验收记录](storage-tree-full-scan-validation-20261204.md)。
