@@ -10,7 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'research-progress-nex
 from research_weekly.project_storage import entries_at, tree_entry, measure
 import storage_tree as tree
 from storage_tree_full import scan, publish
-from tools.storage_tree_worker import run_once
+from tools.storage_tree_worker import queue_all, run_once
 
 
 class FullStorageTests(unittest.TestCase):
@@ -166,6 +166,52 @@ class FullStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError): scan(self.db,self.root,'','other-generation',self.helpers)
         self.data.rename(self.base/'old-root');self.data.mkdir()
         self.assertEqual(scan(self.db,self.root,'','generation',self.helpers)['status'],'changed')
+
+    def test_nightly_round_queues_both_nodes_only_when_idle(self):
+        other = dict(self.root, node='other')
+        other['id'] = tree.digest('other:' + other['path'])
+        tree.write(self.state/'settings.json', dict(enabled=True, scan_mode='full', roots=[self.root, other]))
+        self.assertEqual(queue_all(self.state, if_idle=True), {'queued': 2})
+        paths = sorted((self.state/'jobs').glob('*.json'))
+        before = {p: p.read_bytes() for p in paths}
+        self.assertEqual({tree.read(p)['node'] for p in paths}, {'local', 'other'})
+        self.assertEqual(queue_all(self.state, if_idle=True), {'queued': 0, 'skipped': 'queue_busy', 'pending': 2})
+        self.assertEqual({p: p.read_bytes() for p in paths}, before)
+
+    def test_busy_other_node_preserves_completed_jobs_until_next_round(self):
+        queue_all(self.state, if_idle=True)
+        path = self.state/'jobs'/(tree.scope_key(self.root, '')+'.json')
+        completed = tree.read(path)
+        completed['status'] = 'complete'
+        tree.write(path, completed)
+        previous = path.read_bytes()
+        # A child/manual task on either node also prevents a second automatic round.
+        busy = dict(completed, id='fixture-other', node='other', relative='child', status='running')
+        other_path = self.state/'jobs/fixture-other.json'
+        tree.write(other_path, busy)
+        self.assertEqual(queue_all(self.state, if_idle=True)['skipped'], 'queue_busy')
+        self.assertEqual(path.read_bytes(), previous)
+        busy['status'] = 'complete'
+        tree.write(other_path, busy)
+        self.assertEqual(queue_all(self.state, if_idle=True), {'queued': 1})
+        self.assertNotEqual(tree.read(path)['generation'], completed['generation'])
+
+    def test_manual_queue_still_preserves_active_job_and_queues_other_roots(self):
+        queue_all(self.state)
+        path = self.state/'jobs'/(tree.scope_key(self.root, '')+'.json')
+        before = path.read_bytes()
+        other = dict(self.root, node='other')
+        other['id'] = tree.digest('other:' + other['path'])
+        tree.write(self.state/'settings.json', dict(enabled=True, scan_mode='full', roots=[self.root, other]))
+        self.assertEqual(queue_all(self.state), {'queued': 1})
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_disabled_or_bounded_mode_cannot_queue_daily_full_scan(self):
+        for enabled, mode in [(False, 'full'), (True, 'bounded')]:
+            tree.write(self.state/'settings.json', dict(enabled=enabled, scan_mode=mode, roots=[self.root]))
+            with self.assertRaises(ValueError):
+                queue_all(self.state, if_idle=True)
+        self.assertFalse(list((self.state/'jobs').glob('*.json')))
 
 
 if __name__=='__main__': unittest.main()

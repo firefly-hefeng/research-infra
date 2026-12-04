@@ -100,13 +100,40 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
     return None
 
 
+def queue_all(state, *, if_idle=False):
+    """Queue one full round; nightly scheduling leaves any active round intact."""
+    state = Path(state)
+    config = settings(state)
+    if not config.get('enabled') or config.get('scan_mode') != 'full':
+        raise ValueError('Enable scan_mode=full before queuing a complete scan')
+    with lock(state / 'queue.lock'):
+        if if_idle:
+            pending = sum(read(path).get('status') in ('queued', 'running')
+                          for path in (state / 'jobs').glob('*.json'))
+            if pending:
+                return dict(queued=0, skipped='queue_busy', pending=pending)
+        total = 0
+        for root in config['roots']:
+            name = scope_key(root, '')
+            target = state / 'jobs' / (name + '.json')
+            previous = read(target, {})
+            if previous.get('mode') == 'full' and previous.get('status') in ('queued', 'running'):
+                continue
+            write(target, dict(id=name, root_id=root['id'], relative='', node=root['node'],
+                               registered_path=root['path'], mode='full', generation=uuid.uuid4().hex,
+                               status='queued', created_at=stamp(), updated_at=stamp()))
+            total += 1
+    return dict(queued=total)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', type=Path, required=True)
     commands = parser.add_subparsers(dest='command', required=True)
     seed = commands.add_parser('import-projects')
     seed.add_argument('--input', type=Path, required=True, help='Saved team-visible /api/team/project-cards response')
-    commands.add_parser('queue-all',help='Queue a complete metadata scan of every registered root')
+    batch = commands.add_parser('queue-all',help='Queue a complete metadata scan of every registered root')
+    batch.add_argument('--if-idle', action='store_true', help='Skip the entire new round if any scan is queued or running')
     worker = commands.add_parser('once')
     worker.add_argument('--node', required=True)
     worker.add_argument('--progress-code', type=Path, required=True, help='Trusted directory containing research_weekly/')
@@ -124,21 +151,11 @@ def main():
         print(json.dumps(dict(registered=len(roots), state=str(args.state))))
         return
     if args.command == 'queue-all':
-        config = settings(args.state)
-        if not config.get('enabled') or config.get('scan_mode')!='full':
-            parser.error('Enable scan_mode=full before queuing a complete scan')
-        with lock(args.state/'queue.lock'):
-            total=0
-            for root in config['roots']:
-                name=scope_key(root,'')
-                target=args.state/'jobs'/(name+'.json')
-                previous=read(target,{})
-                if previous.get('mode')=='full' and previous.get('status') in ('queued','running'):
-                    continue
-                write(target,dict(id=name,root_id=root['id'],relative='',node=root['node'],registered_path=root['path'],
-                                  mode='full',generation=uuid.uuid4().hex,status='queued',created_at=stamp(),updated_at=stamp()))
-                total+=1
-        print(json.dumps(dict(queued=total)))
+        try:
+            result = queue_all(args.state, if_idle=args.if_idle)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(json.dumps(result))
         return
     if not 1 <= args.entry_limit <= 50000 or not 1 <= args.seconds <= 60 or not 1 <= args.slice_seconds <= 3600:
         parser.error('entry-limit must be 1..50000; seconds must be 1..60')

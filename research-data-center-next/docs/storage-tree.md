@@ -20,6 +20,8 @@
 
 扫描复用 `research_weekly.project_storage` 的逐级 O_NOFOLLOW 打开、inode 校验和元数据规则。普通文件、依赖、checkpoint、缓存均参与遍历；不读取文件内容，不运行模型，也不做大文件全量 SHA-256。软链接记录目标而不继续跟随，跨挂载目录需单独登记。
 
+目前复用的是团队进度的目录登记、旧概要与采集代码；两个模块尚未共用完整索引，仍有重复遍历。网页浏览读取已发布索引，中断续扫复用本轮检查点；新的每日扫描仍完整遍历登记范围，不是按文件变化增量扫描。
+
 实际占用为 `st_blocks × 512`，文件大小为 `st_size`。遍历后按本次范围内设备号和 inode 去重硬链接，同时保留各文件入口的原始大小。稀疏文件的文件大小可能大于实际占用。mtime_ns 是修改时间，observed_at 是扫描时间，超过 24 小时提示过期；扫描期间文件系统可能变化，不承诺原子时刻的一致性。
 
 未遍历目录的内容大小为 null，不能显示成 0 B。存在读取异常时，已知容量只包含可读部分。子目录单独重扫保留自己的时间；父目录汇总保留父扫描时间，重扫父目录后旧子目录覆盖失效。旧团队概要最多保存五个一级目录，完整扫描结束后替换该范围的概要。
@@ -50,7 +52,25 @@
 
 两个节点分别在 `/etc/research-storage-tree.env` 配置 `RCA_STORAGE_CODE=/path/to/trusted/research-infra-checkout`。门户使用 `--storage-state /data/share/public/rmp/.storage-tree` 或 RCA_STORAGE_STATE 环境变量。私有 settings.json 配置 `enabled: true`、`scan_mode: "full"`。
 
-安装 `deploy/research-storage-tree@.service/.timer`，分别启用 @101、@47。StateDirectory 创建私有本机检查点目录；服务以低优先级和空闲 I/O 运行，最多使用一个 CPU 核心，内存上限为 1 GiB（包括索引文件的系统页缓存），不设置总运行时间上限。Python 不会把全部条目加载到内存；预留页缓存可以减少百万条索引反复读取磁盘。小内存节点可以降低上限，但扫描会更慢。定时器只轮询队列，不会自行发起定时全盘扫描。
+安装 `deploy/research-storage-tree@.service/.timer`，分别启用 @101、@47。StateDirectory 创建私有本机检查点目录；服务以低优先级和空闲 I/O 运行，最多使用一个 CPU 核心，内存上限为 1 GiB（包括索引文件的系统页缓存），不设置总运行时间上限。Python 不会把全部条目加载到内存；预留页缓存可以减少百万条索引反复读取磁盘。小内存节点可以降低上限，但扫描会更慢。这两个采集定时器在任务结束后约 15 秒检查队列，空队列不扫目录，保留手动请求和自动续扫能力。
+
+**每日完整扫描由 101 上单独的 `research-storage-tree-daily.timer` 发起，北京时间每天 02:00 一次。** 101 统一向共享队列登记两个节点的根目录，再由各节点采集器处理；47 不安装第二份每日调度器。对应 service 使用 `queue-all --if-idle`，在队列锁内检查：任何节点仍有等待或执行中的任务时，整轮跳过并在 journal 留下 `skipped: queue_busy`，保留原任务和检查点，次日再尝试。
+
+`OnCalendar=*-*-* 02:00:00 Asia/Shanghai` 明确时区，`Persistent=false` 避免机器白天恢复后立即补跑错过的夜间任务。启用 timer 不会现在执行一次全扫；首轮按下一个 02:00 运行。任务超过夜间窗口仍会续扫到结束，没有强制在早晨杀进程。若某节点长期离线导致队列不清空，管理员应排查原因，不能通过清空任务掩盖问题。
+
+仅在 101 安装并启用每日调度：
+
+```sh
+sudo install -m 0644 research-data-center-next/deploy/research-storage-tree-daily.service /etc/systemd/system/
+sudo install -m 0644 research-data-center-next/deploy/research-storage-tree-daily.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now research-storage-tree-daily.timer
+systemctl list-timers --all research-storage-tree-daily.timer
+# 查看最近一轮实际入队或跳过原因；停用每日调度不会停掉正在进行的扫描。
+journalctl -u research-storage-tree-daily.service --no-pager -n 20
+```
+
+部署前须先更新 101 的 `tools/storage_tree_worker.py`，确认 `queue-all --help` 包含 `--if-idle`；原采集器与门户无需重启。停用每日调度用 `sudo systemctl disable --now research-storage-tree-daily.timer`，已有快照、手动入口和节点轮询仍保留。
 
 ```sh
 # 导入已授权、保存在私有位置的项目卡快照。
