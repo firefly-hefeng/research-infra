@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import tempfile
 import time
+import uuid
 
 
 def stamp():
@@ -96,7 +97,7 @@ def worker_status(state, node):
 
 def job_status(state, root, rel):
     job = read(Path(state) / 'jobs' / (scope_key(root, rel) + '.json'))
-    if job and job['status'] in ('queued', 'running') and not fresh(job.get('updated_at'), 300):
+    if job and job.get('mode') != 'full' and job['status'] in ('queued', 'running') and not fresh(job.get('updated_at'), 300):
         job['status'] = 'interrupted'
     return job
 
@@ -124,6 +125,8 @@ def saved(state, root, rel):
     for scope in candidates:
         if scope not in heads:
             continue
+        if heads[scope].get('database'):
+            return heads[scope]
         record = read(snapshot_path(state, root, scope))
         if record:
             return record
@@ -139,6 +142,19 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
     if not 1 <= page <= 100000 or sort not in ('size', 'name', 'modified') or len(q) > 200:
         raise ValueError('分页或筛选参数无效')
     record = saved(state, root, rel)
+    if record.get('database'):
+        from storage_tree_full import page as full_page
+        current, children, total = full_page(state, record, rel, page, sort, q)
+        heads = read(Path(state)/'heads'/(root['id']+'.json'),{})
+        for child in children:
+            override = heads.get(child['relative'])
+            if override and override['observed_at'] >= record['observed_at']:
+                child.update(override['current'],observed_at=override['observed_at'])
+        return dict(root={k:v for k,v in root.items() if k!='seed'},relative=rel,current=current,
+                    observed_at=record['observed_at'],stale=not fresh(record['observed_at']),source=record['source'],
+                    scan_status=record['status'],total=total,page=page,page_size=100,items=children,
+                    job=job_status(state,root,rel),worker=worker_status(state,root['node']),
+                    scan_enabled=config.get('enabled',False),counts=record['counts'])
     rows = record['tree']
     # An unvisited directory's own inode blocks are not its content size.
     # Normalize existing snapshots as well, without rewriting their totals.
@@ -170,14 +186,21 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
 def index(state):
     config = settings(state)
     items = []
+    summary = dict(total=len(config.get('roots',[])),queued=0,running=0,complete=0,issues=0,not_started=0)
     for root in config.get('roots', []):
         record = read(Path(state) / 'heads' / (root['id'] + '.json'), {}).get('', {})
         current = record.get('current') or seed_rows(root)[0]
         when = record.get('observed_at') or root.get('seed', {}).get('observed_at')
+        job = job_status(state,root,'') if state else None
+        if job and job.get('mode')=='full':
+            state_key = job['status'] if job['status'] in ('queued','running') else 'complete' if job.get('scan_status')=='complete' else 'issues'
+            summary[state_key] += 1
+        else:
+            summary['not_started'] += 1
         items.append(dict({k:v for k,v in root.items() if k != 'seed'}, status=current.get('status', 'unscanned'),
-                          disk_bytes=current.get('disk_bytes'), observed_at=when, stale=not fresh(when)))
+                          disk_bytes=current.get('disk_bytes'), observed_at=when, stale=not fresh(when),job=job))
     return dict(configured=bool(config), enabled=config.get('enabled', False), roots=items,
-                workers={r['node']:worker_status(state, r['node']) for r in items}, demo=config.get('demo', False),
+                workers={r['node']:worker_status(state, r['node']) for r in items}, demo=config.get('demo', False),scan_summary=summary,
                 coverage='仅覆盖已登记目录；未登记路径、软链接目标和跨挂载目录未扫描。共享盘按同一路径合并，嵌套目录的容量不可相加。')
 
 
@@ -199,7 +222,8 @@ def enqueue(state, root_id, rel):
         if sum(j['status'] in ('queued', 'running') and fresh(j.get('updated_at'), 300) for j in pending) >= 16:
             raise ValueError('扫描队列已满，请稍后重试')
         job = dict(id=scope_key(root, rel), root_id=root_id, relative=relative(rel), node=root['node'],
-                   registered_path=root['path'], status='queued', created_at=stamp(), updated_at=stamp())
+                   registered_path=root['path'], status='queued', created_at=stamp(), updated_at=stamp(),
+                   mode=config.get('scan_mode','bounded'),generation=uuid.uuid4().hex)
         write(Path(state) / 'jobs' / (job['id'] + '.json'), job)
         return job
 

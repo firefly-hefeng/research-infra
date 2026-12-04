@@ -4,13 +4,15 @@ import json
 import os
 from pathlib import Path
 import sys
+import sqlite3
+import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storage_tree import (digest, directory, fresh, import_roots, lock, read, relative,
                           root_for, scope_key, settings, snapshot_path, stamp, write)
 
 
-def run_once(state, node, measure, *, limit=20000, seconds=40):
+def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, full_helpers=None):
     state = Path(state)
     config = settings(state)
     if not config or node not in {r['node'] for r in config['roots']}:
@@ -23,7 +25,8 @@ def run_once(state, node, measure, *, limit=20000, seconds=40):
             job = read(path)
             if job.get('node') != node or job['status'] not in ('queued', 'running'):
                 continue
-            if job['status'] == 'running' or not fresh(job.get('updated_at'), 300):
+            full = job.get('mode') == 'full'
+            if not full and (job['status'] == 'running' or not fresh(job.get('updated_at'), 300)):
                 job.update(status='interrupted', updated_at=stamp(), message='上次任务中断或等待超时，请重新提交')
                 write(path, job)
                 continue
@@ -37,8 +40,26 @@ def run_once(state, node, measure, *, limit=20000, seconds=40):
                     raise ValueError('跨挂载目录需单独登记')
                 job.update(status='running', updated_at=stamp())
                 write(path, job)
-                result = measure(dict(root, path=str(Path(root['path']) / rel)), [], limit, tree=True, seconds=seconds)
-                if 'tree' not in result or result['status'] in ('missing', 'link', 'not_directory', 'unreadable'):
+                if full:
+                    if work_dir is None or full_helpers is None:
+                        raise ValueError('完整扫描需配置本机检查点目录')
+                    from storage_tree_full import scan, publish
+                    database = Path(work_dir) / (job['id']+'-'+digest(job['generation'])+'.sqlite3')
+                    def notify(value):
+                        job.update(progress=value,updated_at=stamp())
+                        write(path,job)
+                        write(state/'workers'/(digest(node)+'.json'),dict(node=node,observed_at=stamp()))
+                    result = scan(database,root,rel,job['generation'],full_helpers,notify)
+                    if result['status'] in ('complete','partial'):
+                        publish(state,root,rel,database,job['generation'],result,notify)
+                        job.update(status='complete',scan_status=result['status'],message='完整遍历已结束',counts=result['counts'])
+                    else:
+                        job.update(status='failed',scan_status=result['status'],message='目录不可扫描；已记录原因并保留旧结果')
+                else:
+                    result = measure(dict(root, path=str(Path(root['path']) / rel)), [], limit, tree=True, seconds=seconds)
+                if full:
+                    pass
+                elif 'tree' not in result or result['status'] in ('missing', 'link', 'not_directory', 'unreadable'):
                     job.update(status='failed', scan_status=result['status'], message='目录不可扫描；保留之前的结果')
                 else:
                     rows = result.pop('tree')
@@ -56,7 +77,7 @@ def run_once(state, node, measure, *, limit=20000, seconds=40):
                     heads[rel] = dict(observed_at=record['observed_at'], current=next(r for r in rows if r['relative'] == rel))
                     write(heads_path, heads)
                     job.update(status='complete', scan_status=result['status'], message='已更新；部分扫描时容量为已扫描部分的下限')
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, sqlite3.Error):
                 job.update(status='failed', message='扫描未完成，请检查目录登记、访问权限和采集器日志；旧结果保留')
             job['updated_at'] = stamp()
             write(path, job)
@@ -76,11 +97,14 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     seed = commands.add_parser('import-projects')
     seed.add_argument('--input', type=Path, required=True, help='Saved team-visible /api/team/project-cards response')
+    commands.add_parser('queue-all',help='Queue a complete metadata scan of every registered root')
     worker = commands.add_parser('once')
     worker.add_argument('--node', required=True)
     worker.add_argument('--progress-code', type=Path, required=True, help='Trusted directory containing research_weekly/')
     worker.add_argument('--entry-limit', type=int, default=20000)
     worker.add_argument('--seconds', type=int, default=40)
+    worker.add_argument('--work-dir',type=Path,help='Node-local private checkpoint directory; never use NFS for active SQLite')
+    worker.add_argument('--drain',action='store_true',help='Process queued roots sequentially until this node has no pending jobs')
     args = parser.parse_args()
     if args.command == 'import-projects':
         args.state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -89,15 +113,36 @@ def main():
         write(args.state / 'settings.json', dict(current, roots=roots, enabled=current.get('enabled', True)))
         print(json.dumps(dict(registered=len(roots), state=str(args.state))))
         return
+    if args.command == 'queue-all':
+        config = settings(args.state)
+        if not config.get('enabled') or config.get('scan_mode')!='full':
+            parser.error('Enable scan_mode=full before queuing a complete scan')
+        with lock(args.state/'queue.lock'):
+            total=0
+            for root in config['roots']:
+                name=scope_key(root,'')
+                target=args.state/'jobs'/(name+'.json')
+                previous=read(target,{})
+                if previous.get('mode')=='full' and previous.get('status') in ('queued','running'):
+                    continue
+                write(target,dict(id=name,root_id=root['id'],relative='',node=root['node'],registered_path=root['path'],
+                                  mode='full',generation=uuid.uuid4().hex,status='queued',created_at=stamp(),updated_at=stamp()))
+                total+=1
+        print(json.dumps(dict(queued=total)))
+        return
     if not 1 <= args.entry_limit <= 50000 or not 1 <= args.seconds <= 60:
         parser.error('entry-limit must be 1..50000; seconds must be 1..60')
     sys.path.insert(0, str(args.progress_code.resolve()))
-    from research_weekly.project_storage import measure
-    try:
-        result = run_once(args.state, args.node, measure, limit=args.entry_limit, seconds=args.seconds)
-    except BlockingIOError:
-        result = dict(status='busy')
-    print(json.dumps(result or dict(status='idle'), ensure_ascii=True))
+    from research_weekly.project_storage import measure, entries_at, tree_entry
+    while True:
+        try:
+            result = run_once(args.state, args.node, measure, limit=args.entry_limit, seconds=args.seconds,
+                              work_dir=args.work_dir,full_helpers=(entries_at,tree_entry))
+        except BlockingIOError:
+            result = dict(status='busy')
+        print(json.dumps(result or dict(status='idle'), ensure_ascii=True),flush=True)
+        if not args.drain or not result or result.get('status')=='busy':
+            break
 
 
 if __name__ == '__main__':

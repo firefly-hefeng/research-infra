@@ -21,7 +21,7 @@ def main():
     parser.add_argument('--progress-code',type=Path,default=ROOT.parent/'research-progress-next')
     args=parser.parse_args()
     sys.path.insert(0,str(args.progress_code.resolve()))
-    from research_weekly.project_storage import measure
+    from research_weekly.project_storage import measure, entries_at, tree_entry
     base=args.base.resolve()
     data=base/'example-project'
     for name, content in [('README.md','# 本地演示项目\n用于测试文件树，不是线上研究数据。\n'),
@@ -33,14 +33,16 @@ def main():
     state=base/'state'
     root=dict(node='local',path=str(data),projects=['本地演示'],shared=False,aliases=['local'])
     root['id']=digest('local:'+str(data))
-    write(state/'settings.json',dict(enabled=True,demo=True,roots=[root]))
-    run_once(state,'local',measure)
+    write(state/'settings.json',dict(enabled=True,demo=True,scan_mode='full',roots=[root]))
+    def step():
+        return run_once(state,'local',measure,work_dir=base/'work',full_helpers=(entries_at,tree_entry))
+    step()
     enqueue(state,root['id'],'')
-    run_once(state,'local',measure)
+    step()
     stop=threading.Event()
     def worker():
         while not stop.wait(5):
-            run_once(state,'local',measure)
+            step()
     threading.Thread(target=worker,daemon=True).start()
     db=base/'catalog.sqlite3'
     if not db.exists(): import_catalog(json.loads((ROOT/'data/catalog.json').read_text()),db)

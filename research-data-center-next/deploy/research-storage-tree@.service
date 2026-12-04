@@ -1,5 +1,5 @@
 [Unit]
-Description=Bounded storage metadata collector for node %i
+Description=Complete resumable storage metadata collector for node %i
 After=network-online.target
 RequiresMountsFor=/data/share/public/rmp/.storage-tree
 
@@ -9,15 +9,17 @@ User=rmp
 Group=rmp
 # Set RCA_STORAGE_CODE to the trusted Git branch/release checkout in this file.
 EnvironmentFile=/etc/research-storage-tree.env
-ExecStart=/bin/sh -c 'exec /data/services/miniforge3/bin/python "$RCA_STORAGE_CODE/research-data-center-next/tools/storage_tree_worker.py" --state /data/share/public/rmp/.storage-tree once --node %i --progress-code "$RCA_STORAGE_CODE/research-progress-next" --entry-limit 20000 --seconds 40'
+ExecStart=/bin/sh -c 'exec /data/services/miniforge3/bin/python "$RCA_STORAGE_CODE/research-data-center-next/tools/storage_tree_worker.py" --state /data/share/public/rmp/.storage-tree once --node %i --progress-code "$RCA_STORAGE_CODE/research-progress-next" --work-dir /var/lib/research-storage-tree/work --drain'
+StateDirectory=research-storage-tree
+StateDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/data/share/public/rmp/.storage-tree
+ReadWritePaths=/data/share/public/rmp/.storage-tree /var/lib/research-storage-tree
 Nice=15
 IOSchedulingClass=idle
-CPUQuota=25%
+CPUQuota=50%
 MemoryMax=256M
-TimeoutStartSec=90
+TimeoutStartSec=infinity

@@ -2,7 +2,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   if (!$('storage-panel')) return;
-  const labels = {complete:'已扫描', partial:'部分扫描', limited:'达到扫描上限', unscanned:'未扫描', summary_only:'只有概要', missing:'路径不存在', unreadable:'无权读取', link:'软链接 · 不跟随', hardlink:'硬链接 · 已去重', file:'已记录', special:'特殊文件', mount_boundary:'跨挂载 · 未扫描', not_directory:'不是目录'};
+  const labels = {complete:'已扫描', partial:'有读取异常', limited:'上次未扫完', unscanned:'未扫描', summary_only:'只有概要', missing:'路径不存在', unreadable:'无法读取', link:'软链接 · 不跟随', hardlink:'硬链接 · 已去重', file:'已记录', special:'特殊文件', mount_boundary:'跨挂载 · 未扫描', not_directory:'不是目录', changed:'目录在扫描期间被替换'};
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const bytes = n => { if (n == null) return '待扫描'; if (!n) return '0 B'; const k=Math.min(5,Math.floor(Math.log(n)/Math.log(1024))); return `${(n/1024**k).toFixed(k ? 1 : 0)} ${['B','KiB','MiB','GiB','TiB','PiB'][k]}`; };
   const date = s => s ? new Date(s).toLocaleString('zh-CN',{hour12:false}) : '暂无记录';
@@ -28,13 +28,14 @@
     const node=$('storage-node').value, q=$('storage-root-search').value.toLowerCase();
     const items=roots.filter(r => (!node || (node==='shared' ? r.shared : !r.shared && r.node===node)) && `${r.path} ${r.projects.join(' ')}`.toLowerCase().includes(q));
     $('storage-root-count').textContent=`${items.length} 个已登记目录 · 容量不相加`;
-    $('storage-root-list').innerHTML=items.map(r=>`<button class="storage-root" type="button" data-root="${esc(r.id)}" aria-current="${r.id===chosen}"><strong>${esc(r.path.split('/').filter(Boolean).pop())}</strong><small>${esc(r.shared?'共享盘':r.node+' 服务器')} · ${esc(bytes(r.disk_bytes))} · ${esc(labels[r.status]||r.status)}</small><small>${esc(r.path)}</small></button>`).join('') || '<p class="storage-small">没有符合条件的登记目录。</p>';
+    $('storage-root-list').innerHTML=items.map(r=>`<button class="storage-root" type="button" data-root="${esc(r.id)}" aria-current="${r.id===chosen}"><strong>${esc(r.path.split('/').filter(Boolean).pop())}</strong><small>${esc(r.shared?'共享盘':r.node+' 服务器')} · ${esc(bytes(r.disk_bytes))} · ${esc(r.job?.mode==='full' && ['queued','running'].includes(r.job.status)?(r.job.status==='queued'?'等待完整扫描':'正在完整扫描'):labels[r.status]||r.status)}</small><small>${esc(r.path)}</small></button>`).join('') || '<p class="storage-small">没有符合条件的登记目录。</p>';
   }
   async function refresh() {
     $('storage-refresh').disabled=true;
     try {
       const result=await api('/api/platform/storage'); roots=result.roots; loaded=true;
       $('storage-coverage').textContent=(result.demo?'本地演示数据。':'')+result.coverage+(result.configured?'':' 尚未配置目录和采集器。');
+      if(result.scan_summary && !result.demo){const s=result.scan_summary; $('storage-coverage').textContent+=` 完整扫描：${s.complete} 个完成，${s.running} 个运行中，${s.queued} 个等待，${s.issues} 个有异常，${s.not_started} 个未开始。`;}
       renderRoots();
       if (!chosen && roots.length) chosen=roots[0].id;
       if (chosen && !roots.some(r=>r.id===chosen)) {chosen=roots[0]?.id||''; rel='';}
@@ -54,9 +55,16 @@
     const job=view.job, running=job && ['queued','running'].includes(job.status);
     $('storage-job').textContent=job ? ({queued:'已排队，等待对应服务器采集器。',running:'正在扫描，旧结果仍可查看。',complete:job.scan_status==='limited'?'本次达到扫描上限，可进入子目录继续补扫。':job.scan_status==='partial'?'本次有目录未能完整读取，请查看各项扫描状态。':'本次任务已完成。',failed:job.message,interrupted:job.message||'任务已中断，请重新补扫。'}[job.status]||job.status) : (view.worker.available?'点击补扫后在后台读取目录元数据。':'采集器暂未上线，当前展示已保存结果。');
     $('storage-scan').disabled=!view.scan_enabled || !view.worker.available || !!running || c.status==='mount_boundary';
-    $('storage-scan').textContent=running?'扫描中…':'补扫此目录';
+    $('storage-scan').textContent=running?'扫描中…':'完整扫描此目录';
+    if(job?.mode==='full'){
+      const p=job.progress||{};
+      if(job.status==='queued') $('storage-job').textContent='等待完整扫描，服务器将自动处理。';
+      if(job.status==='running') $('storage-job').textContent=`${({scanning:'正在遍历目录',aggregating:'正在计算容量',indexing:'正在建立查询索引',publishing:'正在发布完整结果'})[p.phase]||'准备扫描'} · 已记录 ${(p.scanned_entries||0).toLocaleString()} 个条目${p.pending_directories!=null?' · '+p.pending_directories+' 个目录待展开':''}`;
+      if(job.status==='complete') $('storage-job').textContent=job.scan_status==='complete'?'完整扫描已完成。':`全部可遍历目录已处理，有 ${job.counts?.errors||0} 处读取异常，请查看对应条目。`;
+      if(job.status==='failed') $('storage-job').textContent=`扫描未完成：${labels[job.scan_status]||job.message}`;
+    }
     const max=Math.max(...view.items.map(r=>r.disk_bytes||0),1);
-    $('storage-entries').innerHTML=view.items.map(r=>`<tr><td>${r.kind==='directory' && r.status!=='mount_boundary'?`<button type="button" class="storage-entry-name" data-relative="${esc(r.relative)}"><span aria-hidden="true">▸ ▱ </span>${esc(r.name)}</button>`:`<span>${r.kind==='link'?'↗':'·'} ${esc(r.name)}</span>`}${r.target?`<small>指向 ${esc(r.target)}</small>`:''}</td><td>${esc(bytes(r.disk_bytes))}<progress class="storage-bar" max="${max}" value="${r.disk_bytes||0}" aria-label="相对当前层最大条目的占用比例"></progress></td><td>${esc(bytes(r.file_bytes??r.logical_bytes))}${r.status==='hardlink'?'<small>此入口不重复计入汇总</small>':''}</td><td>${r.mtime_ns?esc(date(r.mtime_ns/1e6)):'—'}<small>${r.uid!=null?'UID '+esc(r.uid):'所有者待扫描'}</small>${r.observed_at?`<small>补扫 ${esc(date(r.observed_at))}</small>`:''}</td><td>${badge(r.status)}</td></tr>`).join('') || `<tr><td colspan="5" class="storage-empty">${$('storage-file-search').value?'当前已记录的条目中没有匹配结果。':c.listing_complete?'这个目录下没有条目。':'还没有这层目录的完整明细，请点击“补扫此目录”。'}</td></tr>`;
+    $('storage-entries').innerHTML=view.items.map(r=>`<tr><td>${r.kind==='directory' && r.status!=='mount_boundary'?`<button type="button" class="storage-entry-name" data-relative="${esc(r.relative)}"><span aria-hidden="true">▸ ▱ </span>${esc(r.name)}</button>`:`<span>${r.kind==='link'?'↗':'·'} ${esc(r.name)}</span>`}${r.target?`<small>指向 ${esc(r.target)}</small>`:''}</td><td>${esc(bytes(r.disk_bytes))}<progress class="storage-bar" max="${max}" value="${r.disk_bytes||0}" aria-label="相对当前层最大条目的占用比例"></progress></td><td>${esc(bytes(r.file_bytes??r.logical_bytes))}${r.status==='hardlink'?'<small>此入口不重复计入汇总</small>':''}</td><td>${r.mtime_ns?esc(date(r.mtime_ns/1e6)):'—'}<small>${r.uid!=null?'UID '+esc(r.uid):'所有者待扫描'}</small>${r.observed_at?`<small>补扫 ${esc(date(r.observed_at))}</small>`:''}</td><td>${badge(r.status)}</td></tr>`).join('') || `<tr><td colspan="5" class="storage-empty">${$('storage-file-search').value?'当前已记录的条目中没有匹配结果。':c.listing_complete?'这个目录下没有条目。':'还没有这层目录的完整明细，请点击“完整扫描此目录”。'}</td></tr>`;
     $('storage-page-info').textContent=`已记录 ${view.total} 项 · ${page} / ${Math.max(1,Math.ceil(view.total/100))} 页${c.listing_complete?'':' · 此层清单可能不完整'}`;
     $('storage-prev').disabled=page<=1; $('storage-next').disabled=page*100>=view.total;
     if (running && !$('storage-panel').hidden && location.hash==='#servers') timer=setTimeout(openDirectory,4000);
@@ -81,5 +89,6 @@
   $('storage-copy').onclick=async()=>{try{await navigator.clipboard.writeText(view.root.path+(rel?'/'+rel:''));$('storage-copy').textContent='已复制';setTimeout(()=>$('storage-copy').textContent='复制路径',1500);}catch{$('storage-job').textContent='请选中上方完整路径复制。';}};
   $('storage-scan').onclick=async()=>{ $('storage-scan').disabled=true; try{await api('/api/platform/storage/scan',{method:'POST',headers:{'Content-Type':'application/json','X-Storage-Request':'scan'},body:JSON.stringify({root:chosen,relative:rel})}); await openDirectory();}catch(error){$('storage-job').textContent=error.message;$('storage-scan').disabled=false;} };
   window.addEventListener('hashchange',()=>{if(location.hash!=='#servers')clearTimeout(timer);else if(!$('storage-panel').hidden && chosen)openDirectory();});
+  setInterval(()=>{if(loaded && !$('storage-panel').hidden && location.hash==='#servers' && !document.hidden) refresh();},10000);
   if(new URLSearchParams(location.search).get('storage')==='1')tabs(true);
 })();

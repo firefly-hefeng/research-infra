@@ -77,6 +77,17 @@ def entries_at(path, identity):
         os.close(fd)
 
 
+def tree_entry(path, base, st):
+    rel = path.relative_to(base).as_posix()
+    rel = '' if rel == '.' else rel
+    kind = 'directory' if stat.S_ISDIR(st.st_mode) else 'link' if stat.S_ISLNK(st.st_mode) else 'file' if stat.S_ISREG(st.st_mode) else 'special'
+    return dict(relative=rel, name=path.name, kind=kind, uid=st.st_uid,
+                mtime_ns=st.st_mtime_ns, status='unscanned' if kind == 'directory' else kind,
+                disk_bytes=st.st_blocks * 512 if kind in ('directory', 'file') else 0,
+                logical_bytes=st.st_size if kind == 'file' else 0,
+                listing_complete=False if kind == 'directory' else None)
+
+
 class TreeRecord:
     """Optional bounded metadata detail; aggregate-only project scans stay small."""
 
@@ -85,15 +96,8 @@ class TreeRecord:
         self.rows = {}
 
     def add(self, path, st):
-        rel = path.relative_to(self.path).as_posix()
-        rel = '' if rel == '.' else rel
-        kind = 'directory' if stat.S_ISDIR(st.st_mode) else 'link' if stat.S_ISLNK(st.st_mode) else 'file' if stat.S_ISREG(st.st_mode) else 'special'
-        row = dict(relative=rel, name=path.name, kind=kind, uid=st.st_uid,
-                   mtime_ns=st.st_mtime_ns, status='unscanned' if kind == 'directory' else kind,
-                   disk_bytes=st.st_blocks * 512 if kind in ('directory', 'file') else 0,
-                   logical_bytes=st.st_size if kind == 'file' else 0,
-                   listing_complete=False if kind == 'directory' else None)
-        self.rows[rel] = row
+        row = tree_entry(path, self.path, st)
+        self.rows[row['relative']] = row
         return row
 
     def directory(self, path, status):

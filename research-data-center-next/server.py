@@ -253,7 +253,7 @@ def openapi_document(auth_enabled: bool = False) -> dict:
         '/api/platform/storage': {'get': {'summary': 'Read registered directory snapshots; never scans disks',
             'parameters': [{'name':key,'in':'query','schema':{'type':'string'}} for key in ('root','relative','page','sort','q')],
             'responses': response({'type':'object'})}},
-        '/api/platform/storage/scan': {'post': {'summary': 'Queue a bounded metadata scan of an already registered directory',
+        '/api/platform/storage/scan': {'post': {'summary': 'Queue a complete background metadata scan of an already registered directory',
             'parameters': [{'name':'X-Storage-Request','in':'header','required':True,'schema':{'type':'string','enum':['scan']}}],
             'requestBody': {'required':True,'content':{'application/json':{'schema':{'type':'object','required':['root','relative'],'additionalProperties':False,'properties':{'root':{'type':'string'},'relative':{'type':'string'}}}}}},
             'responses': {'202':{'description':'Queued, already running, or rate-limited existing job'},'400':{'description':'Unknown scope, disabled/offline collector or queue full'},'401':{'description':'Authentication required'},'403':{'description':'Invalid origin or request header'},'503':{'description':'Private job state unavailable'}}}},

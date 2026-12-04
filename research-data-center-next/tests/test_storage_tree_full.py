@@ -1,0 +1,124 @@
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'research-progress-next'))
+from research_weekly.project_storage import entries_at, tree_entry, measure
+import storage_tree as tree
+from storage_tree_full import scan, publish
+from tools.storage_tree_worker import run_once
+
+
+class FullStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base=Path(self.tmp.name).resolve()
+        self.data=self.base/'data';self.data.mkdir()
+        self.state=self.base/'state';self.work=self.base/'work'
+        self.root=dict(node='local',path=str(self.data),projects=[],shared=False,aliases=['local'])
+        self.root['id']=tree.digest('local:'+str(self.data))
+        self.db=self.work/'scan.sqlite3'
+        self.helpers=(entries_at,tree_entry)
+        tree.write(self.state/'settings.json',dict(enabled=True,scan_mode='full',roots=[self.root]))
+        run_once(self.state,'local',measure)
+
+    def finish(self):
+        result=scan(self.db,self.root,'','generation',self.helpers)
+        publish(self.state,self.root,'',self.db,'generation',result)
+        return result
+
+    def view(self,rel='',**kwargs):
+        return tree.directory(self.state,tree.settings(self.state),self.root['id'],rel,**kwargs)
+
+    def test_more_than_old_limit_all_entries_paged_without_truncation(self):
+        for i in range(20005):
+            (self.data/f'{i:05}.txt').touch()
+        result=self.finish()
+        self.assertEqual(result['status'],'complete')
+        self.assertEqual(result['counts']['entries'],20005)
+        self.assertEqual(self.view()['total'],20005)
+        self.assertEqual(len(self.view(page=201)['items']),5)
+        self.assertEqual(self.view(q='20004')['items'][0]['name'],'20004.txt')
+        self.assertFalse(self.db.exists())
+
+    def test_resume_finished_directory_without_rewalking_it(self):
+        (self.data/'nested').mkdir();(self.data/'nested/file').write_bytes(b'abc')
+        first=scan(self.db,self.root,'','generation',self.helpers,stop_after_directories=1)
+        self.assertEqual(first['status'],'running')
+        visited=[]
+        @contextmanager
+        def tracked(path,identity):
+            visited.append(path)
+            with entries_at(path,identity) as result: yield result
+        result=scan(self.db,self.root,'','generation',(tracked,tree_entry))
+        self.assertNotIn(self.data,visited)
+        self.assertEqual(result['current']['logical_bytes'],3)
+        self.assertEqual(result['status'],'complete')
+
+    def test_interrupted_listing_is_retried_without_stale_duplicates(self):
+        (self.data/'old').touch()
+        def stop(progress): raise RuntimeError('simulate process termination after checkpoint')
+        with self.assertRaises(RuntimeError): scan(self.db,self.root,'','generation',self.helpers,stop)
+        (self.data/'old').unlink();(self.data/'new').write_bytes(b'new')
+        result=self.finish()
+        self.assertEqual(result['counts']['files'],1)
+        self.assertEqual([r['name'] for r in self.view()['items']],['new'])
+
+    def test_sparse_hardlinks_and_symlinks_never_duplicate_or_follow(self):
+        with (self.data/'weight').open('wb') as f: f.truncate(128*1024**2)
+        os.link(self.data/'weight',self.data/'alias')
+        (self.data/'outside').symlink_to(self.base,target_is_directory=True)
+        result=self.finish()
+        self.assertEqual(result['current']['logical_bytes'],128*1024**2)
+        self.assertLess(result['current']['disk_bytes'],128*1024**2)
+        self.assertEqual(result['counts']['entries'],3)
+        self.assertEqual({r['status'] for r in self.view()['items']},{'file','hardlink','link'})
+
+    def test_read_error_is_reported_after_other_directories_finish(self):
+        for name in ['allowed','denied']:
+            (self.data/name).mkdir();(self.data/name/'file').write_bytes(b'abc')
+        @contextmanager
+        def partial(path,identity):
+            if path.name=='denied': raise PermissionError('permission fixture')
+            with entries_at(path,identity) as result: yield result
+        result=scan(self.db,self.root,'','generation',(partial,tree_entry))
+        self.assertEqual(result['status'],'partial')
+        self.assertEqual(result['counts']['errors'],1)
+        self.assertEqual(result['current']['logical_bytes'],3)
+        publish(self.state,self.root,'',self.db,'generation',result)
+        self.assertEqual(self.view('allowed')['total'],1)
+        self.assertEqual(self.view('denied')['current']['status'],'unreadable')
+
+    def test_full_job_does_not_expire_or_stop_at_legacy_limit(self):
+        for i in range(3): (self.data/str(i)).touch()
+        job=tree.enqueue(self.state,self.root['id'],'')
+        job['updated_at']='2000-01-01T00:00:00Z'
+        tree.write(self.state/'jobs'/(job['id']+'.json'),job)
+        result=run_once(self.state,'local',measure,limit=1,seconds=0,work_dir=self.work,full_helpers=self.helpers)
+        self.assertEqual(result['status'],'complete')
+        self.assertEqual(result['counts']['files'],3)
+        self.assertEqual(tree.index(self.state)['scan_summary']['complete'],1)
+
+    def test_failed_scan_retains_previous_complete_snapshot(self):
+        self.finish()
+        when=self.view()['observed_at']
+        self.data.rename(self.base/'moved')
+        tree.enqueue(self.state,self.root['id'],'')
+        result=run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers)
+        self.assertEqual(result['scan_status'],'missing')
+        self.assertEqual(self.view()['observed_at'],when)
+
+    def test_checkpoint_cannot_be_reused_for_other_job_or_replaced_root(self):
+        (self.data/'child').mkdir()
+        scan(self.db,self.root,'','generation',self.helpers,stop_after_directories=1)
+        with self.assertRaises(ValueError): scan(self.db,self.root,'','other-generation',self.helpers)
+        self.data.rename(self.base/'old-root');self.data.mkdir()
+        self.assertEqual(scan(self.db,self.root,'','generation',self.helpers)['status'],'changed')
+
+
+if __name__=='__main__': unittest.main()
