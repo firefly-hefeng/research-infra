@@ -58,7 +58,7 @@
     $('storage-scan').textContent=running?'扫描中…':'完整扫描此目录';
     if(job?.mode==='full'){
       const p=job.progress||{};
-      if(job.status==='queued') $('storage-job').textContent='等待完整扫描，服务器将自动处理。';
+      if(job.status==='queued') $('storage-job').textContent=p.scanned_entries?`已记录 ${p.scanned_entries.toLocaleString()} 个条目，检查点已保存，等待自动续扫。`:'等待完整扫描，服务器将自动处理。';
       if(job.status==='running') $('storage-job').textContent=`${({scanning:'正在遍历目录',aggregating:'正在计算容量',indexing:'正在建立查询索引',publishing:'正在发布完整结果'})[p.phase]||'准备扫描'} · 已记录 ${(p.scanned_entries||0).toLocaleString()} 个条目${p.pending_directories!=null?' · '+p.pending_directories+' 个目录待展开':''}`;
       if(job.status==='complete') $('storage-job').textContent=job.scan_status==='complete'?'完整扫描已完成。':`全部可遍历目录已处理，有 ${job.counts?.errors||0} 处读取异常，请查看对应条目。`;
       if(job.status==='failed') $('storage-job').textContent=`扫描未完成：${labels[job.scan_status]||job.message}`;

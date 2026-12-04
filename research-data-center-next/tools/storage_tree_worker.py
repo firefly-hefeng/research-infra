@@ -12,7 +12,7 @@ from storage_tree import (digest, directory, fresh, import_roots, lock, read, re
                           root_for, scope_key, settings, snapshot_path, stamp, write)
 
 
-def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, full_helpers=None):
+def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, full_helpers=None, slice_seconds=None):
     state = Path(state)
     config = settings(state)
     if not config or node not in {r['node'] for r in config['roots']}:
@@ -49,8 +49,10 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
                         job.update(progress=value,updated_at=stamp())
                         write(path,job)
                         write(state/'workers'/(digest(node)+'.json'),dict(node=node,observed_at=stamp()))
-                    result = scan(database,root,rel,job['generation'],full_helpers,notify)
-                    if result['status'] in ('complete','partial'):
+                    result = scan(database,root,rel,job['generation'],full_helpers,notify,yield_seconds=slice_seconds)
+                    if result['status']=='running':
+                        job.update(status='queued',message='检查点已保存，将自动继续完整扫描')
+                    elif result['status'] in ('complete','partial'):
                         publish(state,root,rel,database,job['generation'],result,notify)
                         job.update(status='complete',scan_status=result['status'],message='完整遍历已结束',counts=result['counts'])
                     else:
@@ -105,6 +107,7 @@ def main():
     worker.add_argument('--seconds', type=int, default=40)
     worker.add_argument('--work-dir',type=Path,help='Node-local private checkpoint directory; never use NFS for active SQLite')
     worker.add_argument('--drain',action='store_true',help='Process queued roots sequentially until this node has no pending jobs')
+    worker.add_argument('--slice-seconds',type=int,default=45,help='Yield between directories for fair scheduling; unfinished scans are automatically resumed')
     args = parser.parse_args()
     if args.command == 'import-projects':
         args.state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -130,14 +133,14 @@ def main():
                 total+=1
         print(json.dumps(dict(queued=total)))
         return
-    if not 1 <= args.entry_limit <= 50000 or not 1 <= args.seconds <= 60:
+    if not 1 <= args.entry_limit <= 50000 or not 1 <= args.seconds <= 60 or not 1 <= args.slice_seconds <= 3600:
         parser.error('entry-limit must be 1..50000; seconds must be 1..60')
     sys.path.insert(0, str(args.progress_code.resolve()))
     from research_weekly.project_storage import measure, entries_at, tree_entry
     while True:
         try:
             result = run_once(args.state, args.node, measure, limit=args.entry_limit, seconds=args.seconds,
-                              work_dir=args.work_dir,full_helpers=(entries_at,tree_entry))
+                              work_dir=args.work_dir,full_helpers=(entries_at,tree_entry),slice_seconds=args.slice_seconds)
         except BlockingIOError:
             result = dict(status='busy')
         print(json.dumps(result or dict(status='idle'), ensure_ascii=True),flush=True)

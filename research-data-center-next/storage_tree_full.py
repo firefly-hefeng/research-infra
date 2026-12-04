@@ -78,7 +78,7 @@ def progress(db, phase):
                 pending_directories=db.execute('SELECT COUNT(*) FROM entries WHERE pending>0').fetchone()[0])
 
 
-def scan(database, root, scope, identity, helpers, notify=lambda value: None, *, stop_after_directories=None):
+def scan(database, root, scope, identity, helpers, notify=lambda value: None, *, stop_after_directories=None, yield_seconds=None):
     """Finish the entire scope. A killed process repeats only its unfinished directory.
 
     Directory listing commits every 1,000 entries. Children are never processed
@@ -86,6 +86,7 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
     can safely discard that listing's temporary rows and enumerate it again.
     """
     entries_at, tree_entry = helpers
+    slice_started = time.monotonic()
     base = Path(root['path'])
     start = base / scope
     try:
@@ -166,7 +167,8 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
                        (status, int(status=='complete' and listing_ok), own_issue, current['key']))
             db.commit()
             done += 1
-            if stop_after_directories is not None and done >= stop_after_directories:
+            if ((stop_after_directories is not None and done >= stop_after_directories)
+                    or (yield_seconds is not None and time.monotonic()-slice_started >= yield_seconds)):
                 notify(progress(db,'scanning'))
                 return dict(status='running')
         notify(progress(db,'aggregating'))

@@ -113,6 +113,18 @@ class FullStorageTests(unittest.TestCase):
         self.assertEqual(result['scan_status'],'missing')
         self.assertEqual(self.view()['observed_at'],when)
 
+    def test_time_slice_requeues_same_generation_and_eventually_finishes(self):
+        (self.data/'nested').mkdir();(self.data/'nested/file').write_text('data')
+        original=tree.enqueue(self.state,self.root['id'],'')
+        first=run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers,slice_seconds=0)
+        self.assertEqual(first['status'],'queued')
+        self.assertEqual(first['generation'],original['generation'])
+        self.assertEqual(tree.enqueue(self.state,self.root['id'],'')['generation'],original['generation'])
+        second=run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers)
+        self.assertEqual(second['status'],'complete')
+        self.assertEqual(second['generation'],original['generation'])
+        self.assertEqual(self.view('nested')['items'][0]['name'],'file')
+
     def test_checkpoint_cannot_be_reused_for_other_job_or_replaced_root(self):
         (self.data/'child').mkdir()
         scan(self.db,self.root,'','generation',self.helpers,stop_after_directories=1)
