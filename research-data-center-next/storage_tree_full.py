@@ -79,11 +79,12 @@ def progress(db, phase):
 
 
 def scan(database, root, scope, identity, helpers, notify=lambda value: None, *, stop_after_directories=None, yield_seconds=None):
-    """Finish the entire scope. A killed process repeats only its unfinished directory.
+    """Finish the entire scope, recovering from the last committed checkpoint.
 
-    Directory listing commits every 1,000 entries. Children are never processed
-    until their parent listing is committed, so restarting an interrupted listing
-    can safely discard that listing's temporary rows and enumerate it again.
+    Listings commit every 1,000 entries, completed directories or five seconds.
+    Children are processed only after their parent listing is finished in the
+    same transaction. A committed child therefore always has a committed parent;
+    an interrupted listing can safely discard its temporary direct children.
     """
     entries_at, tree_entry = helpers
     slice_started = time.monotonic()
@@ -120,7 +121,6 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
             # Only staging metadata is discarded, never the scanned files.
             db.execute('DELETE FROM entries WHERE parent=?', (current['key'],))
             db.execute('UPDATE entries SET pending=2 WHERE key=?', (current['key'],))
-            db.commit()
             count = 0
             own_issue = 0
             listing_ok = True
@@ -165,12 +165,17 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
                 own_issue = 1
             db.execute('UPDATE entries SET pending=0,status=?,listing_complete=?,own_issue=? WHERE key=?',
                        (status, int(status=='complete' and listing_ok), own_issue, current['key']))
-            db.commit()
             done += 1
+            if done % 1000 == 0 or time.monotonic() - last > 5:
+                db.commit()
+                notify(progress(db,'scanning'))
+                last = time.monotonic()
             if ((stop_after_directories is not None and done >= stop_after_directories)
                     or (yield_seconds is not None and time.monotonic()-slice_started >= yield_seconds)):
+                db.commit()
                 notify(progress(db,'scanning'))
                 return dict(status='running')
+        db.commit()
         notify(progress(db,'aggregating'))
         # Deterministic inode deduplication is performed after complete traversal,
         # so a resumed directory cannot accidentally reserve an absent hardlink.

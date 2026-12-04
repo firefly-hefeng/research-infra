@@ -79,6 +79,24 @@ class FullStorageTests(unittest.TestCase):
         self.assertEqual(result['counts']['entries'],3)
         self.assertEqual({r['status'] for r in self.view()['items']},{'file','hardlink','link'})
 
+    def test_uncommitted_parent_and_children_recover_together(self):
+        for name in ['a','b']:
+            (self.data/name).mkdir();(self.data/name/'file').write_text(name)
+        visited=[]
+        @contextmanager
+        def interrupted(path,identity):
+            visited.append(path)
+            if len(visited)==3: raise RuntimeError('termination before next batch commit')
+            with entries_at(path,identity) as result:yield result
+        with self.assertRaises(RuntimeError):
+            scan(self.db,self.root,'','generation',(interrupted,tree_entry))
+        result=self.finish()
+        self.assertEqual(result['counts']['entries'],4)
+        self.assertEqual(result['counts']['files'],2)
+        self.assertEqual(result['current']['logical_bytes'],2)
+        for name in ['a','b']:
+            self.assertEqual(self.view(name)['items'][0]['name'],'file')
+
     def test_read_error_is_reported_after_other_directories_finish(self):
         for name in ['allowed','denied']:
             (self.data/name).mkdir();(self.data/name/'file').write_bytes(b'abc')
