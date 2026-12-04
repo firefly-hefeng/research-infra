@@ -1,9 +1,14 @@
 [Unit]
-Description=Update project cards hourly from the latest imported snapshots
+Description=Check the anchored three-day project-card schedule at 04:00 Beijing time
 
 [Timer]
-OnCalendar=hourly
-Persistent=true
+# Daily checks preserve a true three-day interval across month and year boundaries.
+# The service runs only on dates anchored to 2026-12-05, never on intervening days.
+OnCalendar=*-*-* 04:00:00 Asia/Shanghai
+AccuracySec=1s
+RandomizedDelaySec=0
+# A missed overnight run must not be replayed during daytime after a reboot.
+Persistent=false
 
 [Install]
 WantedBy=timers.target
