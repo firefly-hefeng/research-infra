@@ -31,7 +31,8 @@ const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:
           }
           return route.fulfill({json:{catalogue_revision:revision,can_manage:canManage,items:[{target_type:'direction',target_id:'d',name:'测试方向',automatic:content,manual},{target_type:'project',target_id:'p',name:'测试项目',automatic:content,manual:null}]}});
         }
-        return route.fulfill({json:{members:[]}});
+        if(p.startsWith('/progress/api/')) return route.fulfill({json:{members:[]}});
+        return route.fulfill({status:404,body:''});
       });
       await page.goto(base+'#research?direction=d');
       const summary=page.locator('.rr-algorithm-summary').first();

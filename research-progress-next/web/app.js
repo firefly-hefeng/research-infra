@@ -281,7 +281,7 @@ function renderMembers(doc) {
       const provenance = node('p', undefined, 'record-source');
       provenance.append(node('span', `来源 ${doc.week} 周报${source}`));
       const original = node('a', '阅读周报正文与原件', 'text-link member-report-link');
-      original.href = '#team?' + new URLSearchParams({week:doc.week, member:person.id, report:'weekly'});
+      original.href = teamActivity.weekRoute(doc.week,person.id,true);
       provenance.append(original);
       card.append(provenance);
       grid.append(card);
@@ -428,19 +428,34 @@ async function loadKnowledge(article) {
   }
   reader.hidden = false;
 }
-const contentsMenu = $('team-contents');
+const teamPages = $('team-pages');
 const inventoryJump = $('inventory-jump');
-const sectionHeadings = new Map([['weekly','weekly-heading'], ['daily','activity-heading'],
-  ['digest','digest-heading'], ['inventory','inventory-heading'], ['highlights','team-highlights']]);
+const sectionHeadings = new Map([['digest','digest-heading'], ['projects','hierarchy-board'],
+  ['inventory','inventory-heading'], ['highlights','team-highlights']]);
+function teamPage(params) {
+  const section = params.get('section');
+  if (params.has('date')) return 'daily';
+  if (params.get('report') === 'weekly') return 'weekly';
+  if (['weekly','daily','inventory'].includes(section)) return section;
+  if (section) return 'overview';
+  if (params.has('daily_week') && !params.has('week')) return 'daily';
+  return params.has('week') || params.has('member') ? 'weekly' : 'overview';
+}
 function goToSection(key) {
   if (!sectionHeadings.has(key)) return;
   const heading = $(sectionHeadings.get(key));
   if (!heading) return;
-  if (key === 'daily') $('activity-records').open = true;
+  if (key === 'highlights') $('project-highlights').open = true;
   heading.focus({preventScroll:true});
   heading.scrollIntoView({block:'start'});
 }
-function updateContentsLinks(params) {
+function showTeamPage(page,params) {
+  $('project-highlights').open = params.get('section') === 'highlights';
+  $('progress-overview').hidden = page !== 'overview';
+  $('overview-links').hidden = $('hierarchy-date').hidden = $('hierarchy-refresh').hidden = page !== 'overview';
+  $('weekly-progress').hidden = page !== 'weekly';
+  $('activity-records').hidden = page !== 'daily';
+  $('team-inventory').hidden = page !== 'inventory';
   const context = new URLSearchParams(params);
   if (context.has('date') && !context.has('daily_week')) {
     if (context.has('week')) context.set('daily_week', context.get('week'));
@@ -450,31 +465,20 @@ function updateContentsLinks(params) {
   }
   context.delete('report');
   context.delete('date');
-  for (const link of [...contentsMenu.querySelectorAll('a'), inventoryJump]) {
+  for (const link of [...teamPages.querySelectorAll('a'), inventoryJump, ...document.querySelectorAll('.overview-sections a')]) {
     const key = new URLSearchParams(link.hash.split('?')[1]).get('section');
     context.set('section',key);
     link.hash = 'team?' + context;
+    if (link.dataset.teamPage || link === inventoryJump) {
+      if (key === page) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
   }
 }
-function followSectionLink(event) {
+document.querySelector('.overview-sections').addEventListener('click',event=>{
   const link = event.target.closest('a');
   if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  contentsMenu.open = false;
   if (link.hash === location.hash) goToSection(new URLSearchParams(link.hash.split('?')[1]).get('section'));
-}
-contentsMenu.addEventListener('click', followSectionLink);
-inventoryJump.addEventListener('click', followSectionLink);
-contentsMenu.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && contentsMenu.open) {
-    contentsMenu.open = false;
-    contentsMenu.querySelector('summary').focus();
-  }
-});
-document.addEventListener('click', event => {
-  if (contentsMenu.open && !contentsMenu.contains(event.target)) contentsMenu.open = false;
-});
-contentsMenu.addEventListener('focusout', event => {
-  if (!contentsMenu.contains(event.relatedTarget)) contentsMenu.open = false;
 });
 let lastTeamHash = '#team';
 async function renderRoute() {
@@ -505,14 +509,17 @@ async function renderRoute() {
   try {
     if (view === 'team') {
       lastTeamHash = location.hash || '#team';
-      $('team-highlights').hidden = params.get('section') !== 'highlights';
-      updateContentsLinks(params);
-      const [activity] = await Promise.all([teamActivity.open(params), teamHierarchy.open(false,params.get('q') || '')]);
+      const page = teamPage(params);
+      showTeamPage(page,params);
+      const activity = teamActivity.open(params,page);
+      if (page === 'overview') await teamHierarchy.open(false,params.get('q') || '');
+      if (page === 'inventory') await teamInventory.load();
+      const result = await activity;
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
-      selectedMember = teamActivity.weeklyMember() || undefined;
-      const archive = loadTeam(activity?.week ?? params.get('week'));
-      if (!params.has('report') && !params.has('date')) goToSection(params.get('section'));
-      await archive;
+      if (page === 'weekly') {
+        selectedMember = teamActivity.weeklyMember() || undefined;
+        await loadTeam(result?.week ?? params.get('week'));
+      } else if (page !== 'daily') goToSection(params.get('q') && page==='overview' ? 'projects' : params.get('section'));
     }
     if (view === 'project') await projectDetail.open(params, lastTeamHash);
     if (view === 'research') {

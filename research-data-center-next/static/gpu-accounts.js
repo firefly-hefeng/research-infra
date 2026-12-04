@@ -6,6 +6,46 @@
     timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short",
   });
 
+  function isCurrent(server) {
+    return server.stale === false && readableStatuses.has(server.status)
+      && Number.isFinite(Date.parse(server.last_success_at || server.observed_at));
+  }
+
+  function gpuActivity(gpu) {
+    if (gpu.processes?.length || gpu.processes_omitted > 0 || gpu.memory_used_bytes > 0 || gpu.utilization_percent > 0) return "busy";
+    if (Array.isArray(gpu.processes) && gpu.processes_omitted === 0 && gpu.memory_used_bytes === 0 && gpu.utilization_percent === 0) return "idle";
+    return "unknown";
+  }
+
+  function clusterSummary(servers) {
+    const current = servers.filter(server => isCurrent(server) && Array.isArray(server.gpus));
+    const cluster = {nodes: current.length, cards: 0, idle: 0, unknown: 0, processes: 0,
+      memoryCards: 0, used: 0, capacity: 0, incompleteProcesses: current.length < servers.length};
+    for (const node of current) {
+      const pids = new Set();
+      for (const gpu of node.gpus) {
+        cluster.cards++;
+        const activity = gpuActivity(gpu);
+        if (activity === "idle") cluster.idle++;
+        if (activity === "unknown") cluster.unknown++;
+        if (Number.isFinite(gpu.memory_used_bytes) && gpu.memory_used_bytes >= 0
+            && Number.isFinite(gpu.memory_total_bytes) && gpu.memory_total_bytes > 0
+            && gpu.memory_used_bytes <= gpu.memory_total_bytes) {
+          cluster.used += gpu.memory_used_bytes;
+          cluster.capacity += gpu.memory_total_bytes;
+          cluster.memoryCards++;
+        }
+        if (!Array.isArray(gpu.processes) || gpu.processes_omitted !== 0) cluster.incompleteProcesses = true;
+        for (const proc of gpu.processes || []) {
+          if (Number.isInteger(proc.pid) && proc.pid > 0) pids.add(proc.pid);
+          else cluster.incompleteProcesses = true;
+        }
+      }
+      cluster.processes += pids.size;
+    }
+    return cluster;
+  }
+
   function bytes(value) {
     if (!Number.isFinite(value) || value < 0) return "未记录";
     if (value === 0) return "0 B";
@@ -22,7 +62,7 @@
     for (const server of snapshot.servers || []) {
       const observed = Date.parse(server.last_success_at || server.observed_at);
       const when = Number.isFinite(observed) ? timestamp.format(observed) : "";
-      const current = server.stale === false && readableStatuses.has(server.status) && Boolean(when);
+      const current = isCurrent(server);
       const accounts = current ? live : new Map();
       const node = {
         id: server.id, name: server.name || server.id, status: server.status, current, when,
@@ -134,7 +174,7 @@
     const fragment = document.createDocumentFragment();
     const columns = el("div", undefined, "gpu-account-columns");
     columns.setAttribute("aria-hidden", "true");
-    for (const label of ["服务器登录名", "涉及显卡", "进程数", "已观测显存"]) columns.append(el("span", label));
+    for (const label of ["成员账号", "占用 GPU", "已观测显存", "所在节点", "当前任务"]) columns.append(el("span", label));
     fragment.append(columns);
     const largest = rows[0].memory;
     for (const account of rows) {
@@ -151,8 +191,11 @@
         meter.setAttribute("aria-hidden", "true");
         memory.append(meter);
       }
-      summary.append(el("strong", account.name), el("span", account.cards.size + " 张卡"),
-        el("span", account.pids.size + " 个进程"), memory);
+      const servers = [...new Set(account.tasks.map(task => task.server))].join("、");
+      const jobs = [...new Set(account.tasks.map(({process}) => process.job || process.process).filter(Boolean))];
+      const tasks = el("span", jobs[0] || "未记录", "account-jobs");
+      tasks.append(el("small", account.pids.size + " 个进程"));
+      summary.append(el("strong", account.name), el("span", account.cards.size + " 张卡"), memory, el("span", servers, "account-nodes"), tasks);
       row.append(summary);
       // Restore expanded content before insertion so a refresh preserves the reading position.
       if (open.has(row.dataset.accountKey)) {
@@ -216,5 +259,5 @@
     }
   }
 
-  window.GPUAccounts = {summarize, render};
+  window.GPUAccounts = {summarize, render, isCurrent, gpuActivity, clusterSummary};
 })();

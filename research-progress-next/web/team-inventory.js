@@ -236,8 +236,7 @@ window.teamInventory = (() => {
   }
   function onTeam() {
     if (!mount) return;
-    if (['', 'team'].includes(location.hash.slice(1).split('?')[0])) load().catch(() => {});
-    else if (el('dialog[open]')) el('dialog').close();
+    if (el('dialog[open]')) el('dialog').close();
   }
   document.addEventListener('DOMContentLoaded', onTeam);
   window.addEventListener('hashchange', onTeam);

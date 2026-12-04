@@ -71,12 +71,6 @@ a.activity-weekly-entry[aria-current] strong { color: var(--accent-dark); }
 .activity-selected-report { padding: 23px; margin-block: 18px; background: var(--surface); border-left: 3px solid var(--accent); overflow-wrap: anywhere; }
 .activity-selected-report h3 { font-size: clamp(19px, 2.4vw, 26px); letter-spacing: -.02em; margin-bottom: 13px; }
 .activity-selected-report > p { margin-bottom: 10px; }
-#activity-records > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; cursor: pointer; list-style: none; }
-#activity-records > summary::-webkit-details-marker { display: none; }
-#activity-records > summary::after { content: "＋"; color: var(--accent-dark); grid-column: 2; grid-row: 1; align-self: start; font-size: 21px; }
-#activity-records[open] > summary::after { content: "−"; }
-#activity-records > summary h2 { padding: 0; }
-#activity-records:not([open]) > :not(summary) { display: none; }
 @media (max-width: 620px) {
   .progress-period-controls .activity-filter { margin-left: 0; }
   #activity-grid { gap: 0; }

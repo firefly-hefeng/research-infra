@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090f18"><title>文献管理 · 科研工作台</title>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#ffffff"><title>文献管理 · 科研工作台</title>
   <script src="/workspace-navigation.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23232931'/%3E%3Cpath d='M16 9Q11 6 5 8v16q6-2 11 1 5-3 11-1V8q-6-2-11 1v16' fill='none' stroke='white' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=0090b98d1772"><link rel="stylesheet" href="./graph.css?v=5cbbb0219171">
-  <link rel="stylesheet" href="./community.css?v=de008f616037"><link rel="stylesheet" href="./vendor/katex/katex.min.css?v=717bc9ae7853"><link rel="stylesheet" href="./lens.css?v=7c1ed6407939"><link rel="stylesheet" href="./screening.css?v=f96b61214075">
-  <link rel="stylesheet" href="./literature-shell.css?v=1f429f99800d"><link rel="stylesheet" href="./discovery-design.css?v=e12e1a81635a"><link rel="stylesheet" href="./catalog-design.css?v=aefe64865522">
+  <link rel="stylesheet" href="./style.css?v=cf22d824b64e"><link rel="stylesheet" href="./graph.css?v=5cbbb0219171">
+  <link rel="stylesheet" href="./community.css?v=de008f616037"><link rel="stylesheet" href="./vendor/katex/katex.min.css?v=717bc9ae7853"><link rel="stylesheet" href="./lens.css?v=eef2cc1e6fbf"><link rel="stylesheet" href="./screening.css?v=5cbcd63a1666">
+  <link rel="stylesheet" href="./literature-shell.css?v=e5fe466606cf"><link rel="stylesheet" href="./discovery-design.css?v=72611db4fa25"><link rel="stylesheet" href="./catalog-design.css?v=0bd82ec69c5b">
 </head>
 <body>
 <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -31,14 +31,14 @@
 <symbol id="icon-file" viewBox="0 0 24 24"><path d="M14 2H5v20h14V9l-5-7Zm0 0v7h5M7 14h8M7 18h6"/></symbol></defs></svg>
 <a class="skip-link" href="#main">跳至主要内容</a>
 <aside class="sidebar" aria-label="主导航">
-  <a class="brand" href="/#overview" aria-label="科研工作台首页"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg></span><span>科研工作台<small>SOUNEX LAB</small></span></a>
+  <a class="brand" href="/#overview" aria-label="科研工作台首页"><svg class="brand-mark icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2" stroke-width="2.3"/><rect x="2" y="12" width="5" height="9" rx="2" fill="currentColor" stroke="none"/><rect x="17" y="12" width="5" height="9" rx="2" fill="currentColor" stroke="none"/></svg><span>SOUNEX LAB</span></a>
   <nav class="platform-navigation" aria-label="科研工作区">
     <a class="nav-link" href="/#overview"><svg class="icon" aria-hidden="true"><use href="#icon-grid"/></svg>工作台</a>
     <a class="nav-link" href="/#data-platform"><svg class="icon" aria-hidden="true"><use href="#icon-database"/></svg>数据管理</a>
     <a class="nav-link" href="/#progress/team"><svg class="icon" aria-hidden="true"><use href="#icon-chart"/></svg>团队进度</a>
     <a class="nav-link active" href="./#discover" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>文献管理</a>
     <a class="nav-link" href="/#servers"><svg class="icon" aria-hidden="true"><use href="#icon-server"/></svg>服务器资源</a>
-    <a class="nav-link" href="/#documents"><svg class="icon" aria-hidden="true"><use href="#icon-file"/></svg>原点文档</a>
+    <a class="nav-link" href="/#documents"><svg class="icon" aria-hidden="true"><use href="#icon-file"/></svg>文档中心</a>
   </nav>
   <nav class="navigation-secondary" aria-label="文献快捷入口"><a href="#discover">发现文献</a><a href="#catalog">全部文献</a><a href="#screen">文献初筛</a><a href="#graph">文献图谱</a><a id="nav-workspace-secondary" href="#workspace" hidden>整理工作区</a></nav>
   <div class="sidebar-bottom"><a class="nav-link" href="/#documents"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>如何使用</a></div>
@@ -46,7 +46,7 @@
 <div class="workspace">
   <header class="topbar"><div class="breadcrumb">守忆科技 <span>/</span> <b>文献管理</b></div><div class="topbar-right"><a href="/progress/#daily">写日报</a><a href="/progress/#upload">交周报</a><button id="refresh" class="icon-button" aria-label="刷新论文库" title="刷新论文库"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg></button></div></header>
   <main id="main" class="paper-module" tabindex="-1">
-    <header class="module-header"><div><h1>文献管理</h1><p>按研究方向查找文献与阅读原文。</p></div><div class="actions"><a id="management-link" class="text-button" href="./manage#workspace" target="_top">管理</a><a id="public-library-link" class="text-button" href="./" hidden>返回文献库</a><button id="guide-button" hidden class="secondary"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>添加论文</button><button id="settings-button" hidden class="text-button"><svg class="icon" aria-hidden="true"><use href="#icon-settings"/></svg>整理设置</button></div></header>
+    <header class="module-header"><div><h1>文献管理</h1></div><div class="actions"><a id="management-link" class="text-button" href="./manage#workspace" target="_top">管理</a><a id="public-library-link" class="text-button" href="./" hidden>返回文献库</a><button id="guide-button" hidden class="secondary"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>添加论文</button><button id="settings-button" hidden class="text-button"><svg class="icon" aria-hidden="true"><use href="#icon-settings"/></svg>整理设置</button></div></header>
     <nav class="library-tabs" aria-label="文献工作区">
       <a id="nav-discover" href="#discover" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#icon-grid"/></svg>发现文献</a>
       <a id="nav-catalog" href="#catalog"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>全部文献 <span id="nav-all-count">0</span></a>
@@ -55,7 +55,6 @@
       <a id="nav-favorites" href="#favorites"><svg class="icon" aria-hidden="true"><use href="#icon-star"/></svg>我的收藏 <span id="nav-favorite-count">0</span></a>
       <a id="nav-workspace" hidden href="#workspace"><svg class="icon" aria-hidden="true"><use href="#icon-folder"/></svg>整理工作区 <span id="nav-pending-count">0</span></a>
     </nav>
-    <div class="module-summary" aria-label="论文库统计"><span>已收录 <strong id="stat-ready">0</strong></span><a href="#categories">研究分类 <strong id="stat-categories">0</strong></a><span>主题标签 <strong id="stat-tags">0</strong></span><span id="pending-stat" hidden>待整理 <strong id="stat-pending">0</strong></span></div>
   <div class="papers-notice" id="papers-notice"><p role="status" id="papers-status">正在读取文献库。</p><button id="retry-papers" class="secondary" type="button" hidden>重试读取</button></div>
   <section id="graph-view" aria-labelledby="graph-title" hidden>
     <header class="graph-heading"><h2 id="graph-title" tabindex="-1">文献图谱</h2><p id="graph-count" aria-live="polite"></p></header>
@@ -84,7 +83,7 @@
       <div id="recommended-papers" class="cards recommendation-grid" aria-live="polite"><div class="empty"><h3>正在加载推荐论文</h3><p>论文信息加载完成后将在这里展示。</p></div></div>
     </section>
     <section id="categories" class="category-section" aria-labelledby="categories-title">
-      <div class="discovery-heading"><div><h2 id="categories-title">研究分类 <span id="category-count">0</span></h2><p>按现有研究方向整理</p></div><a class="text-button" href="#catalog">全部文献</a></div>
+      <div class="discovery-heading"><div><h2 id="categories-title">研究分类 <span id="category-count">0</span></h2></div><a class="text-button" href="#catalog">全部文献</a></div>
       <div id="category-grid" class="category-grid" aria-live="polite"><div class="empty"><h3>正在加载研究分类</h3><p>分类来自论文库中已有的论文信息。</p></div></div>
     </section>
   </section>
@@ -112,6 +111,7 @@
     <section id="screen-view" class="screen-view" aria-labelledby="screen-title" hidden><h2 id="screen-title" tabindex="-1">文献初筛 Agent</h2></section>
     <section id="management" class="management-workspace" aria-labelledby="workspace-title" hidden>
       <div class="workspace-heading"><div><h2 id="workspace-title">整理工作区</h2><p>检查待整理文件、查看处理记录和配置整理方式。</p></div><span id="management-count">0 篇待处理</span></div>
+      <div class="module-summary" aria-label="论文库统计"><span>已收录 <strong id="stat-ready">0</strong></span><a href="#categories">研究分类 <strong id="stat-categories">0</strong></a><span>主题标签 <strong id="stat-tags">0</strong></span><span id="pending-stat" hidden>待整理 <strong id="stat-pending">0</strong></span></div>
       <div class="agent-state"><strong><i></i><span id="agent-label">整理通道未配置</span></strong><span id="agent-caption">自动调度未启用</span><button id="workspace-settings" class="text-button">配置整理通道</button></div>
   <div class="management-row">
     <section id="inbox-view" class="management-panel" aria-labelledby="inbox-title"><div class="section-line"><h2 id="inbox-title">待整理区 <span id="inbox-count">0</span></h2><div class="actions"><button id="scan" class="secondary">扫描新文件</button><button id="run" class="primary">开始整理</button></div></div><p class="panel-hint">将 PDF 放入此目录，完成复制后扫描。</p><code id="inbox-path"></code><div id="inbox-list"></div></section>

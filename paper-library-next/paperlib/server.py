@@ -171,6 +171,8 @@ def serve(library, host='127.0.0.1', port=4186):
                 return
             if path == '/api/community' or path.startswith('/api/community/'):
                 community.handle(self, method, path, urlsplit(self.path).query)
+            elif path == '/api/home' and method == 'GET':
+                self.json(community.store.home())
             elif path == '/api/graph' and method == 'GET':
                 self.json(literature_graph(library.papers()))
             elif path in ('/api/catalog', '/api/state') and method == 'GET':

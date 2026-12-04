@@ -22,6 +22,7 @@ const teamActivity = (() => {
   }
   function weekRoute(week, member = scopes.weekly.filter.member, detail = false) {
     const query = currentQuery();
+    query.set('section','weekly');
     if (week) query.set('week',week); else query.delete('week');
     if (member) query.set('member',member); else query.delete('member');
     if (detail) query.set('report','weekly');
@@ -29,6 +30,7 @@ const teamActivity = (() => {
   }
   function dailyRoute(week, member = scopes.daily.filter.member, date) {
     const query = currentQuery();
+    query.set('section','daily');
     if (week) query.set('daily_week',week);
     query.set('daily_member',member || '');
     if (date) query.set('date',date);
@@ -258,18 +260,23 @@ const teamActivity = (() => {
     }
   }
   function stop(){active=false;scopes.weekly.epoch++;scopes.daily.epoch++;clearInterval(timer);progressDigest.stop();}
-  function open(query) {
-    stop();active=true;const legacyDaily=query.has('date')&&!query.has('daily_week'),previousDaily=scopes.daily.filter;
+  function open(query,page) {
+    stop();
+    if (page==='inventory') return;
+    active=page;
+    const legacyDaily=query.has('date')&&!query.has('daily_week'),previousDaily=scopes.daily.filter;
     scopes.weekly.filter={week:legacyDaily?(scopes.weekly.state?.week||scopes.weekly.filter.week):query.get('week')||'',member:legacyDaily?scopes.weekly.filter.member:query.get('member')||''};
     scopes.daily.filter={week:query.get('daily_week')||(legacyDaily?query.get('week'):'')||scopes.daily.state?.week||'',
       member:query.has('daily_member')?query.get('daily_member'):legacyDaily?query.get('member')||'':previousDaily.member,date:query.get('date')||''};
     focusKind=query.get('report')==='weekly'?'weekly':query.has('date')?'daily':null;
-    if(query.has('date'))$('activity-records').open=true;
     if(query.get('report')==='weekly')$('weekly-archive').open=false;
-    refreshScope('daily');progressDigest.start();
-    timer=setInterval(()=>{if(progressPageVisible())refreshAll();},30000);return refreshScope('weekly',false);
+    timer=setInterval(()=>{if(progressPageVisible())refreshAll();},30000);
+    return page==='overview' ? progressDigest.start() : refreshScope(page,false);
   }
-  function refreshAll(){return Promise.all([refreshScope('weekly'),refreshScope('daily'),progressDigest.refresh()]);}
+  function refreshAll(){
+    if (active==='overview') return progressDigest.refresh();
+    if (active) return refreshScope(active);
+  }
   for(const kind of ['weekly','daily']) {
     const prefix=kind==='weekly'?'activity':'daily';$(prefix+'-prev').onclick=()=>adjacent(kind,-1);$(prefix+'-next').onclick=()=>adjacent(kind,1);
     $(prefix+'-current').onclick=()=>{

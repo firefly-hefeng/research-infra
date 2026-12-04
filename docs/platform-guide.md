@@ -12,7 +12,7 @@
 | 团队进展 | 先读团队概览，再按成员和日期、周次查日报与周报。[团队进展](https://rmp.wuwangwo.top/progress/#team) | 依据署名报告、实验记录和原件。日报先选日期与成员，周报先选周次。文件格式、附件和大小限制以生产页面为准。 |
 | 方向与方法 | 按研究问题查已尝试的方法、对照、结果和联系人。[方向与方法](https://rmp.wuwangwo.top/progress/direction-methods) | 同题、同评测条件下才排列效果。建议负责人、项目联系人与正式负责人分别标注，方便成员复核。 |
 | 文献 | 按题录、分类和主题发现文献，从导读回查原文。[文献库](https://rmp.wuwangwo.top/papers/) | 作者关键词与整理标签有各自字段。引文可回查 PDF 页，摘要、全文和局部阅读的证据范围分别标注。 |
-| 原点文档与算力 | 查研究路线、周会或共享文书，查看已保存的服务器和 GPU 观察记录。[原点文档](https://rmp.wuwangwo.top/#documents) · [服务器资源](https://rmp.wuwangwo.top/servers) | 飞书正文和附件沿用成员的原件权限；算力信息查看观察时间、覆盖窗口和缺测。 |
+| 文档中心与算力 | 查研究路线、周会或共享文书，查看已保存的服务器和 GPU 观察记录。[文档中心](https://rmp.wuwangwo.top/#documents) · [服务器资源](https://rmp.wuwangwo.top/servers) | 飞书正文和附件沿用成员的原件权限；算力信息查看观察时间、覆盖窗口和缺测。 |
 
 ## Agent 如何接手
 

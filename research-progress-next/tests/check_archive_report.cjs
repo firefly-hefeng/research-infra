@@ -102,9 +102,12 @@ async function main(){
       // Archive links use the existing route, while the independent daily reading scope survives.
       await page.locator('#team-reader .member-report-link').first().click();
       await page.locator('#activity-weekly-list [data-member="alpha"] dd').getByText('成员原始周报正文，保留与归档摘要的区别。',{exact:true}).waitFor();
-      assert.match(await page.locator('#daily-week').innerText(),/2026-W46/);
-      assert.equal(await page.locator('#daily-member-filter').inputValue(),'beta');
       assert.equal(await page.locator('#activity-weekly-list [data-member="alpha"] a[download]').count(),1);
+      await page.getByRole('navigation',{name:'进度总览分页'}).getByRole('link',{name:'成员日报'}).click();
+      await page.locator('#daily-week').getByText(/2026-W46/).waitFor();
+      await page.reload();
+      await page.locator('#daily-week').getByText(/2026-W46/).waitFor();
+      assert.equal(await page.locator('#daily-member-filter').inputValue(),'beta');
       await page.evaluate(()=>{location.hash='#team?week=2026-W44&daily_week=2026-W46&daily_member=beta';});
       await page.locator('#team-reader .member-panel > .empty').waitFor({state:'attached'});
       await page.locator('#weekly-archive').evaluate(item=>item.open=true);

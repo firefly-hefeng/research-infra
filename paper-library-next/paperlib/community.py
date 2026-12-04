@@ -8,7 +8,8 @@ import threading
 import time
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -371,6 +372,10 @@ def _age_weight(seconds):
     return 2 ** (-max(0, seconds - 72 * 3600) / (72 * 3600))
 
 
+def _new_paper_bonus(created, stamp):
+    return 0.45 if created is not None and 0 <= stamp - created <= 48 * 3600 else 0
+
+
 RESTRICTED_MEMBERSHIP = '按照已核对的文献资料归入本专题'
 
 
@@ -491,6 +496,68 @@ class Community:
                     return item
         raise ValueError('该分类不存在或已归档')
 
+    def home(self):
+        """Three team picks, or the most recently catalogued titles when no pick qualifies."""
+        stamp = time.time()
+        local = datetime.fromtimestamp(stamp, ZoneInfo('Asia/Shanghai'))
+        week_start = (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        iso = local.isocalendar()
+        visible = '''SELECT p.id, p.created FROM papers p WHERE p.card IS NOT NULL
+                     OR EXISTS (SELECT 1 FROM bibliographic_imports b WHERE b.paper_id=p.id)'''
+        with self.library.db() as db:
+            db.execute('BEGIN')
+            db.create_function('home_timestamp', 1, _timestamp)
+            week = db.execute(f'''
+                WITH visible AS ({visible}), dated AS (SELECT id, home_timestamp(created) AS added FROM visible)
+                SELECT CASE WHEN count(added)=count(*) THEN count(CASE WHEN added BETWEEN :start AND :now THEN 1 END)
+                       END AS new_count,
+                       count(CASE WHEN EXISTS (
+                           SELECT 1 FROM paper_stars s WHERE s.paper_id=dated.id AND s.active=1
+                           AND s.first_starred_at BETWEEN :start AND :now
+                       ) THEN 1 END) AS recommended_count
+                FROM dated
+            ''', {'start': week_start.timestamp(), 'now': stamp}).fetchone()
+            db.create_function('home_star_weight', 1, lambda first: _age_weight(stamp - first))
+            db.create_function('home_fresh_bonus', 1, lambda created: _new_paper_bonus(_timestamp(created), stamp))
+            ranked = db.execute(f'''
+                WITH visible AS ({visible}), votes AS (
+                    SELECT paper_id, count(*) AS stars, sum(home_star_weight(first_starred_at)) AS weight
+                    FROM paper_stars WHERE active=1 GROUP BY paper_id
+                ), catalogued AS (
+                    SELECT p.id, p.created, coalesce(v.stars, 0) AS stars,
+                           coalesce(v.weight, 0) + home_fresh_bonus(p.created) AS score
+                    FROM visible p LEFT JOIN votes v ON v.paper_id=p.id
+                ), ranked AS (
+                    SELECT *, stars > 0 AND score >= 0.35 AS recommended FROM catalogued
+                )
+                SELECT * FROM ranked
+                ORDER BY recommended DESC, CASE WHEN recommended THEN score END DESC,
+                         CASE WHEN recommended THEN stars END DESC, julianday(created) DESC, id
+            ''')
+            items = []
+            mode = 'recent'
+            for row in ranked:
+                choice = 'recommended' if row['recommended'] else 'recent'
+                if items and choice != mode:
+                    break
+                if choice == 'recent' and _timestamp(row['created']) is None:
+                    continue
+                # Decode only shortlisted card/bibliography rows. Insights, PDFs and member notes are never read.
+                meta = db.execute('''SELECT p.card, b.metadata FROM papers p
+                                     LEFT JOIN bibliographic_imports b ON b.paper_id=p.id WHERE p.id=?''',
+                                  (row['id'],)).fetchone()
+                title = ''
+                for raw in meta:
+                    title = (json.loads(raw).get('title') or '').strip() if raw else ''
+                    if title:
+                        break
+                if title:
+                    mode = choice
+                    items.append(dict(id=row['id'], title=title, stars=row['stars'], created=row['created']))
+                    if len(items) == 3:
+                        break
+        return {'mode': mode, 'items': items, 'week': {'id': f'{iso.year:04d}-W{iso.week:02d}', **dict(week)}}
+
     def snapshot(self, subject=''):
         stamp = time.time()
         live_terms, live_phrases = _fetch_direction_terms()
@@ -516,12 +583,12 @@ class Community:
                 meta = _metadata(record)
                 pid = record['id']
                 created = _timestamp(record['created'])
-                fresh = created is not None and 0 <= stamp - created <= 48 * 3600
+                bonus = _new_paper_bonus(created, stamp)
                 memberships = _visible_memberships(meta, links.get(pid, []), archived)
                 papers[pid] = dict(folders=memberships,
                                    legacy_tags=[meta['category']] if meta['category'] else [], stars=0, starred=False,
-                                   note='', recommendation='', recommender='', tags=[], score=0.45 if fresh else 0,
-                                   fresh=fresh, created_age_days=(stamp - created) / 86400 if created is not None else None,
+                                   note='', recommendation='', recommender='', tags=[], score=bonus,
+                                   fresh=bool(bonus), created_age_days=(stamp - created) / 86400 if created is not None else None,
                                    star_ages_days=[])
                 clean_tags = _paper_clean_tags(meta)
                 fids = [link['id'] for link in memberships]

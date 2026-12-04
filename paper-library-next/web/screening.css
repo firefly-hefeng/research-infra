@@ -7,29 +7,7 @@
   white-space: nowrap;
 }
 
-#screen-view {
-  --background: #f7f7f6;
-  --foreground: #22252a;
-  --card: #ffffff;
-  --primary: #27292e;
-  --primary-foreground: #ffffff;
-  --secondary: #f0f1f2;
-  --muted-foreground: #62676d;
-  --border: #dedfe1;
-  --link: #285676;
-  --success: #13795b;
-  --paper: var(--card);
-  --ink: var(--foreground);
-  --muted: var(--muted-foreground);
-  --line: var(--border);
-  --bg: var(--background);
-  --accent: var(--primary);
-  --accent-dark: var(--primary);
-  --accent-hover: #111318;
-  --soft: var(--secondary);
-  --surface-subtle: #f6f6f5;
-  --literature-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", SimSun, serif;
-}
+/* The shell supplies the same reading and form colors as the catalog. */
 
 .screen-view {
   display: grid;
@@ -47,7 +25,7 @@
 }
 .screen-header h2 {
   margin: 0 0 6px;
-  font: 700 clamp(19px, 1.6vw, 23px)/1.35 var(--literature-serif);
+  font: 700 clamp(19px, 1.6vw, 23px)/1.35 var(--rp-font);
   color: var(--ink);
 }
 .screen-header p {
@@ -297,7 +275,7 @@
 .screen-roadmap-card h3,
 .screen-matrix-card h3 {
   margin: 0 0 10px;
-  font: 700 18px/1.35 var(--literature-serif);
+  font: 700 18px/1.35 var(--rp-font);
   color: var(--ink);
 }
 .screen-empty-card p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.7; color: var(--muted); }
@@ -537,7 +515,7 @@
 
 .screen-rec-card h4 {
   margin: 0;
-  font-family: var(--literature-serif);
+  font-family: var(--rp-font);
   font-size: 18px;
   line-height: 1.4;
   color: var(--ink);

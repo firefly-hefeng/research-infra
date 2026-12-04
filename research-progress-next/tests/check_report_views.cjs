@@ -73,30 +73,32 @@ async function main(){
       const page=await browser.newPage({viewport:{width,height:1000},hasTouch:width<600});
       page.setDefaultTimeout(5000);await page.clock.install();
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
-      await page.goto(base+'/progress/#team?week=2026-W45');
-      const he=()=>page.locator('#daily-feed [data-member="he"]');
-      await he().locator('dd').getByText(fields.done,{exact:true}).waitFor();
-      const originalAddress=page.url(), contents=page.locator('#team-contents');
-      await contents.locator('summary').focus();
-      await page.keyboard.press('Enter');
-      const weeklyJump=contents.getByRole('link',{name:'成员周报'});
-      assert.equal(new URL(await weeklyJump.evaluate(a=>a.href)).hash.includes('week=2026-W45'),true);
+      await page.goto(base+'/progress/#team?week=2026-W45&section=overview');
+      const pages=page.locator('#team-pages');
+      const show=async key=>{
+        const link=pages.locator('[data-team-page="'+key+'"]');
+        await link.click();
+        await page.waitForFunction(key=>document.querySelector('[data-team-page="'+key+'"]').getAttribute('aria-current')==='page',key);
+      };
+      assert.ok(await page.locator('#progress-digest').isVisible());
+      assert.ok(await page.locator('#weekly-progress').isHidden());
+      assert.ok(await page.locator('#activity-records').isHidden());
+      const originalAddress=page.url();
+      const weeklyJump=pages.getByRole('link',{name:'成员周报'});
+      assert.match(await weeklyJump.getAttribute('href'),/week=2026-W45/);
       await weeklyJump.focus();
       await page.keyboard.press('Enter');
-      await page.waitForFunction(()=>document.activeElement.id==='weekly-heading');
-      assert.equal(await contents.evaluate(el=>el.open),false);
-      assert.match(await page.locator('#activity-week').innerText(),/2026-W45/);
+      await page.locator('#activity-week').getByText(/2026-W45/).waitFor();
+      assert.ok(await page.locator('#progress-digest').isHidden());
       await page.goBack();
       assert.equal(page.url(),originalAddress);
-      await contents.locator('summary').focus();
-      await page.keyboard.press('Enter');
-      await contents.getByRole('link',{name:'成员日报'}).focus();
-      await page.keyboard.press('Escape');
-      assert.equal(await contents.evaluate(el=>el.open),false);
-      assert.equal(await contents.locator('summary').evaluate(el=>document.activeElement===el),true);
+      await show('daily');
+      const he=()=>page.locator('#daily-feed [data-member="he"]');
+      await he().locator('dd').getByText(fields.done,{exact:true}).waitFor();
       assert.equal(await he().getAttribute('open'),'');
       assert.equal(await he().locator('dl > div').count(),4);
       assert.equal(await he().locator('a[download]').count(),3);
+      await show('weekly');
       assert.equal(await page.locator('#activity-weekly-list [data-member="lu"]').getAttribute('open'),null,'weekly originals start collapsed');
       const weeklyCard=page.locator('#activity-weekly-list [data-member="lu"]');
       assert.equal(await weeklyCard.locator('.report-entry-preview').innerText(),weeklyFirstItem);
@@ -136,7 +138,7 @@ async function main(){
         assert.ok(await page.getByRole('link', {name:'Agent 接入', exact:true}).isVisible());
       }
       assert.deepEqual(await primary.getByRole('link').allTextContents(),
-        ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '原点文档']);
+        ['工作台', '数据管理', '团队进度', '文献管理', '服务器资源', '文档中心']);
       assert.equal(await teamLink.getAttribute('aria-current'), 'location');
       assert.equal(await navigation.getByRole('link', {name: '实验记录本'}).getAttribute('href'), '#notebooks');
       assert.equal(await navigation.getByRole('link', { name: '进度总览' }).getAttribute('aria-current'), 'page');
@@ -172,6 +174,7 @@ async function main(){
       await page.locator('#daily-field-done').fill('独立于阅读筛选的何锋草稿');
       await page.locator('#daily-attachments').setInputFiles([{name:'draft.txt',mimeType:'text/plain',buffer:Buffer.from('draft')},{name:'draft.csv',mimeType:'text/csv',buffer:Buffer.from('key,value\na,1')}]);
       await navigation.getByRole('link',{name:'进度总览'}).click();
+      await show('weekly');
       await page.locator('#activity-weekly-list').getByText('本周尚未收到周报',{exact:true}).waitFor();
       await page.locator('#activity-member').selectOption('he');
       await page.waitForFunction(()=>document.querySelector('#activity-member').value==='he');
@@ -188,6 +191,7 @@ async function main(){
       await page.locator('#activity-week').getByText(/2026-W44/).waitFor();
       assert.match(await page.locator('#daily-week').innerText(),/2026-W46/);
       assert.match(await he().innerText(),/合成日报/);
+      await show('daily');
       await page.locator('#daily-prev').click();
       await page.locator('#daily-week').getByText(/2026-W45/).waitFor();
       assert.match(await page.locator('#activity-week').innerText(),/2026-W44/);
@@ -203,6 +207,7 @@ async function main(){
         assert.equal(await page.locator('#daily-feed [data-member]').count(),0);
       }
       await page.locator('#daily-member-filter').selectOption('he');await he().waitFor();
+      await show('weekly');
       for(const id of ['empty-a','empty-b']) {
         await page.locator('#activity-member').selectOption(id);
         await page.waitForFunction(id=>document.querySelector('#activity-member').value===id,id);
@@ -243,6 +248,7 @@ async function main(){
       await page.waitForFunction(()=>document.querySelectorAll('#activity-grid .activity-member-row').length===4);
       await page.locator('#activity-grid [data-member="he"] a[data-period="2026-11-14"]').click();
       await page.waitForFunction(()=>document.querySelector('#activity-grid [data-member="he"] a[aria-current="date"]'));
+      await show('weekly');
       await page.locator('#weekly-timetable [data-member="lu"] a[data-period="2026-W44"]').click();
       await page.waitForFunction(()=>document.querySelector('#activity-weekly-list [data-member="lu"]').open);
       assert.equal(await page.locator('#weekly-timetable [data-member="lu"] a[data-period="2026-W44"]').getAttribute('aria-current'),'true');
@@ -251,14 +257,18 @@ async function main(){
       slowWeekly=true;
       await page.evaluate(()=>{location.hash='#team?week=2026-W46&daily_week=2026-W46&daily_member=he';});
       await page.locator('#activity-week').getByText(/2026-W46/).waitFor();
+      await show('daily');
+      await page.locator('#daily-feed [data-member="he"]').waitFor();
       let timelineURL=new URL((await page.locator('#activity-grid [data-member="he"] a[data-period="2026-11-14"]').getAttribute('href')),base+'/progress/');
       assert.equal(new URLSearchParams(timelineURL.hash.split('?')[1]).get('week'),'2026-W46');
       await page.locator('#activity-grid [data-member="he"] a[data-period="2026-11-14"]').click();
       await page.waitForFunction(()=>document.querySelector('#daily-feed [data-member="he"]')?.open);
       assert.match(await page.locator('#activity-week').innerText(),/2026-W46/);
       slowWeekly=false;slowDaily=true;
-      await page.evaluate(()=>{location.hash='#team?week=2026-W46&daily_week=2026-W45&daily_member=empty-a';});
+      await page.evaluate(()=>{location.hash='#team?week=2026-W46&daily_week=2026-W45&daily_member=empty-a&section=daily';});
       await page.locator('#daily-week').getByText(/2026-W45/).waitFor();
+      await show('weekly');
+      await page.waitForFunction(()=>document.querySelector('#weekly-timetable [data-member="lu"] a')?.href.includes('daily_member=empty-a'));
       timelineURL=new URL((await page.locator('#weekly-timetable [data-member="lu"] a[data-period="2026-W45"]').getAttribute('href')),base+'/progress/');
       const crossParams=new URLSearchParams(timelineURL.hash.split('?')[1]);
       assert.equal(crossParams.get('daily_week'),'2026-W45');assert.equal(crossParams.get('daily_member'),'empty-a');
@@ -267,13 +277,16 @@ async function main(){
       assert.match(await page.locator('#daily-week').innerText(),/2026-W45/);
       assert.equal(await page.locator('#daily-member-filter').inputValue(),'empty-a');
       slowDaily=false;
+      await show('daily');
       await page.locator('#daily-current').click();
       await page.locator('#daily-week').getByText(/2026-W46/).waitFor();
       await page.locator('#daily-member-filter').selectOption('he');await he().waitFor();
       for(const selector of ['#activity-grid a','#weekly-timetable a']) {
+        await show(selector.includes('weekly')?'weekly':'daily');
         const sizes=await page.locator(selector).evaluateAll(items=>items.map(item=>({width:item.getBoundingClientRect().width,height:item.getBoundingClientRect().height})));
         assert.ok(sizes.every(size=>size.width>=43.9&&size.height>=43.9),'date targets must be at least 44px');
       }
+      await show('daily');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${width}px must not overflow`);
       if(process.env.RESEARCH_DIGEST_SCREENSHOTS)await page.screenshot({path:path.join(process.env.RESEARCH_DIGEST_SCREENSHOTS,`report-views-${width}.png`),fullPage:true});
       stress=true;revision++;await page.evaluate(()=>teamActivity.refresh());
@@ -292,8 +305,10 @@ async function main(){
       for(const suffix of ['?week=2026-W46&member=he&date=2026-11-14','?week=2026-W45&member=lu&report=weekly','?week=2026-W45']) {
         const fresh=await browser.newPage({viewport:{width,height:1000},hasTouch:width<600});fresh.setDefaultTimeout(5000);
         await fresh.goto(base+'/progress/#team'+suffix);
-        await fresh.locator('#daily-feed [data-member="he"] dd').getByText(fields.done,{exact:true}).waitFor();
-        assert.match(await fresh.locator('#daily-week').innerText(),/2026-W46/);
+        if (suffix.includes('date=')) {
+          await fresh.locator('#daily-feed [data-member="he"] dd').getByText(fields.done,{exact:true}).waitFor();
+          assert.match(await fresh.locator('#daily-week').innerText(),/2026-W46/);
+        } else await fresh.locator('#activity-week').getByText(/2026-W45/).waitFor();
         if(suffix.includes('report=weekly')) {
           const weekly=fresh.locator('#activity-weekly-list [data-member="lu"]');
           await weekly.locator('dd').getByText(weeklyFirstItem,{exact:true}).waitFor();assert.equal(await weekly.getAttribute('open'),'');
@@ -302,7 +317,7 @@ async function main(){
       }
       deferred=true;
       const lazy=await browser.newPage({viewport:{width,height:1000}});lazy.setDefaultTimeout(5000);
-      await lazy.goto(base+'/progress/#team');
+      await lazy.goto(base+'/progress/#team?section=daily');
       await lazy.locator('#daily-feed').getByRole('link',{name:'阅读全文 ↗'}).click();
       await lazy.locator('#daily-feed [data-member="he"] dd').getByText(fields.done,{exact:true}).waitFor();
       assert.equal(await lazy.locator('#daily-feed [data-member="he"] a[download]').count(),3);

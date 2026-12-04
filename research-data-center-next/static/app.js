@@ -153,12 +153,12 @@
     document.body.classList.toggle("dataset-mode", datasetMode);
     document.body.classList.toggle("dataset-detail-mode", value.startsWith("datasets/"));
     for (const id of ["servers", "literature", "data-platform", "documents"]) $(id).hidden = id !== current;
-    for (const id of ["overview", "home-progress", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
+    for (const id of ["overview", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
     $("resource-library").hidden = legacyData;
     $("legacy-data-workspace").hidden = !legacyData;
     $("platform-back").hidden = current === "home" || !!route;
     $("data-navigation").hidden = current !== "data-platform";
-    const workspaceLabel = { home: "工作台", servers: "服务器资源", literature: "资源参考", "data-platform": "数据管理", documents: "原点文档", progress: "团队进度", papers: "文献管理" }[current];
+    const workspaceLabel = { home: "工作台", servers: "服务器资源", literature: "资源参考", "data-platform": "数据管理", documents: "文档中心", progress: "团队进度", papers: "文献管理" }[current];
     $("workspace-label").textContent = section === "notebooks" ? "实验记录本" : workspaceLabel;
     const title = section === "notebooks" ? "实验记录本 · 团队进度" : current === "home" ? "科研工作台" : workspaceLabel;
     document.title = title + " · 守忆科技";
@@ -178,8 +178,8 @@
 
   async function loadPlatform(current, value, legacyData, force = false, signal) {
     const work = [workspaceView?.show(current, value, legacyData, force)];
-    if ((current === "home" || legacyData) && (force || !state.summary)) work.push(fetchSummary(signal));
-    if ((current === "home" || current === "servers") && (force || !state.servers) && !$("servers-refresh").disabled) work.push(loadServers(signal));
+    if (legacyData && (force || !state.summary)) work.push(fetchSummary(signal));
+    if (current === "servers" && (force || !state.servers) && !$("servers-refresh").disabled) work.push(loadServers(signal));
     if (current === "literature" && (force || !state.literature)) work.push(loadLiterature(signal));
     if (legacyData) {
       if (force || !state.mapping) work.push(loadMapping());
@@ -211,18 +211,50 @@
     return `<details class="gpu-processes"${panelAttributes}><summary>用户与任务 <span>${processes === null ? "未取得" : `${processes.length} 个`}</span></summary><div>${anomaly ? '<p class="gpu-anomaly">0 MiB 显存但利用率高，且无已登记计算进程；仅提示异常，不自动重置。</p>' : ""}${processes === null ? '<p class="gpu-process-empty">此快照未包含 GPU 进程信息。</p>' : processes.length ? processes.map((process) => `<div class="gpu-process-row"><div><strong>${escape(process.user)}</strong><span>${escape(process.job || process.process)}</span></div><small>${escape(process.process)} · PID ${escape(process.pid)} · 显存 ${escape(sizeText(process.used_memory_bytes))}</small></div>`).join("") : `<p class="gpu-process-empty">${gpu.processes_omitted === 0 ? "本次采样未发现计算进程。" : "当前清单没有可显示的进程记录。"}</p>`}${omissionNote}</div></details>`;
   }
 
+  function renderGPU(gpu, attributes, current) {
+    const util = metricValue(gpu.utilization_percent);
+    const load = !current || util === null || util > 100 ? "unknown" : util >= 85 ? "high" : util >= 60 ? "medium" : util > 0 ? "active" : "quiet";
+    const first = gpu.processes?.[0];
+    const idle = current && window.GPUAccounts.gpuActivity(gpu) === "idle";
+    const task = first?.job || first?.process || (idle ? "观测空闲" : "");
+    return `<section class="gpu-item" data-load="${load}">
+      <div><b>GPU ${escape(gpu.index ?? "—")}</b><strong title="GPU 利用率">${percentText(util)}</strong></div>
+      ${metricBar(util, `GPU ${gpu.index ?? ""} 利用率`)}
+      <div class="gpu-card-memory"><small>显存 ${escape(sizeText(gpu.memory_used_bytes))} / ${escape(sizeText(gpu.memory_total_bytes))}</small><b>${escape(first?.user || "")}</b></div>
+      ${task ? `<small class="gpu-card-task" title="${escape(task)}">${escape(task)}</small>` : ""}
+      ${gpuProcessPanel(gpu, attributes)}</section>`;
+  }
+
+  function renderCluster(servers) {
+    const cluster = window.GPUAccounts.clusterSummary(servers);
+    const observed = cluster.nodes > 0, partial = cluster.nodes < servers.length;
+    const models = new Set(servers.filter(server => window.GPUAccounts.isCurrent(server))
+      .flatMap(server => (server.gpus || []).map(gpu => gpu.name || "")));
+    const formatGiB = bytes => (bytes / 1024 ** 3).toLocaleString("zh-CN", {maximumFractionDigits: 1});
+    const cards = [
+      ["已观测 GPU", observed ? `${cluster.cards} 张` : "—", models.size === 1 && [...models][0] || `${cluster.nodes} / ${servers.length} 个节点已采样`],
+      ["观测空闲", observed && (cluster.cards === 0 || cluster.unknown < cluster.cards) ? `${cluster.idle} 张` : "—", "利用率、已用显存为零且进程清单完整为空"],
+      ["集群显存占用", cluster.memoryCards ? `${formatGiB(cluster.used)} / ${formatGiB(cluster.capacity)} GiB` : "—", `汇总 ${cluster.memoryCards} 张已记录显存的 GPU`],
+      ["GPU 进程", observed && (!cluster.incompleteProcesses || cluster.processes) ? `${cluster.incompleteProcesses ? "≥ " : ""}${cluster.processes} 个` : "—", "按节点和 PID 去重"]
+    ];
+    $("cluster-metrics").innerHTML = cards.map(([label, value, detail]) =>
+      `<div><dt>${label}</dt><dd>${escape(value)}</dd><small>${escape(detail)}</small></div>`).join("");
+    if (partial) $("servers-observed").textContent += ` · 本次汇总覆盖 ${cluster.nodes}/${servers.length} 个节点`;
+  }
+
   function renderServers(data) {
     state.servers = data;
-    window.GPUAccounts.render($("gpu-account-usage"), data);
+    const servers = Array.isArray(data?.servers) ? data.servers.filter(server => server.id !== "server-139").slice(0, 12) : [];
+    window.GPUAccounts.render($("gpu-account-usage"), {...data, servers});
     const panelSelector = "#servers-grid details[data-server-panel]";
     const previousPanels = Array.from(document.querySelectorAll(panelSelector));
     const openPanels = new Set(previousPanels.filter((panel) => panel.open).map((panel) => panel.dataset.serverPanel));
     const focusedPanel = previousPanels.find((panel) => panel.firstElementChild === document.activeElement)?.dataset.serverPanel;
     const panelAttributes = (key) => ` data-server-panel="${escape(key)}"${openPanels.has(key) ? " open" : ""}`;
-    const servers = Array.isArray(data?.servers) ? data.servers.slice(0, 12) : [];
+
     const validStatuses = { online: "观测在线", partial: "部分指标可读", unreachable: "当前不可达", not_configured: "未配置采集" };
     $("servers-observed").textContent = data?.mode === "not_configured" ? "服务器采集尚未配置，暂无可用的观察数据。" : `${data?.generated_at ? `快照生成 ${dateText(data.generated_at, true)}` : "尚无采集时间"}${data?.served_at ? ` · 读取 ${dateText(data.served_at, true)}` : ""} · 此页可见时每分钟更新已保存快照`;
-    $("compute-launcher-status").textContent = data?.mode === "not_configured" ? "采集尚未配置" : `${number(servers.length)} 台机器 · 观察快照`;
+    renderCluster(servers);
     $("servers-grid").innerHTML = servers.length ? servers.map((server) => {
       const diskKey = JSON.stringify([server.id, "disk"]);
       const gpuKey = (gpu) => {
@@ -235,8 +267,18 @@
       const gpus = Array.isArray(server.gpus) ? server.gpus.slice(0, 32) : null;
       const disks = Array.isArray(server.disks) ? server.disks.slice(0, 20) : [];
       const cpu = server.cpu || {}, memory = server.memory || {};
-      const observed = old ? (time ? `以下保留上次观测值：${dateText(time, true)}。不代表当前负载。` : "本次未取得可信指标，也没有此前成功观察。") : `指标观察：${dateText(time, true)}`;
-      return `<article class="server-card"><div class="server-card-heading"><span class="platform-number">COMPUTE / ${escape(server.id || "")}</span><span class="server-status" data-status="${old ? "stale" : status}">${escape(status === "unreachable" ? "当前不可达" : server.stale ? "快照已过期" : validStatuses[status])}</span></div><h3>${escape(server.name || "未命名机器")}</h3><code class="server-address">${escape(server.address || "地址未记录")}</code><p class="server-observed${old ? " is-old" : ""}">${escape(observed)}</p><div class="server-metrics"><div><span>CPU 使用</span><strong>${percentText(cpu.usage_percent)}</strong>${metricBar(cpu.usage_percent, "CPU 使用") }<small>${number(metricValue(cpu.logical_cores))} 逻辑核 · 1 分钟负载 ${number(metricValue(cpu.load_1m))}</small></div><div><span>内存使用</span><strong>${percentText(memory.used_percent)}</strong>${metricBar(memory.used_percent, "内存使用")}<small>可用 ${escape(sizeText(memory.available_bytes))} / ${escape(sizeText(memory.total_bytes))}</small></div></div><div class="server-gpus"><h4>GPU <span>${gpus === null ? "未取得观察" : `${number(gpus.length)} 张已观察`}</span></h4>${gpus?.length ? `<p class="gpu-model">${escape([...new Set(gpus.map((gpu) => gpu.name).filter(Boolean))].join(" / ") || "型号未记录")}</p><div class="gpu-grid">${gpus.map((gpu) => `<div class="gpu-item"><div><span>GPU ${escape(gpu.index ?? "—")}</span><strong>${percentText(gpu.utilization_percent)}</strong></div>${metricBar(gpu.utilization_percent, `GPU ${gpu.index ?? ""} 使用`)}<small>显存 ${escape(sizeText(gpu.memory_used_bytes))}<br>共 ${escape(sizeText(gpu.memory_total_bytes))}</small>${gpuProcessPanel(gpu, panelAttributes(gpuKey(gpu)))}</div>`).join("")}</div>` : `<p class="server-no-metric">${gpus === null ? "尚无 GPU 指标；不据此判断机器空闲。" : "本次采集未报告 GPU 设备。"}</p>`}</div><details class="server-detail"${panelAttributes(diskKey)}><summary>磁盘与观察详情 <span aria-hidden="true">＋</span></summary><div>${disks.length ? disks.map((disk) => `<div class="server-disk"><div><code>${escape(disk.mount || "挂载点未记录")}</code><strong>${disk.capacity_note === "object_storage_capacity_not_applicable" ? "对象存储" : percentText(disk.used_percent)}</strong></div>${disk.capacity_note === "object_storage_capacity_not_applicable" ? `<small>容量口径不适用 · ${escape(disk.filesystem || "对象存储挂载")}</small>` : `${metricBar(disk.used_percent, `${disk.mount || "磁盘"} 使用`)}<small>可用 ${escape(sizeText(disk.available_bytes))} / ${escape(sizeText(disk.total_bytes))}${disk.filesystem ? ` · ${escape(disk.filesystem)}` : ""}</small>`}</div>`).join("") : '<p>未取得磁盘观察。</p>'}<dl><div><dt>CPU 型号</dt><dd>${escape(cpu.model || "未记录")}</dd></div><div><dt>最近尝试</dt><dd>${escape(dateText(server.attempted_at, true))}</dd></div><div><dt>最近成功</dt><dd>${escape(dateText(time, true))}</dd></div>${server.remote_observed_at ? `<div><dt>远端时钟</dt><dd>${escape(dateText(server.remote_observed_at, true))}（仅供对照）</dd></div>` : ""}${server.error_code ? `<div><dt>观察结果</dt><dd>${escape(server.error_code)}</dd></div>` : ""}</dl></div></details></article>`;
+      const observed = old ? (time ? `上次观测：${dateText(time, true)}（历史快照）` : "尚未取得节点快照") : time ? `采样 ${dateText(time, true)}` : "采样时间未记录";
+      const nodeIdle = gpus?.filter(gpu => window.GPUAccounts.gpuActivity(gpu) === "idle").length;
+      const current = window.GPUAccounts.isCurrent(server);
+      const nodeLabel = current && gpus?.length ? `${nodeIdle}/${gpus.length} 观测空闲` : validStatuses[status];
+      const model = gpus && [...new Set(gpus.map(gpu => gpu.name).filter(Boolean))].join(" / ");
+      const hardware = [model, memory.total_bytes != null ? `${sizeText(memory.total_bytes)} 内存` : ""].filter(Boolean).join(" · ");
+      return `<article class="server-card">
+        <header class="server-card-heading"><div><h3>${escape(server.name || server.id || "未命名机器")}</h3><p class="gpu-model">${escape(hardware)}</p></div>
+          <span class="server-status" data-status="${old ? "stale" : status}" title="${escape(validStatuses[status])}">${escape(old ? (status === "unreachable" ? "当前不可达" : "快照已过期") : nodeLabel)}</span></header>
+        <p class="server-observed${old ? " is-old" : ""}">${escape(observed)}</p>
+        <div class="server-gpus">${gpus?.length ? `<div class="gpu-grid">${gpus.map(gpu => renderGPU(gpu, panelAttributes(gpuKey(gpu)), current)).join("")}</div>` : `<p class="server-no-metric">${gpus === null ? "尚无 GPU 指标。" : "本次采集未报告 GPU 设备。"}</p>`}</div>
+        <details class="server-detail"${panelAttributes(diskKey)}><summary>CPU、内存与磁盘详情 <span aria-hidden="true">＋</span></summary><div><code class="server-address">${escape(server.address || "地址未记录")}</code><div class="server-metrics"><div><span>CPU 使用</span><strong>${percentText(cpu.usage_percent)}</strong>${metricBar(cpu.usage_percent, "CPU 使用") }<small>${number(metricValue(cpu.logical_cores))} 逻辑核 · 1 分钟负载 ${number(metricValue(cpu.load_1m))}</small></div><div><span>内存使用</span><strong>${percentText(memory.used_percent)}</strong>${metricBar(memory.used_percent, "内存使用")}<small>可用 ${escape(sizeText(memory.available_bytes))} / ${escape(sizeText(memory.total_bytes))}</small></div></div>${disks.length ? disks.map((disk) => `<div class="server-disk"><div><code>${escape(disk.mount || "挂载点未记录")}</code><strong>${disk.capacity_note === "object_storage_capacity_not_applicable" ? "对象存储" : percentText(disk.used_percent)}</strong></div>${disk.capacity_note === "object_storage_capacity_not_applicable" ? `<small>容量口径不适用 · ${escape(disk.filesystem || "对象存储挂载")}</small>` : `${metricBar(disk.used_percent, `${disk.mount || "磁盘"} 使用`)}<small>可用 ${escape(sizeText(disk.available_bytes))} / ${escape(sizeText(disk.total_bytes))}${disk.filesystem ? ` · ${escape(disk.filesystem)}` : ""}</small>`}</div>`).join("") : '<p>未取得磁盘观察。</p>'}<dl><div><dt>CPU 型号</dt><dd>${escape(cpu.model || "未记录")}</dd></div><div><dt>最近尝试</dt><dd>${escape(dateText(server.attempted_at, true))}</dd></div><div><dt>最近成功</dt><dd>${escape(dateText(time, true))}</dd></div>${server.remote_observed_at ? `<div><dt>远端时钟</dt><dd>${escape(dateText(server.remote_observed_at, true))}（仅供对照）</dd></div>` : ""}${server.error_code ? `<div><dt>观察结果</dt><dd>${escape(server.error_code)}</dd></div>` : ""}</dl></div></details></article>`;
     }).join("") : '<p class="platform-empty">尚无服务器观察记录。请先阅读使用说明，采集启用后将在这里展示。</p>';
     if (focusedPanel && !$("servers").hidden) {
       const panel = Array.from(document.querySelectorAll(panelSelector)).find((item) => item.dataset.serverPanel === focusedPanel);
@@ -258,8 +300,8 @@
     } catch (error) {
       if (error.name === "AbortError" || error.code === "unauthenticated" || controller.signal.aborted) return;
       state.servers = null;
+      $("cluster-metrics").replaceChildren();
       $("servers-observed").textContent = "服务器快照暂不可读取，请稍后重试。无法由此判断机器是否在线。";
-      $("compute-launcher-status").textContent = "观察暂不可用";
       $("gpu-account-usage").textContent = "暂时无法读取 GPU 账号数据，请刷新快照重试。";
       $("servers-grid").innerHTML = '<p class="platform-empty">暂未取得可信的服务器快照。点击“刷新快照”重试。</p>';
     } finally {
@@ -568,11 +610,6 @@
     return `<section id="detail-physical" class="drawer-section physical-detail"><h3>${icon("database")}本次源目录物理清点</h3><p class="physical-observation">采集：${escape(dateText(physical.observed_at, true))} · ${physical.location_role === "pre_migration_source" ? "迁移前源位置" : "源清单观察"}</p>${physical.observed_path ? `<p class="physical-observed-path"><code>${escape(physical.observed_path)}</code></p>` : ""}${physical.entry_observed === false ? '<p class="status-explanation">本次清单未直接观察到这个登记入口。未知统计保持空缺，不按空目录处理。</p>' : ""}<dl class="physical-detail-grid">${field("递归普通文件", number(physical.file_count))}${field("后代目录", number(physical.directory_count))}${field("符号链接", number(physical.symlink_count))}${field("唯一 inode（全部类型）", number(physical.unique_inodes))}${field("按文件路径累加体积", sizeText(physical.apparent_file_bytes))}${field("去重普通文件体积", sizeText(physical.unique_file_bytes))}${field("源文件分配块体积", sizeText(physical.allocated_file_bytes))}${field("唯一普通文件 inode", number(physical.unique_file_inodes))}</dl><p class="drawer-note">仅统计入口的严格后代，入口自身不计入；不跟随符号链接。容量反映源文件系统清点，不是 CPFS 占用预测，也不代表迁移完成。文件数不是研究样本数。</p>${physical.catalog_record_count > 1 ? `<p class="drawer-note">${number(physical.catalog_record_count)} 条登记说明共用此路径及同一份物理统计，不能重复相加。</p>` : ""}${physicalDependencyNote(physical)}${Number(physical.inode_observation_conflicts) > 0 ? `<p class="physical-dependency">${number(physical.inode_observation_conflicts)} 项 inode 的大小或分配块观察有差异；以下去重值保留首次观察，不能作为一致时点精确体积。</p>` : ""}${extensionHTML}<details class="physical-evidence"><summary>时间、来源与统计边界</summary><dl class="detail-grid">${field("后代最新修改时间（非采集时间）", dateText(physical.newest_mtime, true))}${field("来源", physical.source === "source_manifest" ? "源文件清单" : physical.source || "未记录")}${field("清点证据", physical.evidence_ref || "未记录")}</dl><p class="drawer-note">历史台账数量与本次递归清点来自不同时间和统计范围，分别保留，不相互覆盖。嵌套目录会重复覆盖，不能跨条目求和；清单也不等于原子文件系统快照。</p></details></section>`;
   }
 
-  function updateObservationLabel() {
-    const observed = (state.mapping?.items || []).map((item) => item.checks?.observed_at).filter((value) => value && Number.isFinite(Date.parse(value))).sort((a, b) => Date.parse(b) - Date.parse(a));
-    $("updated-label").textContent = observed.length ? `最近入口观察 ${dateText(observed[0], true)} · 非实时` : `目录生成 ${dateText(state.summary?.generated_at || state.summary?.imported_at, true)} · 观察时间见条目`;
-  }
-
   function storageObservation(entry) {
     const existence = entry.exists === true ? "存在" : entry.exists === false ? "未找到" : "存在性未知";
     const access = entry.readable === true ? "入口可读" : entry.readable === false ? "入口不可读" : "可读性未知";
@@ -827,6 +864,9 @@
         error.feishuLoginRequired = true;
         throw error;
       }
+      if (path.startsWith("/progress/api/") || path.startsWith("/papers/api/")) {
+        throw Object.assign(new Error("当前会话无法读取这个模块。"), { code: "module_access_required" });
+      }
       if (path !== "/api/session") showAuth();
       const error = new Error(data?.error?.message || "访问会话已过期，请重新输入访问令牌。");
       error.code = "unauthenticated";
@@ -891,7 +931,6 @@
     $("compute-report-status").textContent = "";
     $("compute-report-retry").hidden = true;
     $("servers-observed").textContent = "登录后查看服务器观察。";
-    $("compute-launcher-status").textContent = "等待访问授权";
     $("literature-results").replaceChildren();
     $("literature-summary").textContent = "登录后查看文献与来源索引。";
     $("literature-page-summary").textContent = "—";
@@ -964,7 +1003,6 @@
     for (const id of ["kind-chart", "server-chart", "status-chart"]) $(id).innerHTML = '<div class="chart-loading">登录后查看统计</div>';
     $("results-label").textContent = "请先登录资源目录";
     $("page-summary").textContent = "—";
-    $("updated-label").textContent = "等待访问授权";
     $("previous-page").disabled = true;
     $("next-page").disabled = true;
   }
@@ -1068,7 +1106,6 @@
     renderOverviewCounts();
     $("nav-count").textContent = number(summary.total);
     $("catalog-total").textContent = number(summary.total);
-    updateObservationLabel();
     renderStorageStatus();
     renderScope(summary);
     renderChart($("kind-chart"), summary.by_kind, "kind");
@@ -1283,7 +1320,6 @@
       renderMappingGroups();
       renderResources();
       renderOverviewCounts();
-      updateObservationLabel();
       renderStorageStatus();
       renderResourceMap();
     } catch (error) {
@@ -1410,7 +1446,6 @@
       $("summary-error").innerHTML = `概览读取失败：${escape(error.message)} <button type="button" data-action="retry-all">重新加载</button>`;
       $("summary-error").hidden = false;
       $("stats-grid").setAttribute("aria-busy", "false");
-      $("updated-label").textContent = state.summary ? "更新失败 · 显示上次读取结果" : "暂时无法连接目录";
     }
   }
 
