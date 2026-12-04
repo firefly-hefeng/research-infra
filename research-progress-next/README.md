@@ -283,7 +283,11 @@ python -m research_weekly.project_figures --config config.server.json --public-r
 
 状态目录的 `project-evaluations.json` 保存 `schema_version=1 / workbook_revision / projects`。读取前校验项目 ID、原文引文、指标数值、比较类型和外部 URL；工作簿换版或文件无效时不展示旧值。脚本数值校验不代替对测试名单、标签和评分脚本的语义复核。公开文献保留方法、数据集、划分、单位、发布时间、核对日期、链接和差异说明，均按 `context_only` 独立显示；未在同一协议复现时不计算“超过 SOTA”或排名。
 
+每个项目的 `evaluation` 可另附 `key_data: {text, evidence}`，用于介绍页的「关键数据」。它在现有介绍、当前进展和后续计划之外补充一段简明数字概览，不修改 `article` 正文；建议选取两三个核心数值，并用短句说明数据范围。`text` 最多 220 字，`evidence` 使用同版原始工作簿的 `fact_id / quote`，核对数值及指标名称，详细引文放在「原始依据」。工程项目可以概览文件数、测试数或迁移差异，但不得改称准确率或 loss。没有该可选字段的旧版继续使用原来的指标预览。
+
 成果方向页整行展示方向路线和全部关联项目。自动“整体方法”优先读取方向 `method_overview` 并由 `method_source_ids` 追溯，旧版兼容 `route`，不再拼接模型版本或前三条实验；项目说明保留目标、路线、整体成果、评测范围和局限。右侧单实验代表图已取消，历史证据仍可读取。人工修订继续独立保存并核对来源版次。
+
+方向进展说明不再重复显示「查看项目成果」链接行；入口集中在下方关联项目卡。`result_refs` 及其来源关系仍保留在数据和修订接口中，项目级说明继续保留原有入口。
 
 
 安装评测索引时，先通过 `project_cards.build_cards(workbook_path)` 导出未经过正文编辑的原始项目 JSON，再运行：

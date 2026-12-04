@@ -176,12 +176,14 @@ const researchResults = (() => {
         }
         columns.append(next);
       }
-      const linked = new Set();
-      for (const ref of array(content.result_refs)) {
-        const project=catalog.projects.get(ref.project_id);
-        if (project && !linked.has(project.id)) {
-          linked.add(project.id);
-          main.append(link('查看项目成果 · '+project.name,route('project',project.id),'rr-summary-result'));
+      if (kind === 'project') {
+        const linked = new Set();
+        for (const ref of array(content.result_refs)) {
+          const project=catalog.projects.get(ref.project_id);
+          if (project && !linked.has(project.id)) {
+            linked.add(project.id);
+            main.append(link('查看项目成果 · '+project.name,route('project',project.id),'rr-summary-result'));
+          }
         }
       }
     }

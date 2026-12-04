@@ -501,6 +501,15 @@ const teamHierarchy = (() => {
 
   function introductionMetrics(project) {
     const evaluation=project.evaluation;
+    if (typeof evaluation?.key_data?.text==='string' && evaluation.key_data.text.trim()) {
+      const area=node('div',undefined,'project-introduction-metrics project-key-data');
+      const heading=node('div',undefined,'introduction-metrics-heading');
+      const link=node('a','查看全部指标与图表');
+      link.href='#project?'+new URLSearchParams({id:project.id,tab:'results'});
+      heading.append(node('strong','关键数据'),link);
+      area.append(heading,node('p',evaluation.key_data.text,'introduction-key-data-text'));
+      return area;
+    }
     if (evaluation && evaluation.status!=='evaluated') return null;
     const metrics=(evaluation ? (evaluation.groups || []).flatMap(group=>{
       const value=(group.values || []).find(value=>value.role==='project' && Number.isFinite(value.value));
@@ -696,7 +705,7 @@ const teamHierarchy = (() => {
     panels.results.append(publicReferences(project.evaluation));
     panels.resources.append(storageSection(project.storage,project.resources));
     panels.sources.append(resultEvidence(project));
-    const explanation=[...Object.values(plain),...Object.values(project.article || {}),project.abstract].filter(Boolean);
+    const explanation=[...Object.values(plain),...Object.values(project.article || {}),project.abstract,project.evaluation?.key_data].filter(Boolean);
     if (explanation.length) {
       const original=node('details',undefined,'card-source-coverage');
       original.append(node('summary','查看这段说明的原始依据'));

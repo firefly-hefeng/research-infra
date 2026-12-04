@@ -45,6 +45,7 @@
 .introduction-metrics-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:.3rem 1rem; }
 .introduction-metrics-heading strong { font-size:.88rem; color:#365661; font-weight:650; }
 .introduction-metrics-heading a { color:#315f84; font-size:.78rem; text-underline-offset:.2em; }
+.project-key-data .introduction-key-data-text { margin:.55rem 0 0; font-size:.92rem; line-height:1.8; color:#3c5867; }
 .introduction-metrics-group { padding:.7rem 0 0; }
 .introduction-metrics-group + .introduction-metrics-group { margin-top:.7rem; border-top:1px solid #edf0f2; }
 .introduction-metrics-group dl { display:flex; flex-wrap:wrap; gap:.5rem 2rem; margin:0 0 .45rem; }

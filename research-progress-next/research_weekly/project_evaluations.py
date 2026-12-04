@@ -14,7 +14,7 @@ import re
 from urllib.parse import urlsplit
 
 from .core import child, read_text, write_json
-from .project_card_edition import _candidates, _reading_facts, _validate_quantitative_claims
+from .project_card_edition import _candidates, _reading_facts, _validate_claim_text, _validate_quantitative_claims
 
 FILENAME = 'project-evaluations.json'
 _NUMBER = r'(?<![A-Za-z0-9_.])[+\-−]?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?(?:%|‰)?(?![\d.])'
@@ -112,6 +112,17 @@ def _evidence(items, facts, label):
         seen.add(identity)
         clean.append(dict(fact_id=identity, quote=quote))
     return clean
+
+
+def _key_data(item, facts):
+    if not isinstance(item, dict) or set(item) != {'text', 'evidence'}:
+        raise ValueError('evaluation.key_data：须包含 text 和 evidence')
+    text = _text(item['text'], 'evaluation.key_data.text', limit=220)
+    evidence = _evidence(item['evidence'], facts, 'evaluation.key_data.evidence')
+    quotes = [entry['quote'] for entry in evidence]
+    _validate_claim_text(text, quotes, 'evaluation.key_data', max_numbers=6)
+    _validate_quantitative_claims(text, quotes, 'evaluation.key_data')
+    return dict(text=text, evidence=evidence)
 
 
 def _group(item, facts):
@@ -245,8 +256,10 @@ def validate_snapshot(snapshot, payload):
     clean = {key: deepcopy(value) for key, value in snapshot.items() if key != 'projects'}
     clean['projects'] = {}
     for pid, evaluation in snapshot['projects'].items():
+        required_fields = {'schema_version', 'status', 'summary', 'groups', 'references'}
         if (not isinstance(evaluation, dict)
-                or set(evaluation) != {'schema_version', 'status', 'summary', 'groups', 'references'}
+                or not required_fields <= evaluation.keys()
+                or set(evaluation) - required_fields - {'key_data'}
                 or type(evaluation['schema_version']) is not int or evaluation['schema_version'] != 1
                 or evaluation['status'] not in {'evaluated', 'engineering_only', 'not_reported'}):
             raise ValueError(f'evaluation.{pid}：评估结构或状态无效')
@@ -257,6 +270,8 @@ def validate_snapshot(snapshot, payload):
             raise ValueError(f'evaluation.{pid}：评估组或参考数量无效')
         entry = dict(schema_version=1, status=evaluation['status'], summary=_text(evaluation['summary'], 'evaluation.summary'),
                      groups=[_group(group, facts) for group in groups], references=[_reference(ref) for ref in refs])
+        if 'key_data' in evaluation:
+            entry['key_data'] = _key_data(evaluation['key_data'], facts)
         if len({group['id'] for group in entry['groups']}) != len(groups) or len({ref['id'] for ref in entry['references']}) != len(refs):
             raise ValueError('evaluation：评估组或公开参考编号重复')
         if (entry['status'] == 'evaluated' and not groups) or (entry['status'] == 'not_reported' and groups):

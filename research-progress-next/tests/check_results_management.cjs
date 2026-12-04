@@ -36,6 +36,8 @@ const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:
       await page.goto(base+'#research?direction=d');
       const summary=page.locator('.rr-algorithm-summary').first();
       await summary.getByRole('button',{name:'修改说明',exact:true}).waitFor();
+      assert.equal(await summary.locator('.rr-summary-result').count(),0,'direction summary should not repeat associated project links');
+      await page.locator('.rr-project-card').getByRole('link',{name:'查看项目完整成果 →',exact:true}).waitFor();
       await summary.locator('.rr-summary-main dt').filter({hasText:'整体方法'}).waitFor();
       assert.equal(await page.locator('.rr-feature').count(),0,'direction must not feature an individual experiment');
       await page.locator('.rr-direction-head').getByText('以独立数据与固定评价方案验证。',{exact:true}).waitFor();
@@ -85,6 +87,7 @@ const catalogue={revision,as_of:'2026-12-02',overview:'测试成果',directions:
       assert.equal(saved.content.result_refs[0].result_id,'r');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,width+'px overflow');
       await page.goto(base+'#research?project=p');
+      await page.locator('.rr-algorithm-summary').getByRole('link',{name:'查看项目成果 · 测试项目',exact:true}).waitFor();
       await page.locator('.rr-summary-heading').getByRole('button',{name:'修改说明',exact:true}).click();
       await page.getByRole('heading',{name:'修改说明 · 测试项目',exact:true}).waitFor();
       await page.getByRole('button',{name:'返回说明',exact:true}).click();

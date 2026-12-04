@@ -51,6 +51,7 @@ def test_validate_and_attach_keep_original_raw_data_immutable(tmp_path):
     source, snap = payload(), snapshot()
     original, original_snap = deepcopy(source), deepcopy(snap)
     clean = validate_snapshot(snap, source)
+    assert 'key_data' not in clean['projects']['P']  # Older snapshots retain their schema.
     assert clean == {**snap, 'projects': {'P': {**snap['projects']['P'], 'references': [
         {**reference(), 'allow_internal_ranking': False}]}}}
     cfg = save(tmp_path, snap)
@@ -173,6 +174,73 @@ def test_summary_does_not_invent_loss_or_accuracy():
     snap['projects']['P']['summary'] = '准确率为99%，loss为0。'
     with pytest.raises(ValueError):
         validate_snapshot(snap, payload())
+
+
+@pytest.mark.parametrize('engineering', [False, True])
+def test_optional_key_data_preserves_original_prose_and_raw_fact_evidence(tmp_path, engineering):
+    source, snap = payload(), snapshot()
+    source['projects'][0]['article'] = {'overview': {'text': '保留原介绍全文。'},
+                                      'progress': {'text': '保留当前进展全文。'},
+                                      'next_step': {'text': '保留后续计划全文。'}}
+    entry = snap['projects']['P']
+    if engineering:
+        entry.update(status='engineering_only', summary='当前只有迁移核对，效果尚待验证。', groups=[])
+        text, index = '仅核对 72 个模型文件，最大绝对误差为 0；效果尚待验证。', 3
+    else:
+        text, index = '开发集准确率为 78.48%，基线准确率为 70.00%，loss 为 0.40；独立测试尚待补充。', 0
+    key_data = dict(text=text, evidence=[dict(fact_id=f'results:{index}', quote=source['projects'][0]['results'][index])])
+    entry['key_data'] = deepcopy(key_data)
+    original, original_snapshot = deepcopy(source), deepcopy(snap)
+    clean = validate_snapshot(snap, source)
+    assert clean['projects']['P']['key_data'] == key_data
+    attached = attach_evaluations(save(tmp_path, snap), source)
+    assert attached['projects'][0]['evaluation']['key_data'] == key_data
+    assert attached['projects'][0]['article'] == original['projects'][0]['article']
+    attached['projects'][0]['evaluation']['key_data']['evidence'][0]['quote'] = '外部修改'
+    assert source == original and snap == original_snapshot
+
+
+@pytest.mark.parametrize('key_data', [
+    None, {}, {'text': '已有记录。'}, {'text': '已有记录。', 'evidence': [], 'extra': '不接收未知字段'},
+    {'text': '', 'evidence': []}, {'text': '   ', 'evidence': []}, {'text': 72, 'evidence': []},
+    {'text': '甲' * 221, 'evidence': []},
+    {'text': '已有记录。', 'evidence': []},
+    {'text': '准确率为 91.00%。', 'evidence': [{'fact_id': 'results:0', 'quote': '另一项目准确率 91.00%。'}]},
+    {'text': '已有记录。', 'evidence': [{'fact_id': 'results:99', 'quote': '不存在的原始依据。'}]},
+])
+def test_key_data_requires_short_text_and_this_projects_original_evidence(key_data):
+    snap = snapshot()
+    snap['projects']['P']['key_data'] = key_data
+    with pytest.raises(ValueError, match='key_data'):
+        validate_snapshot(snap, payload())
+
+
+@pytest.mark.parametrize('text,index', [
+    ('开发集准确率为 99.99%。', 0),  # Fabricated value.
+    ('开发集准确率为 78.48%。loss 为 70.00%。', 0),  # Existing number, different metric.
+    ('仅核对 72 个模型文件，准确率为 0。', 3),  # Migration zero is not accuracy.
+    ('仅核对 72 个模型文件，loss 为 0。', 3),
+    ('准确率为 78.48，基线准确率为 70.00%。', 0),  # Dropped percent unit.
+    ('开发集准确率为 78.48%，基线准确率为 70.00%，loss 为 0.40；78.48%、70.00%、0.40、78.48%。', 0),
+])
+def test_key_data_rejects_fabricated_numbers_relabelled_metrics_and_numeric_overload(text, index):
+    snap, source = snapshot(), payload()
+    snap['projects']['P']['key_data'] = dict(text=text, evidence=[
+        dict(fact_id=f'results:{index}', quote=source['projects'][0]['results'][index])])
+    with pytest.raises(ValueError, match='key_data'):
+        validate_snapshot(snap, source)
+
+
+def test_optional_key_data_does_not_relax_required_or_unknown_evaluation_fields():
+    snap = snapshot()
+    for change in ('missing', 'unknown'):
+        candidate = deepcopy(snap)
+        if change == 'missing':
+            del candidate['projects']['P']['summary']
+        else:
+            candidate['projects']['P']['free_text'] = '不接收未经核对的额外正文'
+        with pytest.raises(ValueError, match='评估结构'):
+            validate_snapshot(candidate, payload())
 
 
 def test_missing_invalid_and_duplicate_json_do_not_break_cards(tmp_path):
