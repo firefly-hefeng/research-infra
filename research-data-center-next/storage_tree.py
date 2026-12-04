@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import tempfile
 import time
@@ -73,6 +74,39 @@ def settings(state):
 
 def root_for(config, root_id):
     return next((r for r in config.get('roots', []) if r['id'] == root_id), None)
+
+
+def member_roots(inventory):
+    """Explicit member inventory, never discover or recurse through system roots."""
+    if set(inventory) != {'101', '47'}:
+        raise ValueError('成员清册必须分别列出 101 和 47')
+    result = {}
+    for node, members in inventory.items():
+        if not isinstance(members, list) or not members or len(members) != len(set(members)):
+            raise ValueError('成员清册为空或重复')
+        for member in members:
+            if not isinstance(member, str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', member) or member in {'root', 'rmp'}:
+                raise ValueError('成员清册包含非成员或不安全名称')
+            for path, owner_node, category in [('/data/users/' + member, node, 'member'),
+                    ('/data/share/public/' + member, '101', 'member_shared')]:
+                key = digest(owner_node + ':' + path)
+                result[key] = dict(id=key, node=owner_node, path=path, shared=category=='member_shared',
+                    aliases=['101','47'] if category=='member_shared' else [node], projects=[],
+                    member=member, category=category)
+    for name in ('datasets', 'models', 'incoming'):
+        path = '/data/share/' + name
+        key = digest('101:' + path)
+        result[key] = dict(id=key,node='101',path=path,shared=True,aliases=['101','47'],projects=[],category=name)
+    return sorted(result.values(), key=lambda r:(r['category'] not in ('datasets','models','incoming'),r['node'],r['path']))
+
+
+def project_labels(roots, projects):
+    """Reuse project identities without reintroducing nested scan roots or stale totals."""
+    for root in roots:
+        root['projects'] = sorted({pid for p in projects if p['node']==root['node']
+            and (p['path']==root['path'] or p['path'].startswith(root['path']+'/'))
+            for pid in p.get('projects', [])})
+    return roots
 
 
 def scope_key(root, rel):
@@ -201,7 +235,9 @@ def index(state):
                           disk_bytes=current.get('disk_bytes'), observed_at=when, stale=not fresh(when),job=job))
     return dict(configured=bool(config), enabled=config.get('enabled', False), roots=items,
                 workers={r['node']:worker_status(state, r['node']) for r in items}, demo=config.get('demo', False),scan_summary=summary,
-                coverage='仅覆盖已登记目录；未登记路径、软链接目标和跨挂载目录未扫描。共享盘按同一路径合并，嵌套目录的容量不可相加。')
+                coverage=('仅扫描成员工作目录、成员共享目录及 datasets、models、incoming；系统和运维目录不扫描、不展示。'
+                          if config.get('scope_policy') == 'members-and-key-directories-v1' else '仅覆盖已登记目录；') +
+                         '软链接目标和跨挂载目录未扫描。共享盘只扫一次；容量不能跨重叠范围相加。')
 
 
 def enqueue(state, root_id, rel):
@@ -215,6 +251,10 @@ def enqueue(state, root_id, rel):
     if not view['worker']['available']:
         raise ValueError('对应服务器的采集器离线，已有结果仍可查看')
     with lock(Path(state) / 'queue.lock'):
+        # The administrator may narrow scope while an HTTP request is waiting.
+        latest = settings(state)
+        if not latest.get('enabled') or not root_for(latest, root_id):
+            raise ValueError('扫描范围已变更，请刷新目录')
         existing = job_status(state, root, rel)
         if existing and (existing['status'] in ('queued', 'running') or fresh(existing.get('updated_at'), 60)):
             return existing

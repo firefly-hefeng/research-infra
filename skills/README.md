@@ -6,6 +6,8 @@
 
 ## 使用与配置
 
+在团队 101、47 服务器，用自己的账号运行 `python3 /data/share/tools/research-workflow/install.py` 即可安装。步骤、10 个阶段的调用示例和更新方法见[安装指南](../research-data-center-next/docs/skill-install.md)。安装器为总入口和阶段创建发现入口，保留旧发行及已有 lab-mlflow；与个人同名 Skill 冲突时停止。下一轮对话加载，必要时重新打开 Agent 会话。
+
 在本仓库中，可以直接让 Agent 读取 `skills/research-workflow/SKILL.md`。分发到其他机器时，先用下方构建命令生成 ZIP，再解压并把完整 `research-workflow` 文件夹交给支持本地 Skill 的 Agent；不要只复制源码中的这个子目录，它仍引用仓库内的规范和依赖。
 
 例如：“使用 research-workflow，在这个项目执行训练前检查”。总入口会读取对应阶段文件。子阶段也可以按文件路径单独加载；不同 Agent 是否自动发现嵌套 Skill，以其实际加载能力为准。
@@ -36,3 +38,5 @@ python3 skills/research-workflow/scripts/bundle.py build --output /path/to/resea
 只在 `docs/guides/research-workflow.md` 修改统一流程规范；原有 incoming、运行和 MCP 专题文档保留。修改规范、阶段或依赖后重新构建，并运行 `python3 -m unittest discover -s skills/research-workflow/tests -v`。测试覆盖依赖原样打包、离开仓库后的路径解析、损坏/缺失检测和回执拒绝条件。
 
 此包不安装系统服务、不替成员启动训练、不自动删除 checkpoint，也不创建定时任务。需要组织级自动强制执行时，在真实训练入口或调度/CI 中接入并单独验收；成员当前必须按规范调用阶段 Skill 并保留证据。
+
+`install.py` 是当前账号安装器。团队发行目录另有维护者生成的 `release.json`，记录相对 ZIP 路径和 SHA-256；成员只读该目录。离线安装可用 `python3 skills/install.py --archive /path/release.zip --sha256 <摘要>`。

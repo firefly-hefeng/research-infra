@@ -9,7 +9,8 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storage_tree import (digest, directory, fresh, import_roots, lock, read, relative,
-                          root_for, scope_key, settings, snapshot_path, stamp, write)
+                          root_for, scope_key, settings, snapshot_path, stamp, write,
+                          member_roots, project_labels)
 
 
 def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, full_helpers=None, slice_seconds=None):
@@ -107,6 +108,9 @@ def queue_all(state, *, if_idle=False):
     if not config.get('enabled') or config.get('scan_mode') != 'full':
         raise ValueError('Enable scan_mode=full before queuing a complete scan')
     with lock(state / 'queue.lock'):
+        config = settings(state)
+        if not config.get('enabled') or config.get('scan_mode') != 'full':
+            raise ValueError('Enable scan_mode=full before queuing a complete scan')
         if if_idle:
             pending = sum(read(path).get('status') in ('queued', 'running')
                           for path in (state / 'jobs').glob('*.json'))
@@ -126,12 +130,40 @@ def queue_all(state, *, if_idle=False):
     return dict(queued=total)
 
 
+def configure_scope(state, inventory, apply=False):
+    """Caller stops node workers for apply; old observations remain on disk."""
+    state = Path(state)
+    roots = member_roots(inventory)
+    with lock(state / 'queue.lock'):
+        current = settings(state)
+        project_labels(roots, current.get('roots', []))
+        ids = {r['id'] for r in roots}
+        removed = [r for r in current.get('roots', []) if r['id'] not in ids]
+        result = dict(roots=roots, removed=[{'node':r['node'],'path':r['path']} for r in removed], applied=apply)
+        if apply:
+            # Refuse to race a collector holding a node lock. Acquire in fixed order.
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                for node in ('101','47'):
+                    stack.enter_context(lock(state / ('worker-'+digest(node)+'.lock'), nonblocking=True))
+                write(state / 'settings.json', dict(current,roots=roots,scope_policy='members-and-key-directories-v1'))
+                for path in (state / 'jobs').glob('*.json'):
+                    job = read(path)
+                    if job.get('root_id') not in ids and job.get('status') in ('queued','running'):
+                        job.update(status='cancelled',updated_at=stamp(),message='目录已退出扫描范围，历史快照和检查点保留')
+                        write(path,job)
+        return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', type=Path, required=True)
     commands = parser.add_subparsers(dest='command', required=True)
     seed = commands.add_parser('import-projects')
     seed.add_argument('--input', type=Path, required=True, help='Saved team-visible /api/team/project-cards response')
+    scope = commands.add_parser('configure-scope',help='Plan member/key-directory scope from a reviewed member inventory')
+    scope.add_argument('--inventory',type=Path,required=True,help='JSON: {"101":["member"],"47":["member"]}')
+    scope.add_argument('--apply',action='store_true',help='Apply after stopping both node collectors; retain old snapshots')
     batch = commands.add_parser('queue-all',help='Queue a complete metadata scan of every registered root')
     batch.add_argument('--if-idle', action='store_true', help='Skip the entire new round if any scan is queued or running')
     worker = commands.add_parser('once')
@@ -143,11 +175,18 @@ def main():
     worker.add_argument('--drain',action='store_true',help='Process queued roots sequentially until this node has no pending jobs')
     worker.add_argument('--slice-seconds',type=int,default=45,help='Yield between directories for fair scheduling; unfinished scans are automatically resumed')
     args = parser.parse_args()
+    if args.command == 'configure-scope':
+        print(json.dumps(configure_scope(args.state,read(args.inventory),args.apply),ensure_ascii=False))
+        return
     if args.command == 'import-projects':
         args.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         current = settings(args.state)
         roots = import_roots(read(args.input))
-        write(args.state / 'settings.json', dict(current, roots=roots, enabled=current.get('enabled', True)))
+        with lock(args.state / 'queue.lock'):
+            current = settings(args.state)
+            if current.get('scope_policy') == 'members-and-key-directories-v1':
+                roots = project_labels(current['roots'], roots)
+            write(args.state / 'settings.json', dict(current, roots=roots, enabled=current.get('enabled', True)))
         print(json.dumps(dict(registered=len(roots), state=str(args.state))))
         return
     if args.command == 'queue-all':

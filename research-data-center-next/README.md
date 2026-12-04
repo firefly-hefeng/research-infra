@@ -33,6 +33,8 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 
 服务器资源 → 存储文件树：复用团队进度的目录登记，后台完整遍历并保存可续扫检查点；分页读取磁盘索引，不以条目上限截断目录。配置、状态与本地演示见 [storage-tree.md](docs/storage-tree.md)。扫描只写私有元数据与任务状态，不更改原始文件；现有 MCP 保持只读。
 
+2026-12-05 起，生产入口按成员工作目录、成员共享目录及 datasets/models/incoming 白名单组织。系统和运维目录不扫、不展示；退出范围的旧任务取消，历史快照保留。项目导入仅更新关联，不恢复重复子目录入口。成员一键安装工作流见 [Skill 安装指南](docs/skill-install.md)。
+
 两节点完整扫描的实际覆盖、权限缺口和验证结果见 [2026-12-04 完整扫描验收记录](docs/storage-tree-full-scan-validation-20261204.md)。
 
 每日扫描由 101 的 `research-storage-tree-daily.timer` 在北京时间 02:00 统一入队，两个节点分别执行；上轮仍有待处理任务时跳过新一轮。网页读取已有索引，手动扫描保留；约 15 秒一次的节点队列检查不等于重新扫盘。[调度与维护](docs/storage-tree.md#linux-配置和任务启动)

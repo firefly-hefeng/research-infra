@@ -1,6 +1,6 @@
 # 阶段执行约定
 
-规范由 `scripts/bundle.py context` 的 `policy` 字段定位。阶段单独加载时也先从其上两级找到总 Skill 目录并运行该命令。配置缺失可先从当前工作区、已登记项目和用户请求获取；不得填入示例 ID 冒充实际身份。配置文件不包含密码、Token 或模型 API key。
+规范由 `scripts/bundle.py context` 的 `policy` 字段定位。阶段单独加载时，先解析该 SKILL.md 的真实路径（安装发现入口可能是软链接），再从 stages/<阶段>/ 的上两级找到总 Skill 目录并运行该命令。配置缺失可先从当前工作区、已登记项目和用户请求获取；不得填入示例 ID 冒充实际身份。配置文件不包含密码、Token 或模型 API key。
 
 - `project_root`、`project_id`、`member_id`、`linux_user`、`node` 指向实际执行上下文；共用 Linux 账号不能代替成员身份。
 - `repo_root` 是科研平台源码检出；`data_service_root`、`progress_service_root` 和 `paper_service_root` 是实际部署代码目录，可能与源码检出不同。

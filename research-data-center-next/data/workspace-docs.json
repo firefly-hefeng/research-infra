@@ -612,6 +612,13 @@
       "category": "问题与文献",
       "summary": "团队对认知障碍老人语音访谈 Agent 论文的阅读笔记，梳理研究动机和方法，区分病史采集与疾病诊断。",
       "source_mode": "feishu_live"
+    },
+    {
+      "id": "research-workflow-install",
+      "title": "科研工作流 Skill：安装与使用",
+      "category": "平台指南",
+      "url": "/docs/skill-install.md",
+      "summary": "一条命令安装总入口和 10 个阶段 Skill；说明项目配置、各阶段调用、更新方法与实际业务权限。"
     }
   ]
 }

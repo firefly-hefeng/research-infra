@@ -22,6 +22,8 @@
 
 ## 各阶段必须使用的 Skill
 
+在 101 或 47 上用自己的账号执行 `python3 /data/share/tools/research-workflow/install.py`，一键安装总入口和 10 个阶段。安装后下一轮对话使用；完整步骤见[Skill 安装与使用](research-data-center-next/docs/skill-install.md)。
+
 成员在对应工作节点使用[科研工作流总 Skill](skills/research-workflow/SKILL.md)，并保留实际检查证据。可以对 Agent 说：“使用 research-workflow，检查这个项目是否可以启动训练。”总入口按任务加载阶段 Skill，无需每次执行所有阶段。
 
 | 工作节点 | 必须使用的阶段 |
