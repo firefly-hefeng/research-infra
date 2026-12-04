@@ -185,7 +185,7 @@ def test_optional_key_data_preserves_original_prose_and_raw_fact_evidence(tmp_pa
     entry = snap['projects']['P']
     if engineering:
         entry.update(status='engineering_only', summary='当前只有迁移核对，效果尚待验证。', groups=[])
-        text, index = '仅核对 72 个模型文件，最大绝对误差为 0；效果尚待验证。', 3
+        text, index = '尚未登记模型准确率、AUC及训练loss，整体效果仍待验证。', 3
     else:
         text, index = '开发集准确率为 78.48%，基线准确率为 70.00%，loss 为 0.40；独立测试尚待补充。', 0
     key_data = dict(text=text, evidence=[dict(fact_id=f'results:{index}', quote=source['projects'][0]['results'][index])])
@@ -241,6 +241,24 @@ def test_optional_key_data_does_not_relax_required_or_unknown_evaluation_fields(
             candidate['projects']['P']['free_text'] = '不接收未经核对的额外正文'
         with pytest.raises(ValueError, match='评估结构'):
             validate_snapshot(candidate, payload())
+
+
+@pytest.mark.parametrize('status,text', [
+    ('engineering_only', '核对72个模型文件，最大绝对误差为0。'),
+    ('engineering_only', '完成72项接口测试。'),
+    ('not_reported', '设计目标为512维表征。'),
+    ('evaluated', '开发集准确率78.48%，文件体积12.2GB。'),
+])
+def test_key_data_cannot_replace_training_and_evaluation_with_engineering_quantities(status, text):
+    snap, source = snapshot(), payload()
+    source['projects'][0]['results'].append(text)
+    entry = snap['projects']['P']
+    entry['status'] = status
+    if status != 'evaluated':
+        entry.update(groups=[], summary='整体效果尚待验证。')
+    entry['key_data'] = dict(text=text, evidence=[dict(fact_id='results:4', quote=text)])
+    with pytest.raises(ValueError, match='key_data'):
+        validate_snapshot(snap, source)
 
 
 def test_missing_invalid_and_duplicate_json_do_not_break_cards(tmp_path):

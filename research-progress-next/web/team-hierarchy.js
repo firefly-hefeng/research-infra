@@ -501,16 +501,16 @@ const teamHierarchy = (() => {
 
   function introductionMetrics(project) {
     const evaluation=project.evaluation;
-    if (typeof evaluation?.key_data?.text==='string' && evaluation.key_data.text.trim()) {
+    const keyData=typeof evaluation?.key_data?.text==='string' ? evaluation.key_data.text.trim() : '';
+    if (keyData || evaluation && evaluation.status!=='evaluated') {
       const area=node('div',undefined,'project-introduction-metrics project-key-data');
       const heading=node('div',undefined,'introduction-metrics-heading');
       const link=node('a','查看全部指标与图表');
       link.href='#project?'+new URLSearchParams({id:project.id,tab:'results'});
-      heading.append(node('strong','关键数据'),link);
-      area.append(heading,node('p',evaluation.key_data.text,'introduction-key-data-text'));
+      heading.append(node('strong','训练与评测数据'),link);
+      area.append(heading,node('p',keyData || '尚未登记可核对的项目训练与评测指标。','introduction-key-data-text'));
       return area;
     }
-    if (evaluation && evaluation.status!=='evaluated') return null;
     const metrics=(evaluation ? (evaluation.groups || []).flatMap(group=>{
       const value=(group.values || []).find(value=>value.role==='project' && Number.isFinite(value.value));
       return value ? [{name:group.metric,value:value.value,unit:group.unit,approximate:value.approximate,
@@ -521,7 +521,7 @@ const teamHierarchy = (() => {
     const heading=node('div',undefined,'introduction-metrics-heading');
     const link=node('a','查看全部指标与图表');
     link.href='#project?'+new URLSearchParams({id:project.id,tab:'results'});
-    heading.append(node('strong',evaluation ? '项目效果指标' : '已登记指标'),link); area.append(heading);
+    heading.append(node('strong',evaluation ? '训练与评测数据' : '已登记指标'),link); area.append(heading);
     const experiments=new Map((project.experiments || []).map(e=>[e.id,e.name || e.id]));
     const groups=new Map();
     for (const metric of metrics) {

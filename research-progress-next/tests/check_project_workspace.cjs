@@ -520,18 +520,18 @@ async function check(browser,width) {
     '项目介绍不能拼入完整历史结果');
   assert.equal(await article.getByText('对照结果 27',{exact:true}).count(),0);
   const keyData={text:'在 200 条独立测试录音中，项目准确率为 80%，同条件旧方法为 75%；AUC 为 0.79317。结果限于当前测试划分，尚未覆盖所有设备。',
-    evidence:[{fact_id:'results:0',quote:'关键数据原件：200 条录音，准确率 80%，基线 75%，AUC 0.79317。'}]};
+    evidence:[{fact_id:'results:0',quote:'评测原件：200 条录音，准确率 80%，基线 75%，AUC 0.79317。'}]};
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
     ? {...item,evaluation:{...item.evaluation,key_data:keyData}} : item)};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
   await overviewMetrics.getByText(keyData.text,{exact:true}).waitFor();
-  await overviewMetrics.getByText('关键数据',{exact:true}).waitFor();
+  await overviewMetrics.getByText('训练与评测数据',{exact:true}).waitFor();
   assert.deepEqual(await article.locator(':scope > .project-article-opening > p, :scope > .project-article-section > p').allTextContents(),
     [introduction.overview,introduction.method,introduction.progress,introduction.result+' '+introduction.limitation,introduction.next],
-    '关键数据只能追加为简短附注，现有介绍全文及段落顺序保持不变');
-  assert.equal(await overviewMetrics.locator('p').count(),1,'关键数据保持为一个可读段落');
+    '训练与评测数据只能追加为简短附注，现有介绍全文及段落顺序保持不变');
+  assert.equal(await overviewMetrics.locator('p').count(),1,'训练与评测数据保持为一个可读段落');
   assert.equal(await overviewMetrics.locator('dl, dt, dd, small, .introduction-metrics-scope, blockquote').count(),0,
-    '关键数据不展开协议小字段，也不在介绍中铺原始引文');
+    '训练与评测数据不展开协议小字段，也不在介绍中铺原始引文');
   if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) await article.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'key-data-'+width+'.png')});
   await selectProjectTab('sources');
   await tabPanel.getByText('查看这段说明的原始依据',{exact:true}).click();
@@ -728,20 +728,28 @@ async function check(browser,width) {
   assert.match(await tabPanel.innerText(),/准确率、AUC 等项目效果需要/);
   assert.match(await tabPanel.innerText(),/当前不能判断与业界领先方法的差距/);
   await selectProjectTab('overview');
-  assert.equal(await tabPanel.locator('.project-introduction-metrics').count(),0,
-    '仅有工程验收时，介绍页也不能把原始错误数等记录冒充项目整体效果');
-  const engineeringData={text:'迁移核对使用 7 条构造输入，迁移前后最大数值差为 0；另核验 72 个模型文件。这些数字说明迁移一致性，尚不代表筛查效果。',
-    evidence:[{fact_id:'results:1',quote:'工程原件：7 条构造输入最大差为 0，核验 72 个模型文件。'}]};
+  const missingOverview=tabPanel.locator('.project-key-data');
+  await missingOverview.getByText('训练与评测数据',{exact:true}).waitFor();
+  await missingOverview.getByText('尚未登记可核对的项目训练与评测指标。',{exact:true}).waitFor();
+  assert.equal(await missingOverview.locator('dl, dd').count(),0,'缺测不能将原始工程记录写成项目效果');
+  assert.equal(await missingOverview.getByText('只完成了软件迁移核对。',{exact:true}).count(),0,'不得用工程摘要代替训练和评测数据');
+  assert.doesNotMatch(await missingOverview.locator('p').innerText(),/\d/,'缺测说明不能默认填 0 或其他数值');
+  const engineeringData={text:'目前尚未登记项目的独立测试准确率、AUC 或训练 loss。需要补充固定测试集上的评测记录，才能判断模型的整体效果。',
+    evidence:[{fact_id:'results:1',quote:'当前资料未提供独立测试准确率、AUC 或训练 loss。'}]};
   cardsPayload={...cardsPayload,projects:cardsPayload.projects.map(item=>item.id==='S20'
     ? {...item,evaluation:{...item.evaluation,key_data:engineeringData}} : item)};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
   const engineeringOverview=tabPanel.locator('.project-key-data');
   await engineeringOverview.getByText(engineeringData.text,{exact:true}).waitFor();
-  await engineeringOverview.getByText('关键数据',{exact:true}).waitFor();
-  assert.equal(await engineeringOverview.getByText('项目效果指标',{exact:true}).count(),0);
+  await engineeringOverview.getByText('训练与评测数据',{exact:true}).waitFor();
+  assert.doesNotMatch(await engineeringOverview.locator('p').innerText(),/\d/,'没有训练和评测指标时保留缺失说明，不补数字');
   assert.equal(await engineeringOverview.locator('dl, .introduction-metrics-scope').count(),0);
   assert.deepEqual(await tabPanel.locator('.project-article-opening > p, .project-article-section > p').allTextContents(),
     [introduction.overview,introduction.method,introduction.progress,introduction.result+' '+introduction.limitation,introduction.next]);
+  assert.equal(await engineeringOverview.getByText(engineeringData.evidence[0].quote,{exact:true}).count(),0);
+  await selectProjectTab('sources');
+  await tabPanel.getByText('查看这段说明的原始依据',{exact:true}).click();
+  await tabPanel.locator('.card-source-coverage blockquote').getByText(engineeringData.evidence[0].quote,{exact:true}).waitFor();
   await selectProjectTab('results');
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>{
     const {evaluation:unusedEvaluation,...legacy}=item; return legacy;

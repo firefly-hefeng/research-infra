@@ -114,10 +114,16 @@ def _evidence(items, facts, label):
     return clean
 
 
-def _key_data(item, facts):
+def _key_data(item, facts, status):
     if not isinstance(item, dict) or set(item) != {'text', 'evidence'}:
         raise ValueError('evaluation.key_data：须包含 text 和 evidence')
     text = _text(item['text'], 'evaluation.key_data.text', limit=220)
+    # The introduction summarizes model performance. Missing performance cannot
+    # be filled with migration checks, model dimensions or storage quantities.
+    if status != 'evaluated' and _TOKEN.search(text):
+        raise ValueError('evaluation.key_data：未登记效果时只能说明缺测，不能以工程数量代替训练或评测指标')
+    if re.search(r'\d[\d.]*\s*(?:KiB|MiB|GiB|TiB|KB|MB|GB|TB)\b', text, re.I):
+        raise ValueError('evaluation.key_data：空间占用应放在项目资源，不属于训练与评测数据')
     evidence = _evidence(item['evidence'], facts, 'evaluation.key_data.evidence')
     quotes = [entry['quote'] for entry in evidence]
     _validate_claim_text(text, quotes, 'evaluation.key_data', max_numbers=6)
@@ -271,7 +277,7 @@ def validate_snapshot(snapshot, payload):
         entry = dict(schema_version=1, status=evaluation['status'], summary=_text(evaluation['summary'], 'evaluation.summary'),
                      groups=[_group(group, facts) for group in groups], references=[_reference(ref) for ref in refs])
         if 'key_data' in evaluation:
-            entry['key_data'] = _key_data(evaluation['key_data'], facts)
+            entry['key_data'] = _key_data(evaluation['key_data'], facts, entry['status'])
         if len({group['id'] for group in entry['groups']}) != len(groups) or len({ref['id'] for ref in entry['references']}) != len(refs):
             raise ValueError('evaluation：评估组或公开参考编号重复')
         if (entry['status'] == 'evaluated' and not groups) or (entry['status'] == 'not_reported' and groups):
