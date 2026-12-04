@@ -268,7 +268,7 @@ def test_previous_short_prose_edition_is_rebuilt_without_changing_workbook(tmp_p
     original = workbook.read_bytes()
     edition = tmp_path / 'project-card-editions' / (first['revision'] + '.json')
     prior = json.loads(edition.read_text())
-    prior['editor_version'] = 6
+    prior['editor_version'] = 8
     prior['selections']['P'].pop('article')
     prior['selections']['P']['reading']['overview']['text'] = '检查搬迁结果。'
     edition.write_text(json.dumps(prior))
@@ -745,7 +745,7 @@ def test_missing_article_retries_then_keeps_previous_published_edition_on_exhaus
     original = workbook.read_bytes()
     editions = {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')}
     edition = json.loads(next(iter(editions.values())))
-    assert edition['editor_version'] == 8
+    assert edition['editor_version'] == 9
     assert edition['selections']['P']['article']
     missing = True
     row['purpose'] = '核对新版本的输出。'

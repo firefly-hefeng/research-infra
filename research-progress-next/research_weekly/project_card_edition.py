@@ -298,12 +298,15 @@ def _choose(cfg, projects):
         "缺失的准确率或loss标为未记录；不从别的数字计算、推断或补为0。资源占用由程序单独读取磁盘扫描数据，正文不猜测磁盘/GPU用量。"
         "article 仅有 overview、progress 和可选 next_step 三个栏目，每项仅含 text 与 fact_ids。"
         "每项 text 最多1200字、16个必要数值，fact_ids 为1至12个已有不重复编号；可双换行自然分段，不输出标题、列表或指标表。"
-        "article.overview 为连贯开篇，讲项目动机、问题和实验设计，说明来源已有的数据集和对照方法，引用overview、methods或experiments相关事实。"
+        "article.overview 是面向研究者的项目摘要，以两到三段连贯文字说明整个项目的研究问题、整体方法、数据与验证设计，以及已有证据支持的主要结论。引用overview、methods、experiments及必要的results事实。"
+        "先区分项目长期目标与本阶段工作：迁移、部署、接口联调只是阶段进展，不能代替整个项目的研究问题。不能从项目名推断未登记的模型架构或数据。"
+        "摘要建议300–500字但不设最低长度；信息不足可以写短。不要堆字段、照抄日报或逐项罗列模型文件与测试用例；只解释影响研究判断的设计选择。"
         "overview 或 methods 有可引用内容时必须填写 article.overview。项目目的不是已实现能力，不把计划写成成果。"
-        "article.progress 将已做工作、实验数据、主要量化结果、基线条件和限制组织成连贯正文，必须展示来源中已有的关键测量值。"
+        "article.progress 供页面的当前判断部分使用，用简洁正文说明现有证据支持什么、关键限制是什么、尚不能作何判断。主要指标由同版结构化评测单独展示，这里不要再次铺开完整数值表或逐条实验记录。"
+        "必要时保留一个支持判断的关键测量值，并紧邻说明样本与条件；不能把不同实验的最好指标拼成项目整体成绩，也不能用工程验收数量填补准确率或loss的缺失。"
         "progress、results、limitation、experiments或metrics有可引用内容时必须填写 article.progress。"
-        "多个实验可分段，每个结论紧邻它的样本、测试条件、指标及限制；不得把不同实验的数字拼成新的比较，不省略失败或不利结果。"
-        "article.next_step 仅在原材料有具体行动或条件时填写，只能引用 next_step 事实；笼统的继续探索可省略，不自行补计划。"
+        "多个实验共同影响结论时先说明共同问题，再点明证据的适用范围；完整参数与实验明细留给实验记录和结果页。不得省略改变研究结论的失败或不利结果。"
+        "article.next_step 仅在原材料有具体行动或条件时填写，只能引用 next_step 事实；优先写下一步要验证的问题、所需数据或对照及判断条件，不能自行补实验计划或验收门槛。笼统的继续探索可省略。"
         "在abstract和article中，模型名与指标名可以保留，并在有依据时解释其作用。不能因为Whisper存在就断言实验使用了转写文字。"
         "权重文件数不是模型参数量，迁移前后差值为0只说明当前输入的一致性，不是临床准确率；工程测试通过数也不是诊断准确率。"
         "曾参与训练或阈值校准的样本不能称为独立外部测试；开发集较好不代表真实使用、其他人群或其他采集中心已验证。"
@@ -313,7 +316,7 @@ def _choose(cfg, projects):
         "只输出JSON，不输出evidence、quote、链接或文件路径。代码会按fact_ids挂完整原句依据。"
         '格式示例（内容不构成当前项目事实）：{"overview":[0],"results":[0],'
         '"abstract":{"text":"为了检验模型迁移后是否保留原有输出，本项目在保持模型与预处理不变的条件下，比较同一批输入在两台服务器上的输出。7条构造输入的最大绝对误差为0；这只是迁移一致性检查，不能作为临床准确率，当前资料未记录独立临床测试或训练loss。","fact_ids":["overview:0","methods:0","results:0","limitation:0"]},'
-        '"article":{"overview":{"text":"项目旨在核对模型迁移前后的输出，使用同一批输入进行对照。","fact_ids":["overview:0","methods:0"]},'
+        '"article":{"overview":{"text":"项目面向语音认知风险筛查。本阶段固定既有模型与预处理，用同一批输入核对环境迁移前后的输出；迁移验证与模型在独立数据上的筛查效果分别判断。","fact_ids":["overview:0","methods:0"]},'
         '"progress":{"text":"已完成7条构造输入的迁移对照，最大绝对误差为0。该结果仅对应工程迁移检查，尚未开展独立临床验证，不能当作筛查准确率。","fact_ids":["results:0","limitation:0"]}}}'
     )
     selections = {}
@@ -439,7 +442,7 @@ def refresh_cards(cfg, *, mode=None, force=False):
         edition_path = _edition_path(cfg, revision)
         cached = json.loads(read_text(edition_path, 8 * 1024 * 1024)) if edition_path.exists() else {}
         # Bump when changing the selector prompt or candidate ordering.
-        identity = {"revision": revision, "mode": mode, "editor_version": 8}
+        identity = {"revision": revision, "mode": mode, "editor_version": 9}
         if mode == "api":
             settings = project_card_settings(cfg)
             identity["provider"] = sha256(json.dumps([settings.get(k) for k in (

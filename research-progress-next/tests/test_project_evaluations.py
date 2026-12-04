@@ -347,3 +347,144 @@ def test_endpoint_attaches_before_prose_changes_fact_order(tmp_path, monkeypatch
     assert response.status_code == 200
     assert response.json['projects'][0]['evaluation']['groups'][0]['values'][0]['value'] == 78.48
     assert source == payload()
+
+
+def overview_snapshot():
+    """Several distinct metrics measured for one declared evaluation context."""
+    source, snap = payload(), snapshot()
+    for ident, metric, value, index in (
+            ('auc', 'AUC', .79317, 1), ('loss', 'loss', .40, 0),
+            ('mae', 'MAE', 3.694, 1), ('rmse', 'RMSE', 4.55, 4)):
+        if index == 4:
+            source['projects'][0]['results'].append('开发集 RMSE 4.55。')
+        item = group()
+        item.update(id=ident, metric=metric, unit='', comparison='single_result',
+                    higher_is_better=metric == 'AUC',
+                    values=[dict(name='当前方案', value=value, role='project', approximate=False)],
+                    evidence=[dict(fact_id=f'results:{index}', quote=source['projects'][0]['results'][index])])
+        snap['projects']['P']['groups'].append(item)
+    return source, snap
+
+
+def test_overview_default_uses_registration_order_and_one_evaluation_context(tmp_path):
+    source, snap = overview_snapshot()
+    original = deepcopy(snap)
+    clean = validate_snapshot(snap, source)
+    # Defaults and explanatory text belong to API display, not persisted input.
+    assert 'overview_group_ids' not in clean['projects']['P']
+    assert 'overview_selection_note' not in clean['projects']['P']
+    result = attach_evaluations(save(tmp_path, clean), source)['projects'][0]['evaluation']
+    assert result['overview_group_ids'] == ['accuracy', 'auc', 'loss', 'mae']
+    assert result['overview_selection_note'] == '以下指标来自同一组评测，适用范围与测试条件见下方。'
+    assert len(result['groups']) == 5  # Full results remain available.
+    assert snap == original
+    # Moving a metric forward changes order; the score and higher-is-better flag do not.
+    snap['projects']['P']['groups'].reverse()
+    result = attach_evaluations(save(tmp_path, snap), source)['projects'][0]['evaluation']
+    assert result['overview_group_ids'] == ['rmse', 'mae', 'loss', 'auc']
+
+
+@pytest.mark.parametrize('field,value', [
+    ('dataset', '另一数据集'), ('split', '独立测试集'), ('protocol', '另一评分协议'),
+    ('project_name', '另一个检查点'),
+])
+def test_overview_default_never_combines_different_conditions(tmp_path, field, value):
+    source, snap = overview_snapshot()
+    other = snap['projects']['P']['groups'][-1]
+    if field == 'project_name':
+        other['values'][0]['name'] = value
+    else:
+        other[field] = value
+    result = attach_evaluations(save(tmp_path, snap), source)['projects'][0]['evaluation']
+    # Even a matching majority is insufficient to silently choose a context.
+    assert result['overview_group_ids'] == []
+    assert result['overview_selection_note'] == '多组评测按任务分别报告，完整指标见结果与图表。'
+    assert len(result['groups']) == 5
+
+
+def test_explicit_overview_selects_one_context_and_preserves_reviewed_order(tmp_path):
+    source, snap = overview_snapshot()
+    entry = snap['projects']['P']
+    entry['groups'][-1]['protocol'] = '另一轮评测'
+    entry['overview_group_ids'] = ['mae', 'accuracy']
+    clean = validate_snapshot(snap, source)
+    assert clean['projects']['P']['overview_group_ids'] == ['mae', 'accuracy']
+    # Published explicit choices survive read-validation without becoming defaults.
+    assert validate_snapshot(clean, source) == clean
+    result = attach_evaluations(save(tmp_path, clean), source)['projects'][0]['evaluation']
+    assert result['overview_group_ids'] == ['mae', 'accuracy']
+    assert result['overview_selection_note'] == '以下为本项目选定的一组代表性评测。'
+
+
+@pytest.mark.parametrize('choices', [None, [], 'accuracy', ['missing'], ['accuracy', 'accuracy'],
+                                    ['accuracy', 1], ['accuracy', 'auc', 'loss', 'mae', 'rmse']])
+def test_explicit_overview_rejects_unknown_duplicate_and_invalid_ids(choices):
+    source, snap = overview_snapshot()
+    snap['projects']['P']['overview_group_ids'] = choices
+    with pytest.raises(ValueError, match='overview_group_ids'):
+        validate_snapshot(snap, source)
+
+
+@pytest.mark.parametrize('field,value', [
+    ('dataset', '另一数据集'), ('split', '独立测试集'), ('protocol', '另一评分协议'),
+    ('project_name', '另一个检查点'),
+])
+def test_explicit_overview_cannot_join_different_evaluations(tmp_path, field, value):
+    source, snap = overview_snapshot()
+    entry = snap['projects']['P']
+    entry['overview_group_ids'] = ['accuracy', 'auc']
+    other = entry['groups'][1]
+    if field == 'project_name':
+        other['values'][0]['name'] = value
+    else:
+        other[field] = value
+    with pytest.raises(ValueError, match='同一数据集、划分、协议和单一项目方案'):
+        validate_snapshot(snap, source)
+    result = attach_evaluations(save(tmp_path, snap), source)['projects'][0]['evaluation']
+    assert result['overview_group_ids'] == [] and result['groups'] == []
+
+
+def test_multiple_project_arms_do_not_become_one_overview_solution(tmp_path):
+    snap = snapshot()
+    item = snap['projects']['P']['groups'][0]
+    item['values'].append({**item['values'][0], 'name': '另一项目方案'})
+    result = attach_evaluations(save(tmp_path, snap), payload())['projects'][0]['evaluation']
+    assert result['overview_group_ids'] == []
+    snap['projects']['P']['overview_group_ids'] = ['accuracy']
+    with pytest.raises(ValueError, match='单一项目方案'):
+        validate_snapshot(snap, payload())
+
+
+def test_duplicate_metric_aliases_do_not_fill_overview_or_choose_higher_score(tmp_path):
+    source, snap = overview_snapshot()
+    duplicate = deepcopy(snap['projects']['P']['groups'][0])
+    duplicate.update(id='acc-again', metric='accuracy')
+    snap['projects']['P']['groups'].insert(1, duplicate)
+    result = attach_evaluations(save(tmp_path, snap), source)['projects'][0]['evaluation']
+    assert result['overview_group_ids'] == ['accuracy', 'auc', 'loss', 'mae']
+    snap['projects']['P']['overview_group_ids'] = ['accuracy', 'acc-again']
+    with pytest.raises(ValueError, match='同一指标不能重复'):
+        validate_snapshot(snap, source)
+
+
+def test_single_recorded_metric_and_missing_evaluation_have_clear_notes(tmp_path):
+    result = attach_evaluations(save(tmp_path, snapshot()), payload())
+    selected, missing = [project['evaluation'] for project in result['projects']]
+    assert selected['overview_group_ids'] == ['accuracy']
+    assert '一个指标' in selected['overview_selection_note']
+    assert missing['overview_group_ids'] == []
+    assert '尚无' in missing['overview_selection_note']
+    snap = snapshot()
+    snap['projects']['P']['status'] = 'engineering_only'
+    result = attach_evaluations(save(tmp_path, snap), payload())['projects'][0]['evaluation']
+    assert result['overview_group_ids'] == []
+    snap['projects']['P']['overview_group_ids'] = ['accuracy']
+    with pytest.raises(ValueError, match='尚无效果评测'):
+        validate_snapshot(snap, payload())
+
+
+def test_overview_note_cannot_be_supplied_by_editor_or_model():
+    snap = snapshot()
+    snap['projects']['P']['overview_selection_note'] = '已超过全部最先进方案。'
+    with pytest.raises(ValueError, match='评估结构'):
+        validate_snapshot(snap, payload())

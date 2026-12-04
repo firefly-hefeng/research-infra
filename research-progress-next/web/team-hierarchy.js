@@ -499,88 +499,119 @@ const teamHierarchy = (() => {
     return item;
   }
 
-  function introductionMetrics(project) {
-    const evaluation=project.evaluation;
-    const keyData=typeof evaluation?.key_data?.text==='string' ? evaluation.key_data.text.trim() : '';
-    if (keyData || evaluation && evaluation.status!=='evaluated') {
-      const area=node('div',undefined,'project-introduction-metrics project-key-data');
-      const heading=node('div',undefined,'introduction-metrics-heading');
-      const link=node('a','查看全部指标与图表');
-      link.href='#project?'+new URLSearchParams({id:project.id,tab:'results'});
-      heading.append(node('strong','训练与评测数据'),link);
-      area.append(heading,node('p',keyData || '尚未登记可核对的项目训练与评测指标。','introduction-key-data-text'));
-      return area;
+  function overviewGroups(evaluation) {
+    if (evaluation?.status!=='evaluated') return {groups:[],note:''};
+    const all=evaluation.groups || [];
+    const context=group=>{
+      const projects=(group.values || []).filter(value=>value.role==='project' && Number.isFinite(value.value));
+      const fields=[group.dataset,group.split,group.protocol,projects.length===1 ? projects[0].name : ''];
+      return fields.every(value=>typeof value==='string' && value.trim()) ? JSON.stringify(fields.map(value=>value.trim())) : '';
+    };
+    const pending='多组评测按任务分别报告，完整指标见结果与图表。';
+    let selected;
+    if (Array.isArray(evaluation.overview_group_ids)) {
+      const ids=evaluation.overview_group_ids;
+      if (!ids.length) return {groups:[],note:pending};
+      selected=ids.map(id=>all.find(group=>group.id===id));
+      if (ids.length>4 || new Set(ids).size!==ids.length || selected.some(group=>!group)) return {groups:[],note:pending};
+    } else {
+      // Older editions have no reviewed selection. Only a single complete
+      // evaluation context is unambiguous; never infer a primary arm by its score.
+      if (!all.length || !context(all[0]) || all.some(group=>context(group)!==context(all[0]))) return {groups:[],note:pending};
+      const metrics=new Set();
+      selected=all.filter(group=>!metrics.has(group.metric) && metrics.add(group.metric)).slice(0,4);
     }
-    const metrics=(evaluation ? (evaluation.groups || []).flatMap(group=>{
-      const value=(group.values || []).find(value=>value.role==='project' && Number.isFinite(value.value));
-      return value ? [{name:group.metric,value:value.value,unit:group.unit,approximate:value.approximate,
-        scope:group.scope,context:[group.dataset,group.split,group.protocol].filter(Boolean).join(' · ')}] : [];
-    }) : project.metrics || []).slice(0,3);
-    if (!metrics.length) return null;
-    const area=node('div',undefined,'project-introduction-metrics');
-    const heading=node('div',undefined,'introduction-metrics-heading');
-    const link=node('a','查看全部指标与图表');
-    link.href='#project?'+new URLSearchParams({id:project.id,tab:'results'});
-    heading.append(node('strong',evaluation ? '训练与评测数据' : '已登记指标'),link); area.append(heading);
-    const experiments=new Map((project.experiments || []).map(e=>[e.id,e.name || e.id]));
-    const groups=new Map();
-    for (const metric of metrics) {
-      const key=JSON.stringify([metric.experiment_id || '',metric.scope || '',metric.context || '']);
-      if (!groups.has(key)) groups.set(key,{experiment:metric.experiment_id,scope:metric.scope,context:metric.context,metrics:[]});
-      groups.get(key).metrics.push(metric);
-    }
-    for (const group of groups.values()) {
-      const block=node('div',undefined,'introduction-metrics-group');
-      const values=node('dl');
-      for (const metric of group.metrics) {
-        const row=node('div');
-        const value=metric.value==null || metric.value==='' ? '缺测' : (metric.approximate ? '约 ' : '')+[metric.value,metric.unit].filter(v=>v!=null && v!=='').join(' ');
-        row.append(node('dt',metric.name),node('dd',value)); values.append(row);
+    if (!context(selected[0]) || selected.some(group=>context(group)!==context(selected[0]))) return {groups:[],note:pending};
+    return {groups:selected,note:evaluation.overview_selection_note || '以下结果来自同一批数据、同一评测方案；完整记录保留在结果页。'};
+  }
+
+  function overviewResultLink(project,group,text) {
+    const params=new URLSearchParams({id:project.id,tab:'results'});
+    if (group) params.set('group',group.id);
+    const link=node('a',text); link.href='#project?'+params;
+    return link;
+  }
+
+  function overviewResults(project) {
+    const section=node('section',undefined,'project-article-section project-overview-results');
+    section.append(node('h2','主要结果'));
+    const evaluation=project.evaluation, selection=overviewGroups(evaluation), groups=selection.groups;
+    const format=(value,group)=>(value.approximate ? '约 ' : '')+value.value+(group.unit==='%' ? '%' : group.unit ? ' '+group.unit : '');
+    if (groups.length) {
+      if (selection.note) section.append(node('p',selection.note,'overview-selection-note'));
+      const lead=groups[0], scheme=lead.values.find(value=>value.role==='project');
+      const conditions=[scheme.name,lead.dataset,lead.split,lead.protocol,...new Set(groups.map(group=>group.scope).filter(Boolean))];
+      section.append(node('p',[...new Set(conditions)].join(' · '),'overview-result-context'));
+      const metrics=node('dl',undefined,'overview-metric-strip');
+      for (const group of groups) {
+        const value=group.values.find(value=>value.role==='project');
+        const item=node('div'), name=node('dt');
+        name.append(overviewResultLink(project,group,group.metric));
+        item.append(name,node('dd',format(value,group))); metrics.append(item);
       }
-      block.append(values,node('div',group.scope || group.context || '评测范围未登记','introduction-metrics-scope'));
-      if (group.context && group.context!==group.scope) block.append(node('small',group.context));
-      if (group.experiment) {
-        const label=experiments.get(group.experiment);
-        block.append(node('small','实验 · '+(label && label!==group.experiment ? label+'（'+group.experiment+'）' : group.experiment)));
+      section.append(metrics);
+      const comparisons=groups.filter(group=>group.comparison==='same_protocol' && group.values.some(value=>value.role==='baseline' && Number.isFinite(value.value)));
+      if (comparisons.length) {
+        const scroll=node('div',undefined,'overview-comparison-scroll');
+        const table=node('table',undefined,'overview-comparison-table');
+        table.setAttribute('aria-label','概览中的同条件基线对照');
+        const header=table.createTHead().insertRow();
+        for (const label of ['指标','项目方法','同条件基线']) { const th=node('th',label); th.scope='col'; header.append(th); }
+        const body=table.createTBody();
+        for (const group of comparisons) {
+          const row=body.insertRow(), metric=node('th',group.metric);
+          metric.scope='row'; row.append(metric);
+          for (const role of ['project','baseline']) {
+            const cell=row.insertCell();
+            for (const value of group.values.filter(value=>value.role===role && Number.isFinite(value.value))) {
+              const entry=node('div'); entry.append(node('strong',format(value,group)),node('small',value.name)); cell.append(entry);
+            }
+          }
+        }
+        scroll.append(table); section.append(scroll);
+        const comparison=comparisons.find(group=>new Set(group.values.filter(value=>Number.isFinite(value.value)).map(value=>value.value)).size>1);
+        if (comparison) {
+          const chart=workbookFigures.evaluation(comparison);
+          chart.classList.add('project-overview-chart');
+          // The shared context is stated above; detailed quotations stay in the results tab.
+          chart.querySelectorAll('.evaluation-context,.evaluation-evidence').forEach(element=>element.remove());
+          chart.append(overviewResultLink(project,comparison,'查看该项完整评测 →'));
+          section.append(chart);
+        }
       }
-      area.append(block);
+    } else {
+      const keyData=typeof evaluation?.key_data?.text==='string' ? evaluation.key_data.text.trim() : '';
+      const message=keyData || (evaluation?.status==='evaluated' ? selection.note : '尚未登记可核对的项目训练与评测指标。');
+      section.append(node('p',message,'overview-results-empty'));
+      if (keyData && evaluation?.status==='evaluated') section.append(node('p',selection.note,'overview-selection-note'));
     }
-    return area;
+    const more=overviewResultLink(project,null,'查看全部指标与图表');
+    more.className='overview-results-link'; section.append(more);
+    const evidence=node('a','查看原始依据');
+    evidence.href='#project?'+new URLSearchParams({id:project.id,tab:'sources'});
+    evidence.className='overview-results-link'; section.append(evidence);
+    return section;
   }
 
   function projectIntroduction(project) {
-    const plain=project.reading || {};
+    const plain=project.reading || {}, prose=project.article;
     const article=node('article',undefined,'project-article');
-    // Article prose is composed against the sources, independently of the short
-    // catalogue fields. Older editions remain readable while their article refreshes.
-    const prose=project.article;
-    const sections=prose ? [
-      [null,[prose.overview?.text]],
-      ['当前进展',[prose.progress?.text]],
-      ['后续计划',[prose.next_step?.text]],
-    ] : [
-      [null,[plain.overview?.text || simpleText(project.overview),...(project.methods || [])]],
-      ['当前进展',[plain.progress?.text || simpleText(project.progress),
-        plain.result?.text || simpleText(project.results?.[0]),
-        ...(plain.limitation?.text ? [plain.limitation.text] : project.limitations || [])]],
-      ['后续计划',plain.next_step?.text ? [plain.next_step.text] : project.next_steps],
-    ];
-    const seen=new Set();
-    const metrics=introductionMetrics(project);
-    for (const [title,values] of sections) {
-      const paragraphs=(values || []).filter(v=>typeof v==='string')
-        .flatMap(v=>v.split(/\n\s*\n/)).map(v=>v.trim())
-        .filter(v=>v && !seen.has(v) && seen.add(v));
-      if (!paragraphs.length) continue;
-      const section=node(title ? 'section' : 'div',undefined,
-        title ? 'project-article-section' : 'project-article-opening');
-      if (title) section.append(node('h2',title));
-      for (const text of paragraphs) section.append(node('p',text));
-      if (title==='当前进展' && metrics) section.append(metrics);
-      article.append(section);
-    }
-    if (!article.childElementCount) article.append(node('p','暂无项目介绍。','muted'));
-    if (metrics && !metrics.parentElement) article.append(metrics);
+    const paragraphs=values=>[...new Set(values.filter(value=>typeof value==='string')
+      .flatMap(value=>value.split(/\n\s*\n/)).map(value=>value.trim()).filter(Boolean))];
+    // Choose one authored summary, even when short. Do not stitch metadata or
+    // arbitrary method/result fields into a synthetic introduction.
+    const overview=[prose?.overview?.text,project.abstract?.text,plain.overview?.text,simpleText(project.overview)]
+      .find(value=>typeof value==='string' && value.trim());
+    const opening=node('section',undefined,'project-article-section project-article-opening');
+    opening.append(node('h2','项目摘要'));
+    for (const text of paragraphs([overview || '暂无项目摘要。'])) opening.append(node('p',text));
+    const judgment=node('section',undefined,'project-article-section project-overview-judgment');
+    judgment.append(node('h2','当前判断与下一步'));
+    const judgmentText=paragraphs(prose ? [prose.progress?.text,prose.next_step?.text] :
+      [plain.progress?.text || simpleText(project.progress),plain.result?.text,
+        plain.limitation?.text,...(plain.next_step?.text ? [plain.next_step.text] : project.next_steps || [])]);
+    for (const text of judgmentText.length ? judgmentText : ['尚未登记当前判断与下一步。']) judgment.append(node('p',text));
+    article.append(opening,overviewResults(project),judgment);
     return article;
   }
 
@@ -592,7 +623,11 @@ const teamHierarchy = (() => {
     section.append(node('p',evaluation?.summary || '现有记录尚未整理为项目级评测。下方保留已登记指标及其条件，暂不据此判断项目的整体效果。','evaluation-summary'));
     if (evaluation?.status==='evaluated' && evaluation.groups?.length) {
       const charts=node('div',undefined,'project-evaluation-grid');
-      for (const group of evaluation.groups) charts.append(workbookFigures.evaluation(group));
+      for (const group of evaluation.groups) {
+        const figure=workbookFigures.evaluation(group);
+        figure.dataset.evaluationGroup=group.id; figure.tabIndex=-1;
+        charts.append(figure);
+      }
       section.append(charts);
     } else if (evaluation) {
       section.append(node('p',evaluation.status==='engineering_only'
@@ -705,7 +740,8 @@ const teamHierarchy = (() => {
     panels.results.append(publicReferences(project.evaluation));
     panels.resources.append(storageSection(project.storage,project.resources));
     panels.sources.append(resultEvidence(project));
-    const explanation=[...Object.values(plain),...Object.values(project.article || {}),project.abstract,project.evaluation?.key_data].filter(Boolean);
+    const explanation=[...Object.values(plain),...Object.values(project.article || {}),project.abstract,project.evaluation?.key_data,
+      ...(project.evaluation?.groups || [])].filter(Boolean);
     if (explanation.length) {
       const original=node('details',undefined,'card-source-coverage');
       original.append(node('summary','查看这段说明的原始依据'));

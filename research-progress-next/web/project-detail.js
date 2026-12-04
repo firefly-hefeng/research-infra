@@ -5,7 +5,7 @@ const projectDetail = (() => {
   const heading=document.getElementById('project-heading');
   const status=document.getElementById('project-status');
   const back=document.getElementById('project-back');
-  const tabs=[['overview','项目介绍'],['experiments','实验记录'],['results','结果与图表'],['resources','项目资源'],['sources','原始依据']];
+  const tabs=[['overview','项目概览'],['experiments','实验记录'],['results','结果与图表'],['resources','项目资源'],['sources','原始依据']];
   let epoch=0, snapshot, displayedId='', panels, active=false, previousTab='';
 
   function route(id,tab) { return '#project?'+new URLSearchParams({id,tab}); }
@@ -107,6 +107,11 @@ const projectDetail = (() => {
         document.getElementById('project-tab-'+tab)?.focus({preventScroll:true});
       }
       previousTab=tab;
+      if (tab==='results' && params.get('group')) {
+        const target=[...panels.results.querySelectorAll('[data-evaluation-group]')]
+          .find(element=>element.dataset.evaluationGroup===params.get('group'));
+        if (target) { target.scrollIntoView({block:'start',behavior:'instant'}); target.focus({preventScroll:true}); }
+      }
     } catch (error) {
       if (!current(serial)) return;
       snapshot=null; panels=null; displayedId=''; title('项目详情');

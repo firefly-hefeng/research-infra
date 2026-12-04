@@ -26,13 +26,14 @@ const articleMethodEvidence='方法原件：使用独立录音核对，不同设
 const abstractText='为检验声音检索在更换设备后能否保持表现，本项目固定录音划分，并在两批独立录音上与旧方法比较。设备甲留出录音的错误数为 0 条，新增录音为 2 条；目前仍未优于旧方法。设备乙的测量尚未完成，现有结果不能推广至所有设备。';
 const abstractEvidence='摘要原件：设备甲留出录音错误数为 0 条，新增录音错误数为 2 条，新增录音没有优于旧方法。';
 const evaluation={schema_version:1,status:'evaluated',summary:'同一批独立录音中，项目准确率为 80%，旧方法为 75%。AUC 与 loss 单独呈现；这些结果只适用于登记的测试划分。',
+  overview_group_ids:['accuracy','auc'],overview_selection_note:'概览采用同一批独立录音的项目评测。',
   groups:[
     {id:'accuracy',title:'独立录音上的检索准确率',metric:'准确率',unit:'%',higher_is_better:true,
       dataset:'固定的 200 条测试录音',split:'说话人独立留出',protocol:'同一批测试录音、同一预处理、固定阈值',scope:firstScope,comparison:'same_protocol',
       values:[{name:'项目方法',value:80,role:'project'},{name:'旧方法',value:75,role:'baseline'}],
       evidence:[{fact_id:'results:0',quote:'200 条独立测试录音上项目方法准确率 80%，旧方法 75%。'}]},
     {id:'auc',title:'录音风险的区分能力',metric:'AUC',unit:'',higher_is_better:true,
-      dataset:'固定的 200 条测试录音',split:'说话人独立留出',protocol:'按录音计算',scope:firstScope,comparison:'single_result',
+      dataset:'固定的 200 条测试录音',split:'说话人独立留出',protocol:'同一批测试录音、同一预处理、固定阈值',scope:firstScope,comparison:'single_result',
       values:[{name:'项目方法',value:.79317,role:'project'}],evidence:[]},
     {id:'loss',title:'已登记的测试损失',metric:'loss',unit:'',higher_is_better:false,
       dataset:'另一组测试录音',split:'设备乙',protocol:'同一损失函数',scope:thirdScope,comparison:'same_protocol',
@@ -190,7 +191,7 @@ async function check(browser,width) {
   });
   const detail=page.locator('#view-project'), detailContent=detail.locator('#project-content');
   const tabPanel=detail.locator('#project-tab-panel');
-  const tabLabels={overview:'项目介绍',experiments:'实验记录',results:'结果与图表',resources:'项目资源',sources:'原始依据'};
+  const tabLabels={overview:'项目概览',experiments:'实验记录',results:'结果与图表',resources:'项目资源',sources:'原始依据'};
   async function checkProjectView(tab='overview') {
     await detail.waitFor();
     await tabPanel.waitFor();
@@ -253,19 +254,17 @@ async function check(browser,width) {
   await detail.getByRole('heading',{level:1,name:other.name,exact:true}).waitFor();
   const incompleteArticle=tabPanel.locator('.project-article');
   await incompleteArticle.getByText('收录的记忆实验',{exact:true}).waitFor();
-  assert.deepEqual(await incompleteArticle.locator('p').allTextContents(),['收录的记忆实验'],
-    '旧数据仍应显示已有介绍，不为缺少的方法、结果或计划生成占位段落');
-  assert.equal(await incompleteArticle.getByRole('heading').count(),0);
-  assert.equal(await incompleteArticle.locator('.project-article-experiment, .project-article-metrics').count(),0,
+  assert.deepEqual(await incompleteArticle.locator('.project-article-opening p').allTextContents(),['收录的记忆实验'],
+    '旧数据使用已有摘要，不拼接方法或结果字段');
+  assert.deepEqual(await incompleteArticle.locator('h2').allTextContents(),['项目摘要','主要结果','当前判断与下一步']);
+  assert.equal(await incompleteArticle.locator('.overview-metric-strip, table, figure').count(),0,
     '缺少资料时不应生成实验或指标');
   assert.equal(await incompleteArticle.getByText('设备甲录音',{exact:true}).count(),0);
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='Q2'
     ? {...other,level:'二级落地',experiments:[]} : item)};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
-  await incompleteArticle.getByText('暂无项目介绍。',{exact:true}).waitFor();
-  assert.deepEqual(await incompleteArticle.locator('p').allTextContents(),['暂无项目介绍。']);
-  assert.equal(await incompleteArticle.getByRole('heading').count(),0,
-    '空项目只应有一条说明，不应出现空的当前进展或后续计划');
+  await incompleteArticle.getByText('暂无项目摘要。',{exact:true}).waitFor();
+  assert.deepEqual(await incompleteArticle.locator('p').allTextContents(),['暂无项目摘要。','尚未登记可核对的项目训练与评测指标。','尚未登记当前判断与下一步。']);
   const {next_step:unusedPlan,...articleWithoutPlan}=articleProse;
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
     ? {...item,article:articleWithoutPlan} : item)};
@@ -273,7 +272,7 @@ async function check(browser,width) {
   await checkProjectView();
   const noPlanArticle=tabPanel.locator('.project-article');
   await noPlanArticle.getByText(introduction.progress,{exact:true}).waitFor();
-  assert.deepEqual(await noPlanArticle.locator('h2').allTextContents(),['当前进展']);
+  assert.deepEqual(await noPlanArticle.locator('h2').allTextContents(),['项目摘要','主要结果','当前判断与下一步']);
   assert.equal(await noPlanArticle.getByText(introduction.next,{exact:true}).count(),0,
     '正文没有具体计划时，不应从旧的短卡字段补出后续计划');
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>{
@@ -282,10 +281,10 @@ async function check(browser,width) {
     return legacy;
   })};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
-  await noPlanArticle.getByRole('heading',{name:'后续计划',exact:true}).waitFor();
-  assert.deepEqual(await noPlanArticle.locator('h2').allTextContents(),['当前进展','后续计划'],
-    '没有独立正文的旧版本也应显示简化后的介绍');
-  for(const text of Object.values(introduction)) await noPlanArticle.getByText(text,{exact:true}).waitFor();
+  await noPlanArticle.getByText(abstractText,{exact:true}).waitFor();
+  assert.deepEqual(await noPlanArticle.locator('.project-article-opening p').allTextContents(),[abstractText],
+    '缺少独立摘要正文时使用完整的 abstract，不与其他字段拼接');
+  for(const text of [introduction.progress,introduction.result,introduction.limitation,introduction.next]) await noPlanArticle.getByText(text,{exact:true}).waitFor();
   cardsPayload=cardWorkbook;
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
   await noPlanArticle.getByText(introduction.result+' '+introduction.limitation,{exact:true}).waitFor();
@@ -495,58 +494,90 @@ async function check(browser,width) {
   assert.equal(await detail.getByRole('link',{name:'打开项目实验记录本'}).getAttribute('href'),'#notebooks?project=S20&view=project');
   assert.equal(await detail.getByRole('link',{name:'查看成员运行与服务器日志'}).getAttribute('href'),'#notebooks?project=S20');
   const article=tabPanel.locator('article.project-article');
-  await article.getByRole('heading',{level:2,name:'当前进展',exact:true}).waitFor();
-  assert.deepEqual(await article.locator('h2').allTextContents(),['当前进展','后续计划']);
+  await article.getByRole('heading',{level:2,name:'项目摘要',exact:true}).waitFor();
+  assert.deepEqual(await article.locator('h2').allTextContents(),['项目摘要','主要结果','当前判断与下一步']);
   const opening=article.locator('.project-article-opening');
   assert.equal(await opening.count(),1);
-  assert.equal(await opening.getByRole('heading').count(),0,'开场直接介绍项目目标和方法，不加重复标题');
   assert.deepEqual(await opening.locator('p').allTextContents(),[introduction.overview,introduction.method]);
-  assert.deepEqual(await article.locator('p').allTextContents(),
+  const proseSelector='.project-article-opening > p, .project-overview-judgment > p';
+  assert.deepEqual(await article.locator(proseSelector).allTextContents(),
     [introduction.overview,introduction.method,introduction.progress,introduction.result+' '+introduction.limitation,introduction.next],
-    '独立正文的空行应分成完整段落，不截短、不重排，也不重新拆成六个主题');
-  assert.equal(await article.locator('.project-article-opening > :not(p), .project-article-section > :not(h2):not(p):not(.project-introduction-metrics)').count(),0,
-    '介绍页以连贯段落为主，只附已登记指标');
-  assert.equal(await article.locator('h3, table, figure, details, summary, .project-article-experiment, [class*="card-"]').count(),0,
-    '完整实验和图表留在后续页签，不拆成许多小框');
+    '摘要采用独立正文，当前判断与下一步合并展示，保留原段落');
+  assert.equal(await article.locator('details, summary, .project-article-experiment, .workbook-figure').count(),0,
+    '概览不堆展开字段、原始图或实验明细');
   assert.equal(await article.getByText(adverseResult,{exact:true}).count(),0);
-  const overviewMetrics=article.locator('.project-introduction-metrics');
-  assert.equal(await overviewMetrics.locator('dd').count(),3,'介绍页优先摘录三项项目效果指标');
-  assert.deepEqual(await overviewMetrics.locator('dd').allTextContents(),['80 %','0.79317','0.31234567']);
-  assert.deepEqual(await overviewMetrics.locator('.introduction-metrics-scope').allTextContents(),[firstScope,firstScope,thirdScope],
-    '不同评测协议分别显示，即使范围文字相同也不可合并');
-  assert.equal(await overviewMetrics.getByText('固定的 200 条测试录音 · 说话人独立留出 · 按录音计算',{exact:true}).count(),1);
+  const overviewMetrics=article.locator('.project-overview-results');
+  assert.deepEqual(await overviewMetrics.locator('.overview-metric-strip dd').allTextContents(),['80%','0.79317'],
+    '概览只按明确选择的同条件 group 顺序展示，不取前几项或历史最高值');
+  assert.deepEqual(await overviewMetrics.locator('.overview-metric-strip dt').allTextContents(),['准确率','AUC']);
+  assert.equal(await overviewMetrics.locator('figure').count(),1,'主要结果至多展示一张有意义的同条件基线对比图');
+  assert.deepEqual(await overviewMetrics.locator('.overview-comparison-table tbody tr').allTextContents(),['准确率80%项目方法75%旧方法']);
+  assert.equal(await overviewMetrics.locator('.evaluation-evidence, .evaluation-context').count(),0,
+    '概览图不重复评测条件或堆放长引文');
+  assert.equal(await overviewMetrics.getByText('0.31234567',{exact:true}).count(),0,'其他数据集的 loss 留在完整结果页');
   assert.equal(await overviewMetrics.getByRole('link',{name:'查看全部指标与图表'}).getAttribute('href'),'#project?id=S20&tab=results');
+  assert.equal(await overviewMetrics.getByRole('link',{name:'查看原始依据'}).getAttribute('href'),'#project?id=S20&tab=sources');
   assert.equal(await article.getByText(historicalResult,{exact:true}).count(),0,
-    '项目介绍不能拼入完整历史结果');
+    '项目概览不能拼入完整历史结果');
   assert.equal(await article.getByText('对照结果 27',{exact:true}).count(),0);
+  await overviewMetrics.locator('.overview-metric-strip').getByRole('link',{name:'AUC',exact:true}).click();
+  await checkProjectView('results');
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('group'),'auc');
+  assert.equal(await tabPanel.locator('[data-evaluation-group="auc"]').evaluate(el=>document.activeElement===el),true);
+  await page.reload();
+  await checkProjectView('results');
+  assert.equal(await tabPanel.locator('[data-evaluation-group="auc"]').evaluate(el=>document.activeElement===el),true,
+    '评测组链接刷新后仍定位到同一组结果');
+  await selectProjectTab('overview');
   const keyData={text:'在 200 条独立测试录音中，项目准确率为 80%，同条件旧方法为 75%；AUC 为 0.79317。结果限于当前测试划分，尚未覆盖所有设备。',
     evidence:[{fact_id:'results:0',quote:'评测原件：200 条录音，准确率 80%，基线 75%，AUC 0.79317。'}]};
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
     ? {...item,evaluation:{...item.evaluation,key_data:keyData}} : item)};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
-  await overviewMetrics.getByText(keyData.text,{exact:true}).waitFor();
-  await overviewMetrics.getByText('训练与评测数据',{exact:true}).waitFor();
-  assert.deepEqual(await article.locator(':scope > .project-article-opening > p, :scope > .project-article-section > p').allTextContents(),
+  await overviewMetrics.locator('.overview-metric-strip').waitFor();
+  assert.equal(await overviewMetrics.getByText(keyData.text,{exact:true}).count(),0,'已经展示主要指标时，不重复整段数字摘要');
+  assert.deepEqual(await article.locator(proseSelector).allTextContents(),
     [introduction.overview,introduction.method,introduction.progress,introduction.result+' '+introduction.limitation,introduction.next],
-    '训练与评测数据只能追加为简短附注，现有介绍全文及段落顺序保持不变');
-  assert.equal(await overviewMetrics.locator('p').count(),1,'训练与评测数据保持为一个可读段落');
-  assert.equal(await overviewMetrics.locator('dl, dt, dd, small, .introduction-metrics-scope, blockquote').count(),0,
-    '训练与评测数据不展开协议小字段，也不在介绍中铺原始引文');
-  if(process.env.RESEARCH_WORKSPACE_SCREENSHOTS) await article.screenshot({path:path.join(process.env.RESEARCH_WORKSPACE_SCREENSHOTS,'key-data-'+width+'.png')});
+    '主要结果的选择不会改写项目摘要或当前判断');
   await selectProjectTab('sources');
   await tabPanel.getByText('查看这段说明的原始依据',{exact:true}).click();
   await tabPanel.locator('.card-source-coverage blockquote').getByText(keyData.evidence[0].quote,{exact:true}).waitFor();
+  await tabPanel.locator('.card-source-coverage blockquote').getByText(evaluation.groups[0].evidence[0].quote,{exact:true}).waitFor();
   await selectProjectTab('overview');
+  for (const ids of [[],['accuracy','loss'],['missing-id']]) {
+    cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
+      ? {...item,evaluation:{...item.evaluation,key_data:keyData,overview_group_ids:ids}} : item)};
+    await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+    await overviewMetrics.getByText(keyData.text,{exact:true}).waitFor();
+    await overviewMetrics.getByText('多组评测按任务分别报告，完整指标见结果与图表。',{exact:true}).waitFor();
+    assert.equal(await overviewMetrics.locator('.overview-metric-strip, table, figure').count(),0,
+      '没有可信选择、跨协议或未知ID时不生成代表性指标，不暗示缺少全部结果');
+  }
+  const {overview_group_ids:unusedSelection,overview_selection_note:unusedNote,...olderEvaluation}=evaluation;
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,evaluation:olderEvaluation} : item)};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await overviewMetrics.getByText('多组评测按任务分别报告，完整指标见结果与图表。',{exact:true}).waitFor();
+  assert.equal(await overviewMetrics.locator('.overview-metric-strip').count(),0,'旧版包含多协议时不自行挑第一组');
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,evaluation:{...olderEvaluation,groups:olderEvaluation.groups.slice(0,2)}} : item)};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await overviewMetrics.locator('.overview-metric-strip').waitFor();
+  assert.deepEqual(await overviewMetrics.locator('.overview-metric-strip dd').allTextContents(),['80%','0.79317'],
+    '旧版仅有唯一完整评测上下文时可保守显示');
+  cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
+    ? {...item,evaluation:{...evaluation,overview_group_ids:['auc','accuracy']}} : item)};
+  await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
+  await overviewMetrics.locator('.overview-metric-strip dt').first().getByText('AUC',{exact:true}).waitFor();
+  assert.deepEqual(await overviewMetrics.locator('.overview-metric-strip dd').allTextContents(),['0.79317','80%'],'概览遵守审阅选择顺序');
   cardsPayload={...cardWorkbook,projects:cardWorkbook.projects.map(item=>item.id==='S20'
     ? {...item,evaluation:undefined,metrics:[item.metrics[0],item.metrics[5]]} : item)};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
-  await overviewMetrics.getByText('缺测',{exact:true}).waitFor();
-  assert.deepEqual(await overviewMetrics.locator('dd').allTextContents(),['0 条','缺测'],
-    '介绍中的指标不能将未测量值显示成 0');
-  assert.deepEqual(await overviewMetrics.locator('.introduction-metrics-scope').allTextContents(),[firstScope,thirdScope]);
+  await overviewMetrics.getByText('尚未登记可核对的项目训练与评测指标。',{exact:true}).waitFor();
+  assert.equal(await overviewMetrics.locator('dd, table, figure').count(),0,'未经项目级整理的原始数量不能冒充主要结果');
   cardsPayload=cardWorkbook;
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
-  await overviewMetrics.getByText('0.31234567',{exact:true}).waitFor();
+  await overviewMetrics.locator('.overview-metric-strip').waitFor();
   const typography=await article.locator('.project-article-section').evaluateAll(sections=>sections.map(section=>{
     const heading=section.querySelector('h2'),paragraph=section.querySelector('p');
     return {heading:parseFloat(getComputedStyle(heading).fontSize),body:parseFloat(getComputedStyle(paragraph).fontSize),
@@ -728,8 +759,8 @@ async function check(browser,width) {
   assert.match(await tabPanel.innerText(),/准确率、AUC 等项目效果需要/);
   assert.match(await tabPanel.innerText(),/当前不能判断与业界领先方法的差距/);
   await selectProjectTab('overview');
-  const missingOverview=tabPanel.locator('.project-key-data');
-  await missingOverview.getByText('训练与评测数据',{exact:true}).waitFor();
+  const missingOverview=tabPanel.locator('.project-overview-results');
+  await missingOverview.getByRole('heading',{name:'主要结果',exact:true}).waitFor();
   await missingOverview.getByText('尚未登记可核对的项目训练与评测指标。',{exact:true}).waitFor();
   assert.equal(await missingOverview.locator('dl, dd').count(),0,'缺测不能将原始工程记录写成项目效果');
   assert.equal(await missingOverview.getByText('只完成了软件迁移核对。',{exact:true}).count(),0,'不得用工程摘要代替训练和评测数据');
@@ -739,12 +770,12 @@ async function check(browser,width) {
   cardsPayload={...cardsPayload,projects:cardsPayload.projects.map(item=>item.id==='S20'
     ? {...item,evaluation:{...item.evaluation,key_data:engineeringData}} : item)};
   await detail.getByRole('button',{name:'刷新项目详情',exact:true}).click();
-  const engineeringOverview=tabPanel.locator('.project-key-data');
+  const engineeringOverview=tabPanel.locator('.project-overview-results');
   await engineeringOverview.getByText(engineeringData.text,{exact:true}).waitFor();
-  await engineeringOverview.getByText('训练与评测数据',{exact:true}).waitFor();
+  await engineeringOverview.getByRole('heading',{name:'主要结果',exact:true}).waitFor();
   assert.doesNotMatch(await engineeringOverview.locator('p').innerText(),/\d/,'没有训练和评测指标时保留缺失说明，不补数字');
-  assert.equal(await engineeringOverview.locator('dl, .introduction-metrics-scope').count(),0);
-  assert.deepEqual(await tabPanel.locator('.project-article-opening > p, .project-article-section > p').allTextContents(),
+  assert.equal(await engineeringOverview.locator('dl, table, figure').count(),0);
+  assert.deepEqual(await tabPanel.locator(proseSelector).allTextContents(),
     [introduction.overview,introduction.method,introduction.progress,introduction.result+' '+introduction.limitation,introduction.next]);
   assert.equal(await engineeringOverview.getByText(engineeringData.evidence[0].quote,{exact:true}).count(),0);
   await selectProjectTab('sources');

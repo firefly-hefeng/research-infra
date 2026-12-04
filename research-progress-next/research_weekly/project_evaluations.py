@@ -243,6 +243,60 @@ def _reference(item):
     return result
 
 
+def _overview_context(group):
+    """Match declared conditions exactly; do not infer that model aliases match.
+
+    The reviewed metadata identifies the evaluation. This cannot prove the actual
+    test membership or scientific comparability, which still needs source review.
+    One overview must describe one project solution, not a collection of its best
+    arms. Baseline availability can differ between metrics without changing that
+    project solution.
+    """
+    solutions = [value['name'] for value in group['values'] if value['role'] == 'project']
+    if len(solutions) != 1:
+        return None
+    return tuple(group[key] for key in ('dataset', 'split', 'protocol')) + (solutions[0],)
+
+
+def _overview_ids(value, groups):
+    label = 'evaluation.overview_group_ids'
+    by_id = {group['id']: group for group in groups}
+    if (not isinstance(value, list) or not 1 <= len(value) <= 4
+            or any(not isinstance(ident, str) or ident not in by_id for ident in value)
+            or len(set(value)) != len(value)):
+        raise ValueError(f'{label}：须选择 1 至 4 个已存在且不重复的评估组')
+    selected = [by_id[ident] for ident in value]
+    contexts = {_overview_context(group) for group in selected}
+    if None in contexts or len(contexts) != 1:
+        raise ValueError(f'{label}：只能选择同一数据集、划分、协议和单一项目方案的指标')
+    if len({_pattern(group['metric']).casefold() for group in selected}) != len(selected):
+        raise ValueError(f'{label}：同一指标不能重复选入概览')
+    return list(value)
+
+
+def _overview_selection(evaluation):
+    """Derive display-only selection, never rank scores or guess the latest run."""
+    groups = evaluation['groups']
+    if 'overview_group_ids' in evaluation:
+        return list(evaluation['overview_group_ids']), '以下为本项目选定的一组代表性评测。'
+    if not groups or evaluation['status'] != 'evaluated':
+        return [], '尚无可核对的项目评测指标，待补充评测数据与测试条件。'
+    contexts = {_overview_context(group) for group in groups}
+    if None in contexts or len(contexts) != 1:
+        return [], '多组评测按任务分别报告，完整指标见结果与图表。'
+    selected, metrics = [], set()
+    for group in groups:
+        metric = _pattern(group['metric']).casefold()
+        if metric not in metrics:
+            selected.append(group['id'])
+            metrics.add(metric)
+        if len(selected) == 4:
+            break
+    note = ('当前只登记了这一组评测中的一个指标；完整条件见“结果与图表”。' if len(selected) == 1
+            else '以下指标来自同一组评测，适用范围与测试条件见下方。')
+    return selected, note
+
+
 def validate_snapshot(snapshot, payload):
     """Return a clean snapshot or reject the entire workbook-bound publication."""
     required = {'schema_version', 'workbook_revision', 'projects'}
@@ -265,7 +319,7 @@ def validate_snapshot(snapshot, payload):
         required_fields = {'schema_version', 'status', 'summary', 'groups', 'references'}
         if (not isinstance(evaluation, dict)
                 or not required_fields <= evaluation.keys()
-                or set(evaluation) - required_fields - {'key_data'}
+                or set(evaluation) - required_fields - {'key_data', 'overview_group_ids'}
                 or type(evaluation['schema_version']) is not int or evaluation['schema_version'] != 1
                 or evaluation['status'] not in {'evaluated', 'engineering_only', 'not_reported'}):
             raise ValueError(f'evaluation.{pid}：评估结构或状态无效')
@@ -282,6 +336,10 @@ def validate_snapshot(snapshot, payload):
             raise ValueError('evaluation：评估组或公开参考编号重复')
         if (entry['status'] == 'evaluated' and not groups) or (entry['status'] == 'not_reported' and groups):
             raise ValueError('evaluation：状态与实测结果不一致')
+        if 'overview_group_ids' in evaluation:
+            if entry['status'] != 'evaluated':
+                raise ValueError('evaluation.overview_group_ids：尚无效果评测时不能指定概览指标')
+            entry['overview_group_ids'] = _overview_ids(evaluation['overview_group_ids'], entry['groups'])
         quotes = [item['quote'] for group in entry['groups'] for item in group['evidence']]
         _validate_quantitative_claims(entry['summary'], quotes, 'evaluation.summary')
         clean['projects'][pid] = entry
@@ -313,6 +371,10 @@ def attach_evaluations(cfg, payload):
     for project in result['projects']:
         project['evaluation'] = deepcopy(data['projects'].get(project['id'], dict(
             schema_version=1, status='not_reported', summary=message, groups=[], references=[])))
+        # Derived API fields are deliberately not persisted as editorial input.
+        # In particular, an empty automatic selection is not an explicit choice.
+        evaluation = project['evaluation']
+        evaluation['overview_group_ids'], evaluation['overview_selection_note'] = _overview_selection(evaluation)
     return result
 
 
