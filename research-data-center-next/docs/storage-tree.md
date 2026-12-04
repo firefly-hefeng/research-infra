@@ -50,7 +50,7 @@
 
 两个节点分别在 `/etc/research-storage-tree.env` 配置 `RCA_STORAGE_CODE=/path/to/trusted/research-infra-checkout`。门户使用 `--storage-state /data/share/public/rmp/.storage-tree` 或 RCA_STORAGE_STATE 环境变量。私有 settings.json 配置 `enabled: true`、`scan_mode: "full"`。
 
-安装 `deploy/research-storage-tree@.service/.timer`，分别启用 @101、@47。StateDirectory 创建私有本机检查点目录；服务以低优先级和空闲 I/O 运行，最多使用一个 CPU 核心与 256 MiB 内存，不设置总运行时间上限。定时器只轮询队列，不会自行发起定时全盘扫描。
+安装 `deploy/research-storage-tree@.service/.timer`，分别启用 @101、@47。StateDirectory 创建私有本机检查点目录；服务以低优先级和空闲 I/O 运行，最多使用一个 CPU 核心，内存上限为 1 GiB（包括索引文件的系统页缓存），不设置总运行时间上限。Python 不会把全部条目加载到内存；预留页缓存可以减少百万条索引反复读取磁盘。小内存节点可以降低上限，但扫描会更慢。定时器只轮询队列，不会自行发起定时全盘扫描。
 
 ```sh
 # 导入已授权、保存在私有位置的项目卡快照。

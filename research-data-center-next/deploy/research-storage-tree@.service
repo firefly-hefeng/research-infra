@@ -21,5 +21,5 @@ ReadWritePaths=/data/share/public/rmp/.storage-tree /var/lib/research-storage-tr
 Nice=15
 IOSchedulingClass=idle
 CPUQuota=100%
-MemoryMax=256M
+MemoryMax=1G
 TimeoutStartSec=infinity
