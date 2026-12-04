@@ -107,7 +107,7 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
         if not stored:
             insert(db, tree_entry(start, base, info), info, None, pending=1)
             db.commit()
-        last = 0
+        last = time.monotonic() - 6
         done = 0
         while True:
             current = db.execute('SELECT * FROM entries WHERE pending=2 ORDER BY seq LIMIT 1').fetchone()

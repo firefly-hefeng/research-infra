@@ -120,10 +120,27 @@ class FullStorageTests(unittest.TestCase):
         self.assertEqual(first['status'],'queued')
         self.assertEqual(first['generation'],original['generation'])
         self.assertEqual(tree.enqueue(self.state,self.root['id'],'')['generation'],original['generation'])
+        # Simulate a process dying after it marked this saved checkpoint running.
+        first['status']='running'
+        tree.write(self.state/'jobs'/(first['id']+'.json'),first)
         second=run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers)
         self.assertEqual(second['status'],'complete')
         self.assertEqual(second['generation'],original['generation'])
         self.assertEqual(self.view('nested')['items'][0]['name'],'file')
+
+    def test_interrupted_job_is_requeued_when_another_scope_runs_first(self):
+        (self.data/'nested').mkdir()
+        self.finish()
+        child=tree.enqueue(self.state,self.root['id'],'nested')
+        root=tree.enqueue(self.state,self.root['id'],'')
+        root.update(status='running',progress=dict(scanned_entries=123))
+        tree.write(self.state/'jobs'/(root['id']+'.json'),root)
+        result=run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers)
+        self.assertEqual(result['id'],child['id'])
+        waiting=tree.read(self.state/'jobs'/(root['id']+'.json'))
+        self.assertEqual(waiting['status'],'queued')
+        self.assertEqual(waiting['generation'],root['generation'])
+        self.assertEqual(waiting['progress']['scanned_entries'],123)
 
     def test_checkpoint_cannot_be_reused_for_other_job_or_replaced_root(self):
         (self.data/'child').mkdir()

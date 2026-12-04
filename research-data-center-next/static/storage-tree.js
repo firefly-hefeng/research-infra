@@ -1,4 +1,4 @@
-/* Saved metadata only; scans are explicit bounded background requests. */
+/* Saved metadata only; complete scans run in the resumable background queue. */
 (() => {
   const $ = id => document.getElementById(id);
   if (!$('storage-panel')) return;

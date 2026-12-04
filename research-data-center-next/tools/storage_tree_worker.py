@@ -21,6 +21,13 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
     if not config.get('enabled'):
         return None
     with lock(state / ('worker-' + digest(node) + '.lock'), nonblocking=True):
+        # Holding the node lock proves that no previous worker is still active.
+        # Keep its checkpoint, but show it as waiting while other roots get a turn.
+        for path in (state / 'jobs').glob('*.json'):
+            previous = read(path)
+            if previous.get('node') == node and previous.get('mode') == 'full' and previous.get('status') == 'running':
+                previous.update(status='queued', updated_at=stamp(), message='采集器恢复，检查点已保留，等待自动续扫')
+                write(path, previous)
         for path in sorted((state / 'jobs').glob('*.json'), key=lambda p:p.stat().st_mtime_ns):
             job = read(path)
             if job.get('node') != node or job['status'] not in ('queued', 'running'):
