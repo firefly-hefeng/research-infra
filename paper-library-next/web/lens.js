@@ -374,7 +374,10 @@
           }
         } else {
           const { pathname, search, hash } = window.location;
-          window.location.assign('/auth/login?' + new URLSearchParams({ return_to: pathname + search + hash }));
+          const embedded = window.RmpWorkspace?.child;
+          const returnTo = embedded ? window.RmpWorkspace.returnTo() : pathname + search + hash;
+          const loginLocation = embedded ? window.top.location : window.location;
+          loginLocation.assign('/auth/login?' + new URLSearchParams({ return_to: returnTo }));
         }
       } else if (data.status === 'offline') {
         render(view, { status: 'loading' });

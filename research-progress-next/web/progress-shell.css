@@ -37,6 +37,8 @@ progress-sidebar .sidebar-bottom { display:grid; gap:4px; margin-top:auto; paddi
 progress-sidebar .sidebar-bottom .nav-link { min-height:38px; font-size:12px; }
 progress-sidebar :focus-visible { outline:2px solid var(--aqua,#6bd9c9); outline-offset:2px; border-radius:4px; }
 .progress-workspace { min-width:0; margin:0 0 0 var(--rp-sidebar); }
+html.workspace-embedded { --rp-sidebar:0px; scroll-padding-top:0; }
+.workspace-embedded progress-sidebar { display:none; }
 .progress-topbar { display:flex; align-items:center; justify-content:space-between; gap:1rem; max-width:var(--rp-content-width); min-height:35px; margin-inline:auto; padding-inline:var(--rp-gutter); font:500 .82rem/1.4 var(--rp-font); }
 .progress-topbar nav,.progress-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
 .progress-topbar a { color:#566172; text-decoration:none; }

@@ -394,7 +394,7 @@ const labELN = (() => {
       }
       // A bare project parameter is the project permalink; view=overview keeps it as a lab filter.
       if (next.get('project')) next.set('view', 'overview');
-      location.hash = 'notebooks' + (next.toString() ? '?' + next : '');
+      setProgressHash('notebooks' + (next.toString() ? '?' + next : ''));
     };
     form.addEventListener('submit', applyFilters);
     form.addEventListener('change', applyFilters);

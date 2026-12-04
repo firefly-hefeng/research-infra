@@ -10,7 +10,9 @@ python -m venv .venv
 powershell -ExecutionPolicy Bypass -File dev/start.ps1
 ```
 
-统一入口 http://127.0.0.1:18081/；进度 `/progress/`；文献 `/papers/`。只监听本机，无线上飞书登录，也不连接生产数据。模块端口 8765、8766、4186 必须空闲。
+[本地工作台](http://127.0.0.1:18081/) 的六个一级入口共用侧栏和浏览器历史。`/progress/` 和 `/papers/` 下的旧书签仍能定位到原页面。只监听本机，无线上飞书登录，也不连接生产数据。模块端口 8765、8766、4186 必须空闲。
+
+启动后可用 `node dev/check_workspace_navigation.cjs` 验证六个一级入口互切、团队进度下的实验记录本、刷新、前进后退、旧书签和草稿保留。该检查读取本地站点，不提交表单。Playwright 可通过 `RESEARCH_PLAYWRIGHT_MODULE` 指定，浏览器可通过 `RESEARCH_BROWSER_EXECUTABLE` 指定。
 
 页面直接读取 `research-data-center-next/static/`、`research-progress-next/web/` 和 `paper-library-next/web/`；HTML/CSS/JS 修改后刷新即可，Python 修改需要重启进程。仓库与线上版本存在差异，本地不是生产服务器的完整镜像。
 

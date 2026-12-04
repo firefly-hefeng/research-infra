@@ -100,16 +100,55 @@
 
   const legacyDataAnchors = new Set(["research-guide", "resources", "catalog", "ingestion", "ingestion-queue", "ingestion-admin", "agent", "storage-status"]);
 
-  function selectPlatform(value, load = true) {
-    if (value === "research") {
-      window.location.replace("/progress/#research");
+  function selectNavLink(link, selected) {
+    link.classList.toggle("active", selected);
+    if (!selected) {
+      link.removeAttribute("aria-current");
       return;
     }
+    link.setAttribute("aria-current", "page");
+    const nav = link.parentElement;
+    if (!nav.matches(".navigation") || nav.scrollWidth <= nav.clientWidth) return;
+    if (link.offsetLeft < nav.scrollLeft) nav.scrollLeft = link.offsetLeft;
+    else if (link.offsetLeft + link.offsetWidth > nav.scrollLeft + nav.clientWidth) {
+      nav.scrollLeft = link.offsetLeft + link.offsetWidth - nav.clientWidth;
+    }
+  }
+
+  function selectModuleNavigation(route) {
+    $("progress-search").hidden = route?.module !== "progress";
+    for (const name of ["progress", "papers"]) $(name + "-navigation").hidden = route?.module !== name;
+    if (!route) return null;
+    const [path, query] = route.hash.slice(1).split("?");
+    const params = new URLSearchParams(query);
+    let section;
+    if (route.module === "progress") {
+      section = path === "directions" ? "research" : ["notebooks", "research", "daily", "upload", "knowledge"].includes(path) ? path : "team";
+      $("progress-query").value = params.get("q") || "";
+    } else if (["catalog", "library-view", "favorites"].includes(path)) {
+      section = "catalog";
+    } else {
+      section = ["screen", "graph"].includes(path) ? path : "discover";
+    }
+    for (const link of $(route.module + "-navigation").querySelectorAll("a")) selectNavLink(link, link.hash === "#" + section);
+    return section;
+  }
+
+  function selectPlatform(value, load = true) {
+    if (value === "research") {
+      if (window.RmpWorkspace) window.RmpWorkspace.open(new URL("/progress/#research", location.href), {replace: true});
+      else window.location.replace("/progress/#research");
+      return;
+    }
+    const route = window.RmpWorkspace?.parse(location.hash);
+    const section = selectModuleNavigation(route);
     const dataViews = ["data", "data-platform", "library-models", "feishu-ledger"];
     const view = value.startsWith("documents/") ? "documents" : value.startsWith("datasets/") ? "data-platform" : value;
     const legacyData = legacyDataAnchors.has(value);
-    const current = ["servers", "literature", "documents"].includes(view) ? view : (dataViews.includes(view) || legacyData) ? "data-platform" : "home";
+    const current = route?.module || (["servers", "literature", "documents"].includes(view) ? view : (dataViews.includes(view) || legacyData) ? "data-platform" : "home");
     state.platform = current;
+    document.body.classList.toggle("module-mode", !!route);
+    $("module-workspace").hidden = !route;
     const datasetMode = current === "data-platform" && !legacyData;
     document.body.classList.toggle("dataset-mode", datasetMode);
     document.body.classList.toggle("dataset-detail-mode", value.startsWith("datasets/"));
@@ -117,14 +156,20 @@
     for (const id of ["overview", "home-progress", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
     $("resource-library").hidden = legacyData;
     $("legacy-data-workspace").hidden = !legacyData;
-    $("platform-back").hidden = current === "home";
+    $("platform-back").hidden = current === "home" || !!route;
     $("data-navigation").hidden = current !== "data-platform";
-    $("workspace-label").textContent = { home: "工作台", servers: "服务器资源", literature: "资源参考", "data-platform": "数据管理", documents: "原点文档" }[current];
+    const workspaceLabel = { home: "工作台", servers: "服务器资源", literature: "资源参考", "data-platform": "数据管理", documents: "原点文档", progress: "团队进度", papers: "文献管理" }[current];
+    $("workspace-label").textContent = section === "notebooks" ? "实验记录本" : workspaceLabel;
+    const title = section === "notebooks" ? "实验记录本 · 团队进度" : current === "home" ? "科研工作台" : workspaceLabel;
+    document.title = title + " · 守忆科技";
+    window.RmpWorkspace?.show(route);
     document.querySelectorAll("[data-platform-link]").forEach((link) => {
-      const active = link.dataset.platformLink === current;
-      link.classList.toggle("active", active);
-      if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+      selectNavLink(link, link.dataset.platformLink === current);
     });
+    if (state.authEnabled && !state.authenticated) {
+      syncCatalogAuthDialog();
+      return;
+    }
     if (state.platformReady && load) {
       scheduleServerRefresh();
       return loadPlatform(current, value, legacyData);
@@ -765,12 +810,17 @@
   }
 
   async function api(path, options = {}) {
+    if (path !== "/api/session" && state.authEnabled && !state.authenticated) {
+      throw Object.assign(new Error("请先验证目录访问令牌。"), {code: "unauthenticated"});
+    }
     const response = await fetch(path, { credentials: "same-origin", ...options, headers: { Accept: "application/json", ...(options.headers || {}) } });
     let data;
     try { data = await response.json(); } catch { data = null; }
     if (response.status === 401) {
       const reason = data?.error?.code || data?.code || data?.error;
       if (reason === "feishu_login_required") {
+        state.platformReady = false;
+        workspaceView?.clear();
         showSessionRecovery();
         const error = new Error("登录已过期，请重新登录飞书。");
         error.code = "unauthenticated";
@@ -810,12 +860,22 @@
     $("logout").hidden = true;
     if ($("asset-dialog").open) $("asset-dialog").close();
     clearCatalog();
-    if (!$("auth-dialog").open) {
+    syncCatalogAuthDialog();
+    updateAgentCode();
+  }
+
+  function syncCatalogAuthDialog() {
+    const dialog = $("auth-dialog");
+    if (["progress", "papers"].includes(state.platform)) {
+      if (dialog.open) {
+        $("auth-token").value = "";
+        dialog.close();
+      }
+    } else if (!dialog.open) {
       $("auth-error").hidden = true;
-      $("auth-dialog").showModal();
+      dialog.showModal();
       $("auth-token").focus();
     }
-    updateAgentCode();
   }
 
   function clearCatalog() {
@@ -1494,6 +1554,13 @@
   }
 
   function bindEvents() {
+    $("progress-search").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const query = $("progress-query").value.trim();
+      const target = new URL("/progress/#team", location.href);
+      if (query) target.hash += "?" + new URLSearchParams({q: query});
+      window.RmpWorkspace.open(target);
+    });
     document.querySelector(".skip-link").addEventListener("click", (event) => {
       if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();

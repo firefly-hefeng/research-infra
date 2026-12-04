@@ -4,7 +4,7 @@
 
 [使用入口](docs/README.md) · [数据与模型](docs/data/README.md) · [团队方向与进展](docs/progress/README.md) · [基础学术委员会](docs/research-council.md)
 
-该模块提供统一首页、分类资料浏览、服务器状态、研究成果和文书阅读。文献与科研进度是独立应用，分别从 `/papers/` 和 `/progress/` 进入。按模块更新可以沿用原资料 ID 和页面链接。
+该模块提供统一首页、分类资料浏览、服务器状态、研究成果和文书阅读。六个一级入口由门户导航管理，见[工作区地址表](../docs/design/README.md#运行架构与数据责任)。`static/workspace-navigation.js` 在浏览器里同步进度、实验记录本和文献的地址。业务请求分别发往原有服务。
 
 ## 本地运行
 

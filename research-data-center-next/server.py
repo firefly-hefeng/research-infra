@@ -327,9 +327,14 @@ class CatalogHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("X-Frame-Options", "DENY")
-        frame_policy = "frame-src 'self' https://wcn5kauqqbj1.feishu.cn; " if urlsplit(self.path).path in ("/", "/index.html") else ""
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " + frame_policy + "object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        url = urlsplit(self.path)
+        workspace_page = (url.path == "/progress/" and url.query == "workspace=1"
+                          and self.command in ("GET", "HEAD") and status == 200
+                          and content_type.split(";")[0] == "text/html")
+        ancestors = "'self'" if workspace_page else "'none'"
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if workspace_page else "DENY")
+        frame_policy = "frame-src 'self' https://wcn5kauqqbj1.feishu.cn; " if url.path in ("/", "/index.html") else ""
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " + frame_policy + f"object-src 'none'; base-uri 'none'; frame-ancestors {ancestors}")
         if status == 405:
             self.send_header("Allow", "GET, HEAD")
         if attachment:

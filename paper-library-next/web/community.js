@@ -417,7 +417,7 @@
     if (mode === 'hot' && extMeta?.status === 'refreshing' && !extSelections.length) {
       const rev = viewRevision;
       coldRefreshTimer = setTimeout(async () => {
-        if (rev !== viewRevision || mode !== 'hot' || byId('discovery-view')?.hidden) return;
+        if (rev !== viewRevision || mode !== 'hot' || document.hidden || window.RmpWorkspace?.visible === false || byId('discovery-view')?.hidden) return;
         await load();
         // load() advances the revision once. A later revision belongs to another request.
         if (viewRevision === rev + 1 && mode === 'hot' && byId('discovery-view')?.hidden === false) {
@@ -615,7 +615,8 @@
       const topicEditor = dialog.querySelector('.pc-topic-editor');
       dialog.replaceChildren();
       if (topicEditor && location.hash.split('?')[0] === '#backfill') {
-        history.replaceState(history.state, '', '#discover');
+        if (window.RmpWorkspace?.child) window.RmpWorkspace.setHash('#discover', {replace: true, notify: false});
+        else history.replaceState(history.state, '', '#discover');
       } else if (topicEditor && location.hash===topicOrigin && topicOpener && !topicOpener.isConnected) {
         const replacement=[...document.querySelectorAll('[data-community]')].find(el=>
           el.dataset.community===topicOpener.dataset.community && el.dataset.value===topicOpener.dataset.value);

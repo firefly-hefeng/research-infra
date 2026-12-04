@@ -41,14 +41,18 @@ const server = http.createServer((request,response) => {
   if (url.pathname === '/api/platform/servers') return json({mode:'not_configured',servers:[]});
   if (url.pathname === '/api/platform/research') return json({models:[],research_tracks:[],partners:[],sources:[]});
   if (url.pathname === '/api/workspace-docs') return json({items:[]});
-  if (url.pathname === '/progress/') {response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return response.end('<h1>合成进度来源入口</h1>');}
+  if (['/progress/', '/papers/'].includes(url.pathname)) {
+    response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+    const title = url.pathname === '/progress/' ? '合成进度来源入口' : '合成文献库入口';
+    return response.end('<script src="/workspace-navigation.js"></script><h1>' + title + '</h1>');
+  }
   const shared = /^\/progress\/assets\/(d3\.v7\.min\.js|rhythm\.js|rhythm\.css)$/.exec(url.pathname);
   if (shared) {
     response.writeHead(200,{'Content-Type':shared[1].endsWith('.js')?'text/javascript':'text/css'});
     return response.end(fs.readFileSync(path.resolve(__dirname,'../../research-progress-next/web',shared[1])));
   }
   const filename = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-  const permitted = /^(?:index\.html|workspace\.js|gpu-accounts\.js|app\.js|styles\.css|platform-theme\.css|workspace\.css|astronomy\/hubble-(?:640|1024)\.webp)$/;
+  const permitted = /^(?:index\.html|workspace\.js|workspace-navigation\.js|gpu-accounts\.js|app\.js|styles\.css|platform-theme\.css|workspace\.css|astronomy\/hubble-(?:640|1024)\.webp)$/;
   if (!permitted.test(filename)) {response.writeHead(404);return response.end();}
   const file = path.join(staticRoot,filename);
   if (!fs.existsSync(file)) {response.writeHead(404);return response.end();}
@@ -60,7 +64,7 @@ const server = http.createServer((request,response) => {
 async function main() {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const browser = await chromium.launch({headless:true});
+  const browser = await chromium.launch({headless:true, executablePath:process.env.RESEARCH_BROWSER_EXECUTABLE});
   try {
     for (const width of [1440,390,320]) {
       requests = 0;
@@ -171,15 +175,18 @@ async function main() {
         assert.equal(await page.locator('#home-progress-members > details').count(),4);
       }
       assert.deepEqual(errors,[]);
-      // Follow both actual hrefs to ensure navigation leaves the homepage router.
+      // Both source links open in the workspace while keeping the homepage document.
       await page.locator('.home-team-overview > summary').click();
+      const primaryNav = await page.locator('.platform-navigation').elementHandle();
       await page.locator('.home-team-overview').getByRole('link',{name:'合成日报原文'}).first().click();
-      assert.equal(page.url(),base+'/progress/#team');
-      await page.goto(base+'/');
+      assert.equal(page.url(),base+'/#progress/team');
+      await page.frameLocator('#module-workspace iframe:visible').getByRole('heading',{name:'合成进度来源入口'}).waitFor();
+      assert.equal(await primaryNav.evaluate(nav => nav.isConnected),true);
+      await page.goBack();
       await page.locator('#home-progress-members > details').last().waitFor();
-      await page.locator('.home-team-overview > summary').click();
       await page.locator('.home-team-overview').getByRole('link',{name:'合成方向文书'}).first().click();
-      assert.equal(page.url(),base+'/progress/#directions');
+      assert.equal(page.url(),base+'/#progress/directions');
+      assert.equal(await page.locator('#progress-navigation [aria-current="page"]').innerText(),'成果管理');
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(`PASS ${width}px: four members, report/direction source links, state retention/recovery/clearing, refresh lifecycle, safe content and responsive layout`);

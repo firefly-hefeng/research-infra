@@ -55,7 +55,12 @@ def create_app(config_path=None):
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers.setdefault('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        workspace_page = (request.endpoint == 'index' and request.method in ('GET', 'HEAD')
+                          and request.query_string == b'workspace=1' and response.status_code == 200)
+        ancestors = "'self'" if workspace_page else "'none'"
+        response.headers.setdefault('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; "
+                                    f"img-src 'self' data:; connect-src 'self'; frame-ancestors {ancestors}; "
+                                    "base-uri 'none'; form-action 'self'")
         if cfg['security'].get('https', cfg['security'].get('secure_cookies', False)):
             response.headers['Strict-Transport-Security'] = 'max-age=31536000'
         return response
@@ -83,7 +88,8 @@ def create_app(config_path=None):
     def assets(name):
         if name not in {'app.js', 'style.css', 'progress-shell.js', 'progress-shell.css', 'activity.js', 'activity.css', 'digest.js', 'digest.css', 'lab-review.css', 'direction-methods.css', 'd3.v7.min.js', 'D3-LICENSE', 'rhythm.js', 'rhythm.css', 'team-hierarchy.js', 'project-detail.js', 'project-detail.css', 'notebooks.js', 'progress-projects.css', 'team-reading.css', 'notebook-reading.css', 'eln.js', 'eln.css', 'team-inventory.js', 'team-inventory.css', 'project-figures.js', 'research-results.js', 'research-results.css'}:
             abort(404)
-        return send_from_directory(PROJECT / 'web', name)
+        mimetype = {'.js': 'text/javascript', '.css': 'text/css'}.get(Path(name).suffix)
+        return send_from_directory(PROJECT / 'web', name, mimetype=mimetype)
 
     @app.get('/healthz')
     def health():

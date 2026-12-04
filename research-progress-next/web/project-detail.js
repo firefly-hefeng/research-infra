@@ -58,7 +58,7 @@ const projectDetail = (() => {
         const at=tabs.findIndex(([value])=>value===key);
         const target=event.key==='ArrowRight' ? (at+1)%tabs.length : event.key==='ArrowLeft' ? (at+tabs.length-1)%tabs.length : event.key==='Home' ? 0 : event.key==='End' ? tabs.length-1 : -1;
         if (target<0) return;
-        event.preventDefault(); location.hash=route(project.id,tabs[target][0]);
+        event.preventDefault(); setProgressHash(route(project.id,tabs[target][0]));
       };
       nav.append(link);
     }

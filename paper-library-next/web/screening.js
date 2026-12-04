@@ -3,6 +3,12 @@
   'use strict';
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const safeUrl = u => /^https?:\/\/\S+$/i.test(String(u || '').trim()) ? String(u).trim() : '';
+  function replaceRunRoute(id) {
+    const hash = `#screen?id=${encodeURIComponent(id)}`;
+    if (window.location.hash === hash) return;
+    if (window.RmpWorkspace?.child) window.RmpWorkspace.setHash(hash, {replace: true, notify: false});
+    else window.history?.replaceState?.(null, '', hash);
+  }
   const sourceLabel = {
     library: '团队库',
     openalex: 'OpenAlex',
@@ -486,9 +492,7 @@
           }),
         });
         activeRun = started;
-        if (window.location.hash !== `#screen?id=${started.id}`) {
-          window.history?.replaceState?.(null, '', `#screen?id=${encodeURIComponent(started.id)}`);
-        }
+        replaceRunRoute(started.id);
         await loadRun(started.id, true);
       } catch (err) {
         ctx.toast?.(err.message || '发起初筛失败');
@@ -534,7 +538,7 @@
       const openRun = event.target.closest('[data-open-run]');
       if (openRun) {
         const id = openRun.dataset.openRun;
-        window.history?.replaceState?.(null, '', `#screen?id=${encodeURIComponent(id)}`);
+        replaceRunRoute(id);
         await loadRun(id);
         return;
       }

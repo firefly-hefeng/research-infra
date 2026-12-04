@@ -208,9 +208,9 @@ const researchResults = (() => {
     } else if (!compact) {
       const access=node('div',undefined,'rr-summary-access');
       access.append(node('span','当前为只读。修改需使用已授权的飞书账号；已登录但无法修改时，请联系项目管理者。'));
-      const login=new URL('/auth/login',location.origin);
-      login.searchParams.set('return_to',location.pathname+location.search+location.hash);
-      access.append(link('登录 / 切换账号',login.href)); head.append(access);
+      const login=link('登录 / 切换账号',progressLoginUrl());
+      if (window.RmpWorkspace?.child) login.target='_top';
+      access.append(login); head.append(access);
     }
     return block;
   }

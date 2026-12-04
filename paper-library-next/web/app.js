@@ -121,7 +121,8 @@ function showSessionRecovery() {
       if (!sessionRecovery.hidden) placeSessionRecovery();
     }, true);
   }
-  const returnTo = window.location.pathname + (window.location.search || '') + window.location.hash;
+  const returnTo = window.RmpWorkspace?.child ? window.RmpWorkspace.returnTo()
+    : window.location.pathname + (window.location.search || '') + window.location.hash;
   sessionRecovery.querySelector('a').href = '/auth/login?' + new URLSearchParams({return_to: returnTo});
   sessionRecovery.hidden = false;
   placeSessionRecovery();
@@ -243,9 +244,16 @@ function currentFilters() {
   return {category, tag, folder, privateTag, query: $('search').value, year: $('year').value,
     favorites: $('favorites-only').checked, sort: $('sort').value || 'newest', page: currentPage};
 }
+function updatePaperRoute(hash, replace, state = null) {
+  if (window.RmpWorkspace?.child) {
+    window.RmpWorkspace.setHash(hash, {replace, notify: false});
+  } else {
+    window.history[replace ? 'replaceState' : 'pushState'](state, '', hash);
+  }
+}
 function navigateCatalog(filters = {}, replace = false, scroll = true) {
   const hash = catalogHash(filters);
-  if (window.location.hash !== hash) window.history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+  if (window.location.hash !== hash) updatePaperRoute(hash, replace);
   applyRoute(scroll);
 }
 function applyRoute(scroll = false) {
@@ -475,7 +483,7 @@ function renderPapers() {
   const page = Math.min(Math.max(1, currentPage), pageCount);
   if (page !== currentPage) {
     currentPage = page;
-    if (pageView === 'catalog') window.history.replaceState(null, '', catalogHash(currentFilters()));
+    if (pageView === 'catalog') updatePaperRoute(catalogHash(currentFilters()), true);
   }
   const offset = (currentPage - 1) * PAGE_SIZE;
   $('papers-prev').disabled = currentPage <= 1;
@@ -574,7 +582,7 @@ function handleReaderClose() {
   renderedReaderFolder = '';
   renderedCardVersion = null;
   if (readRoute().reader) {
-    window.history.replaceState(null, '', '#discover');
+    updatePaperRoute('#discover', true);
   } else if (readerOrigin === (window.location.hash || '') && readerTrigger && !readerTrigger.isConnected && paperId) {
     // A refresh can replace the card while the native dialog is open.
     const cards = document.querySelectorAll('[data-open]');
@@ -604,7 +612,7 @@ function showReaderPage(paperId, folderId = '') {
     if (!$('detail').open) $('detail').showModal();
     return;
   }
-  if (!paperId) window.history.replaceState(window.history.state, '', readerHash(paper.id, folderId));
+  if (!paperId) updatePaperRoute(readerHash(paper.id, folderId), true, window.history.state);
   if (selected !== paper.id || renderedReaderFolder !== folderId || renderedCardVersion !== cardVersion(paper) || !$('detail').open) {
     openPaper(paper.id, selected === paper.id, folderId);
   }
@@ -620,7 +628,7 @@ function openPaper(id, keepPosition = false, preferredFolderId = null) {
   renderedReaderFolder = preferredFolderId ?? (retainedFolder || folder || route.previewFolder || '');
   selected = id;
   if (route.reader && (route.paperId !== id || route.folderId !== renderedReaderFolder)) {
-    window.history.replaceState(window.history.state, '', readerHash(id, renderedReaderFolder));
+    updatePaperRoute(readerHash(id, renderedReaderFolder), true, window.history.state);
   }
   renderedCardVersion = cardVersion(p);
   const c = p.card, r = c.reading || {}, insight = p.insight, pdf = `${API_BASE}/api/papers/${id}/pdf`, source = paperSource(p), sections = [];
@@ -947,7 +955,9 @@ window.PaperCommunity?.init({api, refresh, openPaper, navigateCatalog, paperCard
   if ($('detail').open && selected) openPaper(selected, true);
 }});
 window.PaperUpload?.init({api, refresh, getPapers: ready, folders: () => window.PaperCommunity?.folders() || [], navigateCatalog, currentFilters});
-setInterval(() => {if (!document.querySelector('dialog[open]') && !document.hidden) refresh(true);}, 30000);
+setInterval(() => {
+  if (!document.hidden && window.RmpWorkspace?.visible !== false && !document.querySelector('dialog[open]')) refresh(true);
+}, 30000);
 refresh(true);
 
 function describeProvider() {

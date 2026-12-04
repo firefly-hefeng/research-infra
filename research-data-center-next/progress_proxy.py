@@ -16,7 +16,8 @@ def proxy_progress(handler):
         return handler._json({'error':'资源中心访问验证未通过'},401)
     parsed=urlsplit(handler.path)
     if parsed.path == '/progress':
-        return handler._send(308,b'', 'text/plain', extra_headers={'Location':'/progress/'})
+        target = '/progress/' + ('?' + parsed.query if parsed.query else '')
+        return handler._send(308,b'', 'text/plain', extra_headers={'Location':target})
     path=parsed.path[len('/progress'):]
     if not path.startswith('/') or path.startswith('//') or '\\' in path:
         return handler._json({'error':'无效路径'},400)

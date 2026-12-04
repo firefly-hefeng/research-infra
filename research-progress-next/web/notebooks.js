@@ -74,7 +74,7 @@ const projectNotebooks = (() => {
     if (project) params.set('project', project);
     if (member) params.set('member', member);
     if (project && !member && workspace.querySelector('.eln-view')) params.set('view', 'project');
-    location.hash = 'notebooks' + (params.toString() ? '?' + params : '');
+    setProgressHash('notebooks' + (params.toString() ? '?' + params : ''));
   }
   projectSelect.onchange = () => route(projectSelect.value);
   memberSelect.onchange = () => route(projectSelect.value, memberSelect.value);
@@ -467,7 +467,7 @@ const projectNotebooks = (() => {
     }
     select.onchange=()=>{
       const url=new URLSearchParams({project:data.project.id,member:data.member.id,observation:select.value});
-      history.replaceState(null,'','#notebooks?'+url); show();
+      setProgressHash('#notebooks?' + url, {replace:true}); show();
     };
     list.addEventListener('click',event=>{
       const button=event.target.closest('.output-file');
@@ -825,7 +825,7 @@ const projectNotebooks = (() => {
       const showing=()=>current===version && !byId('view-notebooks').hidden;
       if (!showing()) return;
       try {
-        if (document.hidden) return;
+        if (!progressPageVisible()) return;
         const asked=new URLSearchParams(location.hash.split('?')[1]).get('observation');
         const data=await api(path+(asked?'?'+new URLSearchParams({observation:asked}):''));
         if (!showing()) return;

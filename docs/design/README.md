@@ -14,6 +14,25 @@
 
 ## 运行架构与数据责任
 
+工作台侧栏的六个一级入口按下表排列。可直接复制地址打开对应工作区。
+
+| 工作区 | 站内地址 |
+| --- | --- |
+| 工作台 | `/#overview`（`/` 也可打开） |
+| 数据管理 | `/#data-platform` |
+| 团队进度 | `/#progress/team` |
+| 文献管理 | `/#papers/discover` |
+| 服务器资源 | `/#servers` |
+| 原点文档 | `/#documents` |
+
+在「团队进度」的子导航里点「实验记录本」，也可以用 `/#progress/notebooks` 直接打开。项目和实验详情链接保留所选记录。
+
+门户维护侧栏、当前工作区和浏览器历史。进度与文献使用各自服务的同源页面，第一次进入时载入。它们把当前视图交给门户更新地址，因此刷新、分享或后退都能定位。原有 `/progress/#…`、`/papers/#…` 书签继续有效，资料指南、原件下载和管理入口沿用各自的地址。
+
+发布导航时需要同步门户的 `workspace-navigation.js`、进度与文献的页面及其脚本，并更新进度首页的同源嵌入响应头。如果网关单独提供文献静态页面，那里提供的也要是同一版首页。
+
+正式站从门户配置的 `--storage-state` 读取存储文件树，算力页读取已发布快照。隔离的 Linux 测试实例通过 [preview-resource-views.py](../../research-data-center-next/deploy/preview-resource-views.py) 读取这两页的数据。运行 `python3 preview-resource-views.py <私有目录中的套接字路径>`，让已启用飞书鉴权的测试网关将 `/api/platform/storage`、`/api/platform/servers`、`/api/platform/compute-reports` 的 GET 和 HEAD 请求转到该套接字。测试视图关闭扫描操作。
+
 浏览器通过飞书登录后，请求经 101 网关转到三个业务服务。门户提供数据管理和服务器资源页面，文献服务承载 `/papers/`，进度服务承载 `/progress/`。服务器上的 Agent 可以使用回环 MCP 查询团队共享信息。实验由成员在项目环境中执行，训练指标由实际的追踪站保存。门户提供阅读入口，每类记录仍有自己的维护者和来源。
 
 | 对象 | 以什么为据 | AI 如何定位同一对象 |
