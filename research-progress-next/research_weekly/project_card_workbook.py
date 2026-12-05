@@ -19,7 +19,7 @@ SHEET_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksh
 
 SHEETS = {
     "项目卡片": ("project_id name level section stage version members owners overview methods progress "
-               "results limitations next_steps as_of coverage sources scan_evidence").split(),
+               "results limitations next_steps as_of coverage sources scan_evidence research_context training_evidence").split(),
     "卡片实验": ("project_id experiment_id name type status question method dataset protocol result "
                "limitations date run_refs source source_kind").split(),
     "卡片指标": "project_id experiment_id name value unit scope".split(),

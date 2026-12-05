@@ -1,0 +1,177 @@
+from hashlib import sha256
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from research_weekly.project_research_sources import _mlflow, _reviewed, _roots
+
+
+class ReviewedProjectEvidence(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "registered"
+        self.root.mkdir()
+        self.aggregate = self.root / "manifest.aggregate.json"
+        self.runtime = self.root / "runtime.json"
+        self.aggregate.write_text(json.dumps({"model": "FMN-AD-SVC-S20-v1",
+            "model_sha": "same-model-sha", "Beijing_BA": 0.8438719981071809,
+            "Nanjing_BA": 0.7532679738562091}))
+        self.runtime.write_text(json.dumps({"model_sha": "same-model-sha"}))
+        self.registered = {("101", "AD-S20"): {str(self.root)}}
+        self.output = {"AD-S20": {"research_context": [], "training_evidence": []}}
+        self.diagnostics = []
+
+    def metric_source(self):
+        return {"project_id": "AD-S20", "node": "101", "path": str(self.aggregate),
+                "kind": "json_metrics", "model_selector": ["model"],
+                "bindings": [{"path": str(self.runtime), "selector": ["model_sha"],
+                              "other_selector": ["model_sha"]}],
+                "measurements": [{"selector": ["Nanjing_BA"], "metric": "BA", "unit": "",
+                    "dataset": "南京历史43人", "split": "参与过模型选择的历史数据",
+                    "protocol": "健康组和风险组正确比例的平均值", "scope": "历史候选结果，不代表新患者效果",
+                    "higher_is_better": True, "value": 1.0}]}
+
+    def collect(self, entry):
+        _reviewed({"sources": [entry]}, self.registered, self.output, self.diagnostics)
+        return self.output["AD-S20"]["training_evidence"]
+
+    def test_reads_exact_json_value_with_model_and_full_source_scope(self):
+        evidence = self.collect(self.metric_source())
+        self.assertEqual(self.diagnostics, [])
+        self.assertEqual(len(evidence), 1)
+        measure = evidence[0]["measurements"][0]
+        # A registry chooses the scalar, but cannot replace it with a supplied score.
+        self.assertEqual(measure["value"], 0.7532679738562091)
+        self.assertEqual(measure["model"], "FMN-AD-SVC-S20-v1")
+        self.assertEqual(measure["dataset"], "南京历史43人")
+        self.assertEqual(measure["split"], "参与过模型选择的历史数据")
+        self.assertEqual(evidence[0]["source"]["selector"], ["Nanjing_BA"])
+        self.assertEqual(evidence[0]["source"]["sha256"], sha256(self.aggregate.read_bytes()).hexdigest())
+
+    def test_other_project_registered_root_cannot_supply_this_project_metric(self):
+        other = Path(self.tmp.name) / "other-project"
+        other.mkdir()
+        source = other / "manifest.aggregate.json"
+        source.write_bytes(self.aggregate.read_bytes())
+        self.registered[("101", "AD-A7")] = {str(other)}
+        entry = self.metric_source()
+        entry["path"] = str(source)
+        self.assertEqual(self.collect(entry), [])
+        self.assertIn("outside this project's registered roots", self.diagnostics[0]["error"])
+
+    def test_mismatched_model_binding_rejects_metric(self):
+        self.runtime.write_text(json.dumps({"model_sha": "different-model-sha"}))
+        self.assertEqual(self.collect(self.metric_source()), [])
+        self.assertIn("model identity does not match", self.diagnostics[0]["error"])
+
+    def test_model_binding_source_also_must_belong_to_project(self):
+        outside = Path(self.tmp.name) / "different-runtime.json"
+        outside.write_bytes(self.runtime.read_bytes())
+        entry = self.metric_source()
+        entry["bindings"][0]["path"] = str(outside)
+        self.assertEqual(self.collect(entry), [])
+        self.assertIn("outside this project's registered roots", self.diagnostics[0]["error"])
+
+    def test_reviewed_quote_hash_change_rejects_even_unchanged_substring(self):
+        text = "历史南京43人的BA为75.33%；该成绩参与过挑模型，不能当新患者效果保证。"
+        path = self.root / "README.md"
+        path.write_text(text)
+        entry = {"project_id": "AD-S20", "node": "101", "path": str(path), "kind": "quotes",
+                 "sha256": sha256(path.read_bytes()).hexdigest(),
+                 "quotes": [{"text": text, "group": "training_evidence"}]}
+        path.write_text(text + "\n来源后来已修改。")
+        self.assertEqual(self.collect(entry), [])
+        self.assertIn("changed; re-review required", self.diagnostics[0]["error"])
+
+    def test_approved_population_caveat_is_preserved_with_original_quote(self):
+        text = "历史南京43人的BA为75.33%；该成绩参与过挑模型，不能当新患者效果保证。"
+        path = self.root / "README.md"
+        path.write_text(text)
+        entry = {"project_id": "AD-S20", "node": "101", "path": str(path), "kind": "quotes",
+                 "sha256": sha256(path.read_bytes()).hexdigest(),
+                 "quotes": [{"text": text, "group": "training_evidence"}]}
+        self.assertEqual(self.collect(entry)[0]["text"], text)
+        self.assertEqual(self.diagnostics, [])
+
+    def test_registered_source_cannot_escape_through_symlink(self):
+        outside = Path(self.tmp.name) / "outside.json"
+        outside.write_bytes(self.aggregate.read_bytes())
+        linked = self.root / "linked.json"
+        linked.symlink_to(outside)
+        entry = self.metric_source()
+        entry["path"] = str(linked)
+        self.assertEqual(self.collect(entry), [])
+        self.assertTrue(self.diagnostics)
+
+    def test_context_ignores_outside_and_copied_dependency_readmes(self):
+        context = "这个项目希望通过说话的声音发现认知风险，帮助理解声音所包含的信息。"
+        sources = [{"path": str(path), "status": "verified", "sha256": "fixture",
+                    "text": "3: " + context} for path in [self.root / "README.md",
+                    self.root / "vendor" / "README.md", self.root / "source_snapshot" / "pkg" / "README.md",
+                    Path(self.tmp.name) / "outside.md"]]
+        snapshot = {"host": "101", "roots": [{"root": str(self.root), "project_id": "H-032",
+                    "status": "scanned", "sources": sources}]}
+        with mock.patch("research_weekly.project_research_sources.read_snapshot", return_value=snapshot):
+            registered, output = _roots({"results_agent": {"snapshots": ["fixture"]}},
+                                        {"AD-S20"}, {"H-032": "AD-S20"})
+        self.assertEqual(registered, self.registered)
+        self.assertEqual(len(output["AD-S20"]), 1)
+        self.assertEqual(output["AD-S20"][0]["source"]["line"], 3)
+        self.assertEqual(output["AD-S20"][0]["text"], context)
+
+
+class MlflowProjectEvidence(unittest.TestCase):
+    def run_record(self, rid, accuracy, *, pid="RES-SPATIAL-AQA", status="FINISHED", loss=0.123456789):
+        tags = {"research.project_id": pid, "mlflow.runName": "counting-matched-EXPERT-O",
+                "research.stage": "EXPERT-O train iteration", "research.data_split": "fixed train; 743 real validation",
+                "research.data_version": "frozen-data-v2", "research.evaluation_protocol": "fixed thresholds; source-task macro"}
+        return {"info": {"run_id": rid, "experiment_id": "4", "status": status}, "data": {
+            "tags": [{"key": key, "value": value} for key, value in tags.items()],
+            "metrics": [{"key": "valid/accuracy", "value": accuracy, "step": 1149, "timestamp": 1796416963295},
+                        {"key": "train/loss", "value": loss, "step": 1149, "timestamp": 1796416917998}]}}
+
+    def test_keeps_recent_tagged_runs_and_raw_metrics_not_historical_best(self):
+        runs = [self.run_record("wrong-project", 1.0, pid="AD-A7"),
+                self.run_record("unfinished", 1.0, status="RUNNING"),
+                self.run_record("latest", 0.482443198583653, loss=0.06946320821751012),
+                self.run_record("second-latest", 0.6680436706993214),
+                self.run_record("older-highest", 0.99999)]
+        reader = mock.Mock()
+        reader.request.side_effect = [
+            {"experiments": [{"experiment_id": "4", "lifecycle_stage": "active"},
+                             {"experiment_id": "5", "lifecycle_stage": "deleted"}]},
+            {"runs": runs}]
+        output = {"RES-SPATIAL-AQA": {"research_context": [], "training_evidence": []}}
+        diagnostics = []
+        cfg = {"notebooks": {"tracking_uri": "http://127.0.0.1:5050"}}
+        with mock.patch("research_weekly.project_research_sources.Reader", return_value=reader):
+            _mlflow(cfg, set(output), output, diagnostics)
+        evidence = output["RES-SPATIAL-AQA"]["training_evidence"]
+        self.assertEqual(diagnostics, [])
+        self.assertEqual({e["source"]["run_id"] for e in evidence}, {"latest", "second-latest"})
+        latest = {e["source"]["metric_key"]: e for e in evidence if e["source"]["run_id"] == "latest"}
+        self.assertEqual(latest["valid/accuracy"]["measurements"][0]["value"], 0.482443198583653)
+        loss = latest["train/loss"]["measurements"][0]
+        self.assertEqual(loss["value"], 0.06946320821751012)
+        self.assertEqual(loss["metric"], "loss")
+        self.assertFalse(loss["higher_is_better"])
+        self.assertEqual(loss["split"], "fixed train; 743 real validation")
+        self.assertEqual(loss["protocol"], "fixed thresholds; source-task macro")
+        self.assertEqual(loss["dataset"], "frozen-data-v2")
+        self.assertIn("EXPERT-O train iteration", loss["scope"])
+        self.assertIn("1149", loss["scope"])
+        self.assertIn("末次记录", loss["scope"])
+        self.assertEqual(latest["train/loss"]["source"]["step"], 1149)
+        call = reader.request.call_args_list[1]
+        self.assertEqual(call.args[0], "runs/search")
+        self.assertEqual(call.args[1]["experiment_ids"], ["4"])
+        self.assertEqual(call.args[1]["order_by"], ["attributes.start_time DESC"])
+        self.assertIn("tags.`research.project_id` = 'RES-SPATIAL-AQA'", call.args[1]["filter"])
+        self.assertTrue(call.kwargs["post"])
+
+
+if __name__ == "__main__":
+    unittest.main()

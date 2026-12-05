@@ -17,8 +17,9 @@ from research_weekly.model_api import ModelOutputError, ModelUnavailable
 def _with_article(reply, facts):
     """Supply valid provider prose in tests focused on other publishing behavior."""
     article = {}
-    for field, groups in (("overview", ("overview:", "methods:")),
-                          ("progress", ("progress:", "results:", "limitation:"))):
+    for field, groups in (("overview", ("research_context:", "overview:", "methods:")),
+                          ("progress", ("training_evidence:", "progress:", "results:", "limitation:", "experiments:", "metrics:")),
+                          ("key_data", ("training_evidence:",))):
         fact = next(((identity, text) for identity, text in facts.items()
                      if identity.startswith(groups) and len(text.strip()) >= 4), None)
         if fact:
@@ -333,7 +334,7 @@ def test_card_retries_bad_indices_and_ungrounded_reading_then_publishes(tmp_path
     assert calls[1]["可选编号"] == {"overview": [0], "results": []}
     assert "results" in calls[1]["校验错误"]
     assert "引文" in calls[2]["校验错误"]
-    assert calls[2]["可用事实编号"] == ["overview:0"]
+    assert calls[2]["可用事实编号"] == ["research_context:0", "overview:0"]
     payload = publication.apply_edition(cfg, build_cards(tmp_path / "team-inventory" / FILENAME))
     assert payload["projects"][0]["reading"]["overview"]["text"] == "看看换了机器，得到的结果是否一样。"
 
@@ -755,7 +756,7 @@ def test_missing_article_retries_then_uses_current_sources_when_old_facts_change
     original = workbook.read_bytes()
     editions = {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')}
     edition = json.loads(next(iter(editions.values())))
-    assert edition['editor_version'] == 12
+    assert edition['editor_version'] == 13
     assert edition['selections']['P']['article']
     missing = True
     row['purpose'] = '核对新版本的输出。'

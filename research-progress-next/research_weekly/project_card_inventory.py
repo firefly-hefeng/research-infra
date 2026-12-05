@@ -17,6 +17,7 @@ from .eln_api import load_registry, registry_root
 from .experiment_observations import _database
 from .project_card_observations import collect_observations
 from .project_inventory_evidence import evidence_caption, project_evidence
+from .project_research_sources import collect_research_sources
 from .project_card_workbook import NOTE, SHEETS, update_parts
 from .research_results import EDITION
 
@@ -308,6 +309,7 @@ def refresh_inventory(cfg, *, output=None):
         if snapshots:
             sources.append("snapshots")
         scan_evidence = project_evidence(cfg, set(projects), aliases, previous_scans)
+        research_sources = collect_research_sources(cfg, projects, aliases)
         experiments, metrics, figures, coverage = collect_observations(cfg, set(projects), aliases, material_paths)
         active = defaultdict(set)
         for row in experiments:
@@ -372,6 +374,7 @@ def refresh_inventory(cfg, *, output=None):
             excerpts = scanned.get("items", [])
             records["项目卡片"].append(dict(project_id=pid, name=raw["name"], level=level, section=raw["section"],
                 stage=raw["stage"], version=raw["version"], members=raw["members"], owners=_lines(raw.get("owners")),
+                **research_sources.get(pid, {}),
                 overview=project.get("description") or raw["purpose"],
                 methods=_lines(project.get("route"), [r.get("model") for r in by_id]),
                 progress=raw["result"] or _join([r["progress"] for r in linked[pid]]),

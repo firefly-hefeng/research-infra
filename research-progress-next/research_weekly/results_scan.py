@@ -16,7 +16,9 @@ import tempfile
 
 SKIP_DIRS = {".git", ".hg", ".svn", "__pycache__", "node_modules", "site-packages", ".venv",
              "venv", ".cache", ".ssh", ".gnupg", ".aws", "checkpoints", "weights", "raw",
-             "recordings", "predictions", "samples", "participants", "patients", "subjects"}
+             "recordings", "predictions", "samples", "participants", "patients", "subjects",
+             "envs", "conda_pkgs", "conda-meta", "vendor", "vendor_tools", "dist-packages",
+             "python_packages", "overlay", "_external", "private"}
 EXTENSIONS = {".md", ".rst", ".txt", ".json", ".jsonl", ".ndjson", ".yaml", ".yml", ".csv",
               ".tsv", ".log", ".pdf", ".docx", ".pptx", ".html", ".ipynb", ".png", ".jpg",
               ".jpeg", ".svg", ".webp", ".tif", ".tiff"}
@@ -29,7 +31,14 @@ SENSITIVE = re.compile(r"credential|token\.json|\.env|private[_-]?key|password|s
 METRIC = re.compile(r"metric|score|dataset|split|model|protocol|baseline|seed|confidence|mean|std|"
                     r"auc|accuracy|macro|micro|f1|mae|rmse|uar|pearson|spearman|sensitivity|"
                     r"specificity|error|loss|epoch|step|recall|precision|版本|指标|准确|评估|基线|"
-                    r"消融|训练|验证|划分|数据集|置信|结果|独立|样本量|队列", re.I)
+                    r"消融|训练|验证|划分|数据集|置信|结果|独立|样本量|队列|平衡准确率|"
+                    r"(?<![A-Za-z])BA(?![A-Za-z])", re.I)
+RESEARCH_CONTEXT = re.compile(
+    r"项目背景|研究背景|研究问题|研究目标|研究目的|项目目标|研究动机|旨在|用于|希望|"
+    r"解决.{0,32}问题|(?:项目|研究|模型|方法).{0,24}(?:目标|目的|面向)|"
+    r"\b(?:objective|motivation|research question|problem statement)\b|"
+    r"\bwe (?:aim|study|investigate|propose)\b", re.I)
+PRIVATE_PATH = re.compile(r"(?:^|[/\\._-])private(?:[/\\._-]|$)", re.I)
 DEFAULT_PREFIXES = ("/data/users/", "/data/share/", "/data/rmp/research-progress/data/")
 
 
@@ -78,11 +87,48 @@ def safe_text(raw, limit):
         stripped = line.strip()
         if len(stripped) > 500 or SENSITIVE.search(stripped):
             continue
-        if METRIC.search(stripped) or stripped.startswith(("#", "实验", "结果")):
+        if METRIC.search(stripped) or RESEARCH_CONTEXT.search(stripped) or stripped.startswith(("#", "实验", "结果")):
             lines.append(f"{number}: {stripped}")
         if len(lines) >= 200 or sum(len(x) for x in lines) >= limit:
             break
     return "\n".join(lines)[:limit]
+
+
+def source_priority(relative):
+    """Prefer project accounts and aggregate measurements over incidental run receipts."""
+    parts = PurePosixPath(relative.replace("\\", "/")).parts
+    name = parts[-1].lower()
+    depth = len(parts) - 1
+    if name.startswith("readme") and depth == 0:
+        category = 0
+    elif re.search(r"aggregate|metrics?|evaluation|benchmark|comparison|ablation", name):
+        category = 1
+    elif name.startswith("readme") or re.search(r"protocol|research|report", name):
+        category = 2
+    elif re.search(r"summary|results?|training", name):
+        category = 3
+    else:
+        category = 4
+    # A high-volume per-invocation summary is not a project evaluation, even
+    # when its filename happens to contain "result" or "summary".
+    if any(part.lower() in {"runs", "receipts", "runtime_rehydration", "transfer"} for part in parts):
+        category += 6
+    return category, depth, relative.casefold()
+
+
+def keep_source(row, item, root, limit):
+    """Keep a bounded best-source set, so filesystem traversal cannot crowd it out."""
+    if limit <= 0:
+        row["sources_skipped"] = row.get("sources_skipped", 0) + 1
+        return
+    score = lambda source: source_priority(os.path.relpath(source["path"], root))
+    if len(row["sources"]) < limit:
+        row["sources"].append(item)
+        return
+    row["sources_skipped"] = row.get("sources_skipped", 0) + 1
+    worst = max(range(len(row["sources"])), key=lambda index: score(row["sources"][index]))
+    if score(item) < score(row["sources"][worst]):
+        row["sources"][worst] = item
 
 
 def table_text(raw, extension, limit):
@@ -191,9 +237,10 @@ def scan(registry_path, node, cache_path, output):
         row["status"] = "scanned"
         audience = spec.get("audience", "private")
         for directory, dirs, names in os.walk(root, followlinks=False):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".") and
-                       not os.path.islink(os.path.join(directory, d))]
-            for name in names:
+            dirs[:] = sorted((d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".") and
+                              not os.path.islink(os.path.join(directory, d))),
+                             key=lambda d: source_priority(os.path.relpath(os.path.join(directory, d), root)))
+            for name in sorted(names, key=source_priority):
                 seen += 1
                 if seen > max_files:
                     row["status"] = "partial"
@@ -202,7 +249,8 @@ def scan(registry_path, node, cache_path, output):
                     break
                 extension = Path(name).suffix.lower()
                 relative = os.path.relpath(os.path.join(directory, name), root)
-                if extension not in EXTENSIONS or name.startswith(".") or SENSITIVE.search(relative):
+                if (extension not in EXTENSIONS or name.startswith(".")
+                        or SENSITIVE.search(relative) or PRIVATE_PATH.search(relative)):
                     continue
                 path = os.path.join(directory, name)
                 try:
@@ -237,19 +285,19 @@ def scan(registry_path, node, cache_path, output):
                         text = table_text(raw, extension, max_text_bytes)
                     else:
                         continue
-                    if text and len(row["sources"]) < max_sources_per_root:
+                    if text:
                         signature = digest(raw)
-                        row["sources"].append({"id": source_id(node, str(path), signature), "host": node,
-                                               "path": str(path), "locator": "聚合指标与团队文本摘录",
-                                               "sha256": signature, "date": utc(info.st_mtime),
-                                               "date_type": "源文件修改日（UTC）", "status": "verified", "text": text})
-                    elif text:
-                        row["sources_skipped"] = row.get("sources_skipped", 0) + 1
+                        keep_source(row, {"id": source_id(node, str(path), signature), "host": node,
+                                          "path": str(path), "locator": "聚合指标与团队文本摘录",
+                                          "sha256": signature, "date": utc(info.st_mtime),
+                                          "date_type": "源文件修改日（UTC）", "status": "verified", "text": text},
+                                    root, max_sources_per_root)
                 except OSError as exc:
                     row["status"] = "partial"
                     if len(row["errors"]) < 32:
                         row["errors"].append(type(exc).__name__)
         connection.commit()
+        row["sources"].sort(key=lambda source: source_priority(os.path.relpath(source["path"], root)))
         row["coverage"] = {"files_seen": seen}
         source_count += len(row["sources"])
         atomic_gzip(checkpoint, row)

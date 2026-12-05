@@ -88,6 +88,12 @@ def project(row):
         'name', 'level', 'section', 'stage', 'version', 'overview', 'progress', 'as_of', 'coverage')}
     for key in ('members', 'owners', 'methods', 'results', 'limitations', 'next_steps'):
         result[key] = strings(row.get(key))
+    for key in ('research_context', 'training_evidence'):
+        items = json.loads(row.get(key) or '[]')
+        if not isinstance(items, list) or len(items) > 40 or any(
+                not isinstance(item, dict) or not isinstance(item.get('text'), str) for item in items):
+            raise ValueError('项目研究来源格式有误')
+        result[key] = [{**item, 'text': public_text(item['text'])} for item in items]
     return {**result, 'id': pid, 'experiments': [], 'metrics': [], 'figures': [], 'result_evidence': []}
 
 

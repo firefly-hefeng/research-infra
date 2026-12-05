@@ -7,6 +7,7 @@ checked here; declaring the same protocol still requires scientific review.
 import argparse
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -126,7 +127,7 @@ def _key_data(item, facts, status):
         raise ValueError('evaluation.key_data：空间占用应放在项目资源，不属于训练与评测数据')
     evidence = _evidence(item['evidence'], facts, 'evaluation.key_data.evidence')
     quotes = [entry['quote'] for entry in evidence]
-    _validate_claim_text(text, quotes, 'evaluation.key_data', max_numbers=6)
+    _validate_claim_text(text, quotes, 'evaluation.key_data', max_numbers=8)
     _validate_quantitative_claims(text, quotes, 'evaluation.key_data')
     return dict(text=text, evidence=evidence)
 
@@ -425,6 +426,86 @@ def _revalidate_changed_workbook(snapshot, payload):
     return clean
 
 
+def _training_groups(project, facts):
+    """Expose verified source measurements without inventing comparisons or units.
+
+    The inventory reader verifies source files and project attribution. Here the
+    normal evaluation validator additionally binds each exact value to this
+    project's quoted fact. Each measurement remains its own result: sharing a
+    metric name does not make two datasets, checkpoints or splits comparable.
+    """
+    groups, seen = [], set()
+    for index, item in enumerate(project.get('training_evidence', [])):
+        identity = f'training_evidence:{index}'
+        quote = facts.get(identity)
+        if not isinstance(item, dict) or not quote:
+            continue
+        measurements = item.get('measurements')
+        if not isinstance(measurements, list):
+            continue
+        for measurement in measurements:
+            if not isinstance(measurement, dict):
+                continue
+            metric = measurement.get('metric')
+            # Counts, storage and migration errors cannot turn a project into an
+            # evaluated model merely because a source contains a numeric scalar.
+            if not isinstance(metric, str) or not any(
+                    metric.casefold().strip() in names for _, names in _METRICS):
+                continue
+            try:
+                fields = {key: _text(measurement.get(key), f'training.{key}', empty=key == 'unit')
+                          for key in ('metric', 'unit', 'dataset', 'split', 'protocol', 'model', 'scope')}
+                value = _number(measurement.get('value'), 'training.value')
+                higher = measurement.get('higher_is_better')
+                if type(higher) is not bool:
+                    raise ValueError('training.higher_is_better：须为布尔值')
+                # Canonical identity includes all declared conditions and the
+                # measured value. Identical copies do not create duplicate bars.
+                signature = json.dumps({**fields, 'value': value, 'higher_is_better': higher},
+                                       sort_keys=True, ensure_ascii=False, allow_nan=False)
+                if signature in seen:
+                    continue
+                token = str(value) + ('%' if fields['unit'] == '%' else '‰' if fields['unit'] == '‰' else '')
+                group = dict(id='training-' + sha256(signature.encode()).hexdigest()[:20],
+                             title=f"{fields['dataset']} · {fields['metric']}",
+                             metric=fields['metric'], unit=fields['unit'], higher_is_better=higher,
+                             scope=fields['scope'], dataset=fields['dataset'], split=fields['split'],
+                             protocol=fields['protocol'], comparison='single_result',
+                             values=[dict(name=fields['model'], value=value, role='project',
+                                          approximate=False, source_value=token)],
+                             evidence=[dict(fact_id=identity, quote=quote)])
+                clean = _group(group, facts)
+            except (ValueError, TypeError, OverflowError):
+                continue
+            seen.add(signature)
+            groups.append(clean)
+            if len(groups) == 30:
+                return groups
+    return groups
+
+
+def attach_generated_key_data(project, raw_facts):
+    """Use the server Agent's short metric summary after applying its prose edition.
+
+    This runs against facts from the unedited workbook, not reordered excerpts or
+    generated prose. A broken optional summary never hides validated chart data.
+    """
+    evaluation = project.get('evaluation')
+    article = project.get('article')
+    item = article.get('key_data') if isinstance(article, dict) else None
+    if (not isinstance(evaluation, dict) or evaluation.get('status') != 'evaluated'
+            or not evaluation.get('groups') or not isinstance(item, dict)):
+        return project
+    try:
+        clean = _key_data(item, raw_facts, 'evaluated')
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return project
+    result = {**project, 'evaluation': deepcopy(evaluation)}
+    result['evaluation']['key_data'] = clean
+    result['evaluation']['summary'] = clean['text']
+    return result
+
+
 def attach_evaluations(cfg, payload):
     """Attach before prose editions so fact IDs retain their raw workbook meaning."""
     result = deepcopy(payload)
@@ -443,6 +524,22 @@ def attach_evaluations(cfg, payload):
     for project in result['projects']:
         project['evaluation'] = deepcopy(data['projects'].get(project['id'], dict(
             schema_version=1, status='not_reported', summary=message, groups=[], references=[])))
+        overview, results = _candidates(project)
+        facts = _reading_facts(project, overview, results)
+        training = _training_groups(project, facts)
+        if training:
+            evaluation = project['evaluation']
+            existing_ids = {group['id'] for group in evaluation['groups']}
+            additions = [group for group in training if group['id'] not in existing_ids]
+            evaluation['groups'] = (evaluation['groups'] + additions)[:30]
+            if evaluation['status'] != 'evaluated':
+                # This is a section label only. The scientific summary is written
+                # by the server Agent and injected by attach_generated_key_data.
+                evaluation['summary'] = '训练与评测记录'
+                evaluation.pop('key_data', None)
+                evaluation.pop('overview_group_ids', None)
+            evaluation['status'] = 'evaluated'
+            evaluation['source_measurements'] = True
         # Derived API fields are deliberately not persisted as editorial input.
         # In particular, an empty automatic selection is not an explicit choice.
         evaluation = project['evaluation']
