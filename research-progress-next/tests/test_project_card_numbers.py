@@ -188,3 +188,49 @@ def test_project_ids_are_not_measurements_but_confusion_counts_are():
     from research_weekly.project_card_edition import _measured_numbers, _validate_quantitative_claims
     assert _measured_numbers('AD-A7与S20比较，TP69/FN79/TN33/FP3。', signed=True) == ['69', '79', '33', '3']
     _validate_quantitative_claims('AUC为0.79317，没有与S20的成对比较。', ['AUC为0.79317。'], 'evaluation.summary')
+
+
+def test_model_suffix_does_not_erase_following_negative_change():
+    source = 'Qwen2-Audio +1.35 pp [0.15,2.50]；Phi-4 −1.90 pp [−3.10,−0.75]。'
+    validate('Phi-4下降1.90个百分点。', source)
+    assert '-1.90' in publication._measured_numbers(source, signed=True)
+    with pytest.raises(ValueError, match='数值符号'):
+        validate('Phi-4提高1.90个百分点。', source)
+
+
+def test_single_metric_slash_values_keep_all_adjacent_values():
+    source = '来源外宏 AUC 0.7660 / 0.7677 / 0.7523；差值-0.0137，区间[-0.0341,0.0050]。'
+    validate('来源外宏AUC为0.7523。', source)
+    for value in ('-0.0137', '-0.0341', '0.0050'):
+        with pytest.raises(ValueError, match='指标=AUC'):
+            publication._validate_quantitative_claims(f'AUC为{value}。', [source], 'article.progress')
+
+
+@pytest.mark.parametrize('claim', ['MAE为7.806，RMSE为10.459。', 'MAE/RMSE为7.806/10.459。'])
+def test_parallel_metric_and_value_lists_align_by_position(claim):
+    validate(claim, 'MAE/RMSE分别为7.805623/10.459。')
+
+
+@pytest.mark.parametrize('claim', ['MAE为10.459。', 'RMSE为7.806。', 'MAE/RMSE为10.459/7.806。'])
+def test_parallel_metric_lists_cannot_swap_labels(claim):
+    with pytest.raises(ValueError, match='指标名称'):
+        validate(claim, 'MAE/RMSE分别为7.805623/10.459。')
+
+
+def test_parallel_claim_requires_one_value_per_metric():
+    with pytest.raises(ValueError, match='数量不一致'):
+        validate('MAE/RMSE为7.806/10.459/0.619。', 'MAE为7.805623，RMSE为10.459，秩相关0.619。')
+
+
+def test_explicit_metric_subgroup_list_supports_rounded_values():
+    source = '整体 MAE 7.805623；保留 7.438903；暂缓 10.896552。'
+    validate('保留样本MAE为7.439；暂缓样本MAE为10.897。', source)
+
+
+@pytest.mark.parametrize('source', [
+    '整体 MAE 7.805623；RMSE为10.459；暂缓 10.896552。',
+    '全体 MAE 7.806、RMSE 10.459；保留样本与暂缓样本的误差分别为7.439和10.897。',
+])
+def test_generic_or_other_metric_errors_cannot_be_borrowed_as_mae(source):
+    with pytest.raises(ValueError, match='指标=MAE'):
+        publication._validate_quantitative_claims('暂缓样本MAE为10.897。', [source], 'article.key_data')

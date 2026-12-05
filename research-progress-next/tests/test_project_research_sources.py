@@ -199,6 +199,37 @@ class MlflowProjectEvidence(unittest.TestCase):
         self.assertIn("tags.`research.project_id` = 'RES-SPATIAL-AQA'", call.args[1]["filter"])
         self.assertTrue(call.kwargs["post"])
 
+    def test_preflight_name_stage_or_arm_cannot_displace_real_training(self):
+        for field, value in [("mlflow.runName", "fulltask-EXPERT-preflight"),
+                             ("research.stage", "dry_run"),
+                             ("research.arm", "sanity-check"),
+                             ("research.stage", "integration.test"),
+                             ("research.arm", "训练预检")]:
+            with self.subTest(field=field, value=value):
+                preflight = self.run_record("preflight", 1.0, loss=0.081873)
+                preflight["data"]["tags"] = [t for t in preflight["data"]["tags"] if t["key"] != field]
+                preflight["data"]["tags"].append({"key": field, "value": value})
+                for metric in preflight["data"]["metrics"]:
+                    metric["step"] = 4
+                training = self.run_record("real-training", 0.6680436706993214)
+                evaluation = self.run_record("real-evaluation", 0.482443198583653)
+                for run, name in [(training, "fulltask-linear-probe"), (evaluation, "fulltask-testset")]:
+                    next(t for t in run["data"]["tags"] if t["key"] == "mlflow.runName")["value"] = name
+                reader = mock.Mock()
+                reader.request.side_effect = [
+                    {"experiments": [{"experiment_id": "4", "lifecycle_stage": "active"}]},
+                    {"runs": [preflight, training, evaluation]}]
+                output = {"RES-SPATIAL-AQA": {"research_context": [], "training_evidence": []}}
+                diagnostics = []
+                with mock.patch("research_weekly.project_research_sources.Reader", return_value=reader):
+                    _mlflow({"notebooks": {"tracking_uri": "http://127.0.0.1:5050"}},
+                            set(output), output, diagnostics)
+                evidence = output["RES-SPATIAL-AQA"]["training_evidence"]
+                self.assertEqual(diagnostics, [])
+                self.assertEqual({item["source"]["run_id"] for item in evidence},
+                                 {"real-training", "real-evaluation"})
+                self.assertTrue(all(item["source"]["step"] == 1149 for item in evidence))
+
 
 if __name__ == "__main__":
     unittest.main()

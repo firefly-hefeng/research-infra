@@ -20,6 +20,10 @@ CONTEXT = re.compile(r"背景|目标|目的|用于|旨在|任务|研究|筛查|�
 TECHNICAL = re.compile(r"https?://|(?:^|\s)/(?:data|home|mnt|tmp)/|```|\b(?:pip|sudo|conda|wget|curl)\b|--[a-z]", re.I)
 ACTIVITY = re.compile(r"迁移|搬迁|搬到|迁至|验收|逐位|服务器|部署|本次|当前任务|用户(?:要求|已确认)|允许|禁止|命令|回滚|不恢复|重新加载|路径|目录|CPU|显卡", re.I)
 DEPENDENCIES = {"envs", "vendor", "site-packages", "conda-meta", "node_modules", ".venv", "venv"}
+PREFLIGHT_RUN = re.compile(
+    r"(?<![a-z0-9])(?:pre[-_\s]?flight|dry[-_\s]?run|sanity[-_\s]?(?:check|test)|"
+    r"smoke(?:[-_\s]?test)?|integration[-_.\s]?test|test[-_.\s]?tracking|demo)(?![a-z0-9])|"
+    r"预检|冒烟|连通性测试|集成测试", re.I)
 
 
 def _safe(value):
@@ -180,7 +184,9 @@ def _mlflow(cfg, project_ids, output, diagnostics):
                 if tags.get("research.project_id") != pid or info.get("status") != "FINISHED":
                     continue
                 name = tags.get("mlflow.runName") or "已登记运行"
-                if re.search(r"smoke|integration.test|test.tracking|demo", name, re.I):
+                run_purpose = " / ".join(str(value) for value in
+                    (name, tags.get("research.stage"), tags.get("research.arm")) if value)
+                if PREFLIGHT_RUN.search(run_purpose):
                     continue
                 protocol = tags.get("research.evaluation_protocol", "未登记评测协议")
                 split = tags.get("research.data_split", "未登记数据划分")

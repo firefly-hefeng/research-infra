@@ -166,7 +166,12 @@ def _measured_numbers(value, *, signed=False, source=False):
                        lambda match: match[1] + "-" + match[2], value, flags=re.I)
     # A dash joining two endpoints is not the second endpoint's minus sign.
     # Comma-separated negative endpoints and leading negative values stay signed.
-    value = re.sub(r"(?<=\d)\s*[-–—]\s*(?=[+]?(?:\d|\.\d))", ",", value)
+    def range_separator(match):
+        # In "Phi-4 -1.90 pp", 4 belongs to the model name, not a range.
+        if re.search(r"[A-Za-z][A-Za-z0-9_.-]*[-_]\d+(?:\.\d+)?$", value[:match.start()]):
+            return match.group()
+        return ","
+    value = re.sub(r"(?<=\d)\s*[-–—]\s*(?=[+]?(?:\d|\.\d))", range_separator, value)
     pattern = r"(?:\d+(?:\.\d+)?|(?<![\d.])\.\d+)(?:\s*[%‰])?"
     if signed:
         # FN79/TP69 are real counts even without a separating space. A preceding
@@ -260,25 +265,63 @@ def _validate_quantitative_claims(text, quotes, label):
         ("敏感度/召回率", r"敏感度|敏感性|sensitivity|召回率?|recall"),
         ("特异度", r"特异度|特异性|specificity"), ("F1", r"(?<![a-z])F1(?![a-z])"),
     )
+    number = r"[+\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?"
+    metric_name = "(?:" + "|".join(f"(?:{pattern})" for _, pattern in metric_groups) + ")"
+    paired = re.compile(rf"({metric_name}(?:\s*/\s*{metric_name})+)"
+                        rf"\s*(?:分别)?[\s:=：为是]*({number}(?:\s*/\s*{number})+)", re.I)
+
+    def paired_values(content, *, is_claim=False):
+        # In "MAE/RMSE 7.8/10.4", values align by position. Mask the tuple
+        # before ordinary matching so the final label cannot claim both values.
+        values = {}
+        def collect(match):
+            names = re.split(r"\s*/\s*", match[1])
+            numbers = re.split(r"\s*/\s*", match[2])
+            if is_claim and len(names) != len(numbers):
+                raise ValueError(f"{label}：并列指标名称与数值数量不一致")
+            if len(names) == len(numbers):
+                for name, value in zip(names, numbers):
+                    key = next((label for label, pattern in metric_groups if re.fullmatch(pattern, name, re.I)), None)
+                    if key:
+                        values.setdefault(key, set()).add(value)
+            return " " * len(match.group())
+        return paired.sub(collect, content), values
+
+    claim_text, paired_claims = paired_values(text, is_claim=True)
+    source_text, paired_sources = paired_values(original)
     for metric, pattern in metric_groups:
         # Missing-value statements without a numeric value are intentionally legal.
         numeric_claim = rf"(?:{pattern})[\s:=：为是达到了约（）()]*(?:[+]?)([\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)"
-        claims = set(re.findall(numeric_claim, text, re.I))
-        source_values = set(re.findall(numeric_claim, original, re.I))
+        claims = set(re.findall(numeric_claim, claim_text, re.I)) | paired_claims.get(metric, set())
+        source_values = set(re.findall(numeric_claim, source_text, re.I)) | paired_sources.get(metric, set())
+        # One explicitly named metric may introduce several directly adjacent
+        # values. Separators do not authorize borrowing another metric or CI.
+        slash_values = numeric_claim + rf"((?:\s*/\s*{number})+)"
+        for content, destination in ((source_text, source_values), (claim_text, claims)):
+            for match in re.finditer(slash_values, content, re.I):
+                destination.update(re.findall(number, match[2]))
+        # A metric can also be shared by explicitly named evaluation subgroups:
+        # "整体 MAE 7.805623；保留 7.438903；暂缓 10.896552".
+        arm = r"(?:保留(?:样本)?|暂缓(?:样本)?|拒答(?:样本)?|全体|整体|基线|对照)"
+        arm_clause = rf"[，,；;]\s*{arm}\s*(?:为|是|[:=：])?\s*({number})"
+        arm_list = numeric_claim + rf"((?:{arm_clause})+)"
+        for content, destination in ((source_text, source_values), (claim_text, claims)):
+            for match in re.finditer(arm_list, content, re.I):
+                destination.update(re.findall(arm_clause, match[2], re.I))
         # Chinese comparisons often omit a repeated metric name: "MAE 为
         # 3.694，固定融合为 3.812". Only inherit across this adjacent clause,
         # with an explicit comparator and no intervening metric/unit label.
         comparison = (numeric_claim + r"[，,]\s*(?:固定融合|可变融合|基线(?:模型|方法)?|对照(?:模型|方法)?|baseline)"
                       r"\s*(?:为|是|[:=：])\s*([\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)")
-        source_values.update(value for _, value in re.findall(comparison, original, re.I))
+        source_values.update(value for _, value in re.findall(comparison, source_text, re.I))
         # "AUC 从 X 升至 Y" gives two values of AUC. Match only the
         # adjacent endpoints, never a following delta, CI or another metric.
         endpoint = r"([+\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)"
         transition = (rf"(?:{pattern})[\s:=：]*(?:从|由)\s*" + endpoint
                       + r"\s*(?:升至|降至|增至|减至|提高到|提高至|降低到|降低至|上升到|下降到|变为|变成|到|至)\s*"
                       + endpoint)
-        source_values.update(value for pair in re.findall(transition, original, re.I) for value in pair)
-        claims.update(value for pair in re.findall(transition, text, re.I) for value in pair)
+        source_values.update(value for pair in re.findall(transition, source_text, re.I) for value in pair)
+        claims.update(value for pair in re.findall(transition, claim_text, re.I) for value in pair)
         unmatched = sorted(number for number in claims if not _number_supported(number, source_values))
         if unmatched:
             raise ValueError(f"{label}：数值与指标名称在引用事实中不匹配：指标={metric}，未匹配数值={unmatched}；"

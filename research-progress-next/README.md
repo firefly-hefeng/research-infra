@@ -197,7 +197,7 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 可在私有 `state/project-research-sources.json`（`schema_version: 1`）登记已审阅的聚合来源。`sources` 按正式 `project_id` 和 `node` 绑定已有扫描根；`kind: quotes` 使用 `path / sha256 / quotes[{text,group}]`，每次核对文件签名与原句；`kind: json_metrics` 使用 `model_selector`、`bindings[{path,selector,other_selector}]` 和 `measurements[{selector,metric,unit,dataset,split,protocol,scope,higher_is_better}]`。selector 是 JSON 键路径数组；数值每次从文件读取，索引不能提供替代值。模型绑定失败、根目录归属不符或审阅原文变化时跳过该来源，原因写入 `project-research-source-status.json`。本次 S20 聚合记录按模型 SHA 与实际调用包关联，历史模型评测与独立新中心测试分别说明。
 
-索引可设 `include_mlflow: true`，复用既有只读 Tracking 连接，逐项目查询最近最多 100 个完成运行、取最近两个含有效模型指标的运行，不按最高分选。再次核对 `research.project_id`，保留运行、原指标名、数据划分、阶段、对照组与记录步数；没有规范实验编号的记录可作为带来源的训练依据，不强加到正式实验计数。原始 loss 与 accuracy 单独保留，不混为整体最佳效果。旧工作簿仍可读取。
+索引可设 `include_mlflow: true`，复用既有只读 Tracking 连接，逐项目查询最近最多 100 个完成运行、取最近两个含有效模型指标的运行，不按最高分选。运行名称、阶段或对照组明确标为 preflight、dry-run、sanity-check 等预检的记录不参与代表训练指标选择，正式 linear-probe 训练与 testset 评测仍保留。再次核对 `research.project_id`，保留运行、原指标名、数据划分、阶段、对照组与记录步数；没有规范实验编号的记录可作为带来源的训练依据，不强加到正式实验计数。原始 loss 与 accuracy 单独保留，不混为整体最佳效果。旧工作簿仍可读取。
 
 提示词以整个项目的实际问题、总体方法和实测效果为主线，取消迁移验收示例。服务器 Agent 生成 `article.key_data` 简述主要结果；`project_evaluations.py` 把已核对的测量追加为独立图组，并使用这段生成文字替换旧缺测说明。不同数据集、划分和运行不会自动合并成同条件比较，比例保持原单位，不伪造准确率或 loss。沿用现有 UI 与既有每三天定时刷新。
 
