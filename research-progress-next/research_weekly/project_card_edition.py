@@ -157,6 +157,13 @@ def _measured_numbers(value, *, signed=False, source=False):
     if source:
         value = re.sub(r"[零一二两三四五六七八九十百千]+(?=\s*(?:条|个|包|模块|人|段|项|组|例|次|份|位|轮|种))",
                        chinese_count, value)
+    if signed:
+        # A positive magnitude after "下降" is a negative percentage-point
+        # change, not a positive gain. Keep "下降至 X" as a measured level;
+        # this narrow rewrite does not interpret percentages or arbitrary counts.
+        value = re.sub(r"((?:下降|降低|减少|下滑|减小)(?:了)?(?:大约|约)?\s*)"
+                       r"(\d+(?:\.\d+)?|\.\d+)(?=\s*(?:个百分点|pp\b))",
+                       lambda match: match[1] + "-" + match[2], value, flags=re.I)
     # A dash joining two endpoints is not the second endpoint's minus sign.
     # Comma-separated negative endpoints and leading negative values stay signed.
     value = re.sub(r"(?<=\d)\s*[-–—]\s*(?=[+]?(?:\d|\.\d))", ",", value)
@@ -237,8 +244,11 @@ def _validate_quantitative_claims(text, quotes, label):
     """Reject obvious metric relabelling; prose still needs source-aware review."""
     original = " ".join(quotes)
     source_numbers = _measured_numbers(original, signed=True, source=True)
-    if any(not _number_supported(number, source_numbers) for number in _measured_numbers(text, signed=True)):
-        raise ValueError(f"{label}：数值符号与引用事实不一致，不得把负增益或跨零区间改为正值")
+    unmatched_signed = sorted({number for number in _measured_numbers(text, signed=True)
+                               if not _number_supported(number, source_numbers)})
+    if unmatched_signed:
+        raise ValueError(f"{label}：数值符号与引用事实不一致，未匹配数值={unmatched_signed}；"
+                         "不得把负增益或跨零区间改为正值")
     # A number occurring in a file-count or migration check is not evidence for
     # accuracy/loss. Check numeric metric claims separately from the number list.
     metric_groups = (

@@ -38,6 +38,24 @@ def test_changed_claims_still_rejected(text, source):
         validate(text, source)
 
 
+@pytest.mark.parametrize('phrase', ['下降6.30个百分点', '降低了6.30个百分点',
+                                   '减少约6.30 pp', '下降了大约6.3个百分点'])
+def test_decrease_magnitude_preserves_negative_percentage_point_change(phrase):
+    validate(f'置零空间输入后，全对率{phrase}。',
+             '合成域置零使S2/GS2下降（-7.07pp/-6.30pp，GS2区间[-7.60,-5.03]）。')
+
+
+def test_decrease_magnitude_in_source_can_support_signed_change():
+    validate('全对率差值为-6.30个百分点。', '全对率下降6.30个百分点。')
+
+
+@pytest.mark.parametrize('claim', ['全对率提高6.30个百分点。', '全对率差值为6.30个百分点。',
+                                   '全对率下降至6.30个百分点。'])
+def test_negative_change_is_not_positive_gain_or_final_level(claim):
+    with pytest.raises(ValueError, match='数值符号.*6.30'):
+        validate(claim, '全对率差值为-6.30个百分点。')
+
+
 def test_administrative_gap_does_not_require_missing_information_prose():
     validate("用同一批声音检查两个环境的输出。", "用同一批声音检查两个环境的输出；尚未关联到实验记录。")
 
