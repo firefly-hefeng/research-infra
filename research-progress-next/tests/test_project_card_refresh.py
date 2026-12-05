@@ -756,7 +756,7 @@ def test_missing_article_retries_then_uses_current_sources_when_old_facts_change
     original = workbook.read_bytes()
     editions = {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')}
     edition = json.loads(next(iter(editions.values())))
-    assert edition['editor_version'] == 13
+    assert edition['editor_version'] == 14
     assert edition['selections']['P']['article']
     missing = True
     row['purpose'] = '核对新版本的输出。'

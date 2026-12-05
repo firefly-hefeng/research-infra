@@ -400,7 +400,41 @@ def _validate_selection(reply, text, *, require_article=False, require_abstract=
                             ("article.overview", result.get("article", {}).get("overview"))):
             if item and not any(ref["fact_id"].startswith("research_context:") for ref in item["evidence"]):
                 raise ValueError(f"{label}：已有整个项目的研究背景，须引用 research_context 说明实际问题和整体方法，不能只改写近期进展")
+    _validate_project_focus(result, text["facts"])
     return result
+
+
+def _validate_project_focus(selection, facts):
+    """Keep available model evidence central without imposing a writing template."""
+    training = [value for key, value in facts.items() if key.startswith("training_evidence:")]
+    if not training:
+        return  # Engineering-only projects may legitimately describe their checks.
+    engineering = re.compile(r"迁移(?!学习)|搬迁|部署|逐位一致|最大绝对误差|"
+                             r"权重(?:文件)?核验|接口(?:测试|联调)|工程(?:验收|验证|核验)")
+    has_ba_explanation = any(re.search(r"(?:BA|平衡准确率)[^。]{0,45}(?:平均|均值)", value)
+                             for value in training)
+    items = [("abstract", selection.get("abstract", {})),
+             *[("article." + key, value) for key, value in selection.get("article", {}).items()
+               if key != "next_step"]]
+    for label, item in items:
+        text = item.get("text", "")
+        sentences = [s.strip() for s in re.split(r"[。！？\n]+", text) if s.strip()]
+        if not sentences:
+            continue
+        if label in {"abstract", "article.overview", "article.key_data"} and engineering.search(text):
+            raise ValueError(f"{label}：已有模型效果记录，本段只写整个项目的研究问题、方法与评测，删除迁移、部署和工程验收；如需保留，移到 progress 最多一句")
+        if label == "article.progress":
+            if engineering.search(sentences[0]):
+                raise ValueError("article.progress：先解释模型评测说明什么，不能以迁移或工程验收开篇；工程进展放最后且最多一句")
+            if sum(bool(engineering.search(sentence)) for sentence in sentences) > 1:
+                raise ValueError("article.progress：工程进展最多一句，其余篇幅解释模型效果及适用限制")
+        if label in {"abstract", "article.overview"} and re.search(r"二分类|分类器|双编码器|置信门控", sentences[0]):
+            raise ValueError(f"{label}：第一句先用日常语言说明输入是什么、希望判断什么，不用二分类、分类器或编码器术语开头")
+        if re.search(r"(?:尚未|还未|未|没有)[^。；]{0,6}(?:重新|再次)[^。；]{0,8}验证", text):
+            raise ValueError(f"{label}：不要用尚未重新验证暗示此前已有临床验证，按来源直接说明尚未独立验证或现有结果的范围")
+        if has_ba_explanation and label in {"abstract", "article.overview"} and re.search(r"平衡准确率|\bBA\b", text):
+            if not (re.search(r"平均|均值", text) and re.search(r"两类|两组|健康[^。]*风险|正常[^。]*风险|每[^。]{0,6}类", text)):
+                raise ValueError(f"{label}：来源已解释 BA，首次写平衡准确率时用一句话说明它是两类判断正确率的平均值，并引用相应 training_evidence")
 
 
 def _repair_fact_references(reply, facts):
@@ -499,21 +533,21 @@ def _choose(cfg, projects, *, previous=None, outcomes=None):
         "training_evidence 是实际训练或评测记录的摘录；metrics 和 experiments 保留同一测量的实验、数据集、方法、测试条件和限制。综合阅读这些来源，不能只看最近一项工程验收。"
         "语言自然、准确、易懂，像论文摘要一样连贯交代现实问题、整体方法、实验设计、数据、同条件比较和主要量化结果。只改写表达，不添加事实、日期、承诺、因果解释或模型能力。"
         "项目背景先讲现实问题：什么场景下需要做出什么判断、现有困难是什么、项目希望提供什么帮助。具体服务对象、应用场景和当前困难必须有事实依据；来源只说明技术任务时，就通俗解释该任务，不编造行业痛点或临床用途。"
-        "不要以算法名、英文缩写、版本号、模型搬迁或服务器环境开头。先用日常词语解释方法在做什么，再写理解所需的专业名称，不逐个介绍模型组件。"
-        "区分项目研究目标和已实现能力，也区分整个项目与其中一次运行。迁移、部署、文件核验和接口联调仅属于进展，通常只在当前判断中简短交代；除非项目本身专门研究部署，否则不能拿迁移一致性代替研究目标或模型效果。"
+        "第一句用日常语言说清输入是什么、希望判断什么，不出现二分类、分类器、双编码器或置信门控等术语。写清模型接收的材料和输出对使用者意味着什么，按本项目来源表述，不套用别的研究领域。不要以算法名、英文缩写、版本号或服务器环境开头。整体方法说明不同线索如何共同支持判断，不逐个介绍模型组件。"
+        "区分项目研究目标和已实现能力，也区分整个项目与其中一次运行。存在training_evidence时，abstract、article.overview、article.key_data都不写迁移、部署、工程验收、逐位一致或最大误差，也不写模型文件数量。只允许article.progress最后用最多一句交代确有必要的工程进展；不能拿它代替项目研究问题或模型效果。"
         "overview、results 是对应候选列表的下标，从0开始，各零至两项不重复整数；空列表只能返回 []。必须同时生成 abstract 和 article；旧 reading 仅为兼容，不需要生成。"
         "abstract 是一段可独立阅读的整个项目摘要，建议200–400字、最多700字，不用小标题、字段清单或短句堆叠。只含 text 和 fact_ids，最多12个必要数值，fact_ids 为1至12个已有不重复编号。"
         "abstract 先交代项目要解决的问题与整体思路，再写代表性的训练或评测结果及其含义。存在 research_context 时必须引用；有实际模型效果记录时优先写它，不能仍只汇报工程验收。"
         "实际记录中的准确率、loss、AUC、平衡准确率、MAE、F1等是理解整个项目的重要证据，应选择能回答主要研究问题的少量指标，说明来自什么数据与哪种测试。不能为了通俗把数值全删掉，也不要按最高分挑选结果。"
-        "保留原记录的性质：历史训练、候选模型、开发集、校准集和正式独立测试应分别说明。恢复的历史指标不能写成本次新做的实验，也不能因为模型文件相同就把历史结果写成当前新中心测试。"
+        "如果来源已解释BA或平衡准确率，第一次使用时说明它是健康组和风险组（或该项目的两类）各自判断正确率的平均值，避免只报外行看不懂的小数；没有此类说明的来源不强加解释。保留原记录的性质：历史训练、历史评测、候选模型、开发集、校准集和正式独立测试应分别说明。历史评测记录不要笼统写成训练记录。尚无独立验证时直接说明，不用尚未重新验证暗示此前已有临床验证。恢复的历史指标不能写成本次新做的实验，也不能因为模型文件相同就把历史结果写成当前新中心测试。"
         "只有同数据划分、同指标和同测试规则的对照才能写相对改善。不把不同实验的最好指标拼成一个模型的整体成绩。没有同条件基线就如实报告本方法成绩，不宣称优于其他方法。"
         "训练loss与验证loss、开发集与测试集、录音数与人数、准确率与及时返回率不可互换。上游依赖模型或公共基准的成绩不能算作本项目实测。"
         "article 包含 overview、progress，可选 next_step 和 key_data，每项仅含 text 与 fact_ids。overview/progress/next_step 的 text 最多1200字、16个必要数值，fact_ids 为1至12个已有不重复编号；可双换行分段，不输出标题、列表或指标表。"
         "article.overview 是整个项目的背景与研究摘要，用两到三段连贯文字说明现实问题、整体方法、使用的数据及如何判断方法有效。存在 research_context 时必须引用，并以它作为主线；适当引用 training_evidence、experiments、metrics 中最有代表性的结果，使读者无需翻页也能了解总体效果。"
         "overview 建议250–500字但不设最低长度。不要照抄日报、逐项介绍文件或测试用例；正文中的核心结果只需少量代表值，完整对比与图表由结果页呈现。不能为了篇幅增加无依据的背景或效果。"
-        "article.progress 解释当前证据支持什么判断、还有哪些影响结论的限制。多项实验共同影响结论时先回答总体研究问题，再区分适用范围。工程进展只在必要时简短交代，不重复占据整段。"
+        "article.progress 解释当前证据支持什么判断、还有哪些影响结论的限制。多项实验共同影响结论时先回答总体研究问题，再区分适用范围。存在training_evidence时必须从实际模型评测得到的判断开篇，不能从迁移或验收开篇；如工程进展确有必要，放最后且最多一句。涉及构造特征与公开录音时分别说明用途，不把构造特征的数值一致性写成真实录音效果。"
         "有 research_context、overview 或 methods 时必须写 article.overview；有 training_evidence、progress、results、limitation、experiments 或 metrics 时必须写 article.progress。"
-        "article.key_data 用于页面已有的主要结果概览，最多220字、8个必要数值，不增设栏目。存在 training_evidence 时必须填写并引用它；其他项目若有明确的模型评测指标也可填写。选少量准确率、loss、AUC等真实记录，写清数据范围和关键限制，不能拿工程通过数或文件数代替模型效果，也不能继续声称没有模型指标。"
+        "article.key_data 用于页面已有的主要结果概览，最多220字、8个必要数值，不增设栏目。存在 training_evidence 时必须填写并引用它；其他项目若有明确的模型评测指标也可填写。选少量准确率、loss、AUC等真实记录，写清数据范围和关键限制，该段只写模型评测结果，删除迁移一致性、工程通过数或文件数；也不能继续声称没有模型指标。"
         "article.next_step 仅在原材料有具体行动或条件时填写，只能引用 next_step 事实；优先说明下一步验证的问题、所需数据或对照，不自行补计划或验收门槛。笼统的继续探索可省略。"
         "不要生成“尚需补充的信息”“缺失信息”等区块、清单，不反复罗列未登记字段。已有训练评测记录时更不能沿用旧文案说完全没有模型指标。确无可用评测时，只用一句话说明现有证据的范围。"
         "必要限制紧邻结果用一句话说明，不能省略改变结论的失败或不利结果。参与训练或阈值校准的样本不能称为独立外部测试；开发集较好不代表真实使用、其他人群或其他中心已验证。未做显著性检验不能声称显著优于基线。"
@@ -709,7 +743,7 @@ def refresh_cards(cfg, *, mode=None, force=False):
         edition_path = _edition_path(cfg, revision)
         cached = json.loads(read_text(edition_path, 8 * 1024 * 1024)) if edition_path.exists() else {}
         # Bump when changing the selector prompt or candidate ordering.
-        identity = {"revision": revision, "mode": mode, "editor_version": 13}
+        identity = {"revision": revision, "mode": mode, "editor_version": 14}
         if mode == "api":
             settings = project_card_settings(cfg)
             identity["provider"] = sha256(json.dumps([settings.get(k) for k in (

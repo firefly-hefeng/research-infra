@@ -18,6 +18,7 @@ INDEX = "project-research-sources.json"
 SECRET = re.compile(r"api[_-]?key|password|passwd|bearer\s|sk-[a-z0-9]{15,}|hf_[a-z0-9]{15,}|身份证|手机号|[\w.+-]+@[\w.-]+\.[a-z]{2,}", re.I)
 CONTEXT = re.compile(r"背景|目标|目的|用于|旨在|任务|研究|筛查|识别|检测|评估|预测|问答|定位|理解|合成|生成|对话|goal|purpose|task|approach|aim|overview|introduction", re.I)
 TECHNICAL = re.compile(r"https?://|(?:^|\s)/(?:data|home|mnt|tmp)/|```|\b(?:pip|sudo|conda|wget|curl)\b|--[a-z]", re.I)
+ACTIVITY = re.compile(r"迁移|搬迁|搬到|迁至|验收|逐位|服务器|部署|本次|当前任务|用户(?:要求|已确认)|允许|禁止|命令|回滚|不恢复|重新加载|路径|目录|CPU|显卡", re.I)
 DEPENDENCIES = {"envs", "vendor", "site-packages", "conda-meta", "node_modules", ".venv", "venv"}
 
 
@@ -57,13 +58,17 @@ def _roots(cfg, projects, aliases):
                     match = re.fullmatch(r"(\d+): (.+)", numbered)
                     if not match:
                         continue
-                    text = match[2].lstrip("#*- ").strip()
-                    if len(text) < 20 or not _safe(text) or not CONTEXT.search(text) or TECHNICAL.search(text):
-                        continue
-                    item = {"text": text, "source": {"node": node, "path": str(path),
-                            "sha256": source["sha256"], "line": int(match[1])}}
-                    if len(context[pid]) < 6 and text not in {r["text"] for r in context[pid]}:
-                        context[pid].append(item)
+                    # Keep original research sentences, not instructions or the
+                    # activity-only paragraphs beside them in operational notes.
+                    for text in re.findall(r"[^。！？]+[。！？]?", match[2]):
+                        text = text.lstrip("#*- ").strip()
+                        if (len(text) < 20 or not _safe(text) or not CONTEXT.search(text)
+                                or TECHNICAL.search(text) or ACTIVITY.search(text) or any(c in text for c in "`|")):
+                            continue
+                        item = {"text": text, "source": {"node": node, "path": str(path),
+                                "sha256": source["sha256"], "line": int(match[1])}}
+                        if len(context[pid]) < 6 and text not in {r["text"] for r in context[pid]}:
+                            context[pid].append(item)
     return found, context
 
 
@@ -214,7 +219,9 @@ def collect_research_sources(cfg, projects, aliases):
     registered, context = _roots(cfg, projects, aliases)
     output = {pid: {"research_context": [], "training_evidence": []} for pid in projects}
     for pid, (_, row) in projects.items():
-        text = f"项目登记名称：{row['name']}；所属方向：{row.get('section', '')}；登记用途：{row.get('purpose', '')}"
+        purpose = "，".join(part.strip() for part in re.split(r"[，,；;。]", row.get("purpose", ""))
+                           if part.strip() and not ACTIVITY.search(part))
+        text = f"项目登记名称：{row['name']}；所属方向：{row.get('section', '')}" + (f"；登记用途：{purpose}" if purpose else "")
         if _safe(text):
             output[pid]["research_context"].append({"text": text, "source": {"kind": "team_framework", "project_id": pid}})
         output[pid]["research_context"].extend(context.get(pid, []))
