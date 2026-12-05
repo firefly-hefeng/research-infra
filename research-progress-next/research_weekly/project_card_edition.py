@@ -314,6 +314,13 @@ def _validate_quantitative_claims(text, quotes, label):
         comparison = (numeric_claim + r"[，,]\s*(?:固定融合|可变融合|基线(?:模型|方法)?|对照(?:模型|方法)?|baseline)"
                       r"\s*(?:为|是|[:=：])\s*([\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)")
         source_values.update(value for _, value in re.findall(comparison, source_text, re.I))
+        # "AUC 0.863，高于原Whisper基线0.659" shares the metric only
+        # across this adjacent, explicitly named baseline comparison.
+        named_baseline = (numeric_claim + r"[，,]\s*(?:高于|低于)(?:原|既有)?"
+                          + rf"(?!{metric_name}\s*基线)[A-Za-z][A-Za-z0-9_-]{{0,40}}\s*基线"
+                          + rf"\s*(?:为|是|[:=：])?\s*({number})")
+        for content, destination in ((source_text, source_values), (claim_text, claims)):
+            destination.update(value for _, value in re.findall(named_baseline, content, re.I))
         # "AUC 从 X 升至 Y" gives two values of AUC. Match only the
         # adjacent endpoints, never a following delta, CI or another metric.
         endpoint = r"([+\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)"

@@ -234,3 +234,17 @@ def test_explicit_metric_subgroup_list_supports_rounded_values():
 def test_generic_or_other_metric_errors_cannot_be_borrowed_as_mae(source):
     with pytest.raises(ValueError, match='指标=MAE'):
         publication._validate_quantitative_claims('暂缓样本MAE为10.897。', [source], 'article.key_data')
+
+
+def test_adjacent_named_baseline_shares_explicit_metric():
+    source = '中文EATD完整LLM AUC 0.863，高于原Whisper基线0.659，配对AUC差值95%区间为[0.024,0.403]。'
+    validate('完整模型AUC 0.863，基线0.659。', source)
+
+
+def test_named_baseline_cannot_cross_metrics_sentences_or_take_interval_values():
+    for source in ('AUC 0.863，高于原Whisper基线loss 0.659。',
+                   'AUC 0.863。高于原Whisper基线0.659。',
+                   'AUC 0.863，高于原Whisper基线0.7，区间[0.659,0.8]。',
+                   'AUC 0.863，低于loss基线0.659。'):
+        with pytest.raises(ValueError, match='指标=AUC'):
+            publication._validate_quantitative_claims('基线AUC为0.659。', [source], 'article.key_data')
