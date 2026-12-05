@@ -53,11 +53,13 @@ def test_two_stages_commit_one_revision_and_recover(tmp_path, monkeypatch):
         failures.append(True)
         return {"overview": [3], "results": []}
     _set_editor(monkeypatch, invalid)
-    with pytest.raises(ValueError, match="项目 AD-TEST.*共 3 次.*编号"):
-        publication.refresh_cards(cfg, mode="api")
-    assert len(failures) == 3
-    assert path.read_bytes() == initial
-    assert {p.name: p.read_bytes() for p in (tmp_path / "project-card-editions").glob("*.json")} == original_editions
+    degraded = publication.refresh_cards(cfg, mode="api")
+    assert degraded["degraded_projects"] == {"AD-TEST": "source_only"}
+    assert len(failures) == 4
+    assert path.read_bytes() != initial
+    assert build_cards(path)["projects"][0]["overview"] == row["purpose"]
+    assert all((tmp_path / "project-card-editions" / name).read_bytes() == value
+               for name, value in original_editions.items())
     calls = []
     def valid(settings, messages, *, purpose):
         calls.append(purpose)
@@ -336,25 +338,24 @@ def test_card_retries_bad_indices_and_ungrounded_reading_then_publishes(tmp_path
     assert payload["projects"][0]["reading"]["overview"]["text"] == "看看换了机器，得到的结果是否一样。"
 
 
-def test_source_selection_exhausted_keeps_previous_cache(tmp_path, monkeypatch):
+def test_source_selection_exhausted_uses_current_sources_without_false_success_cache(tmp_path, monkeypatch):
     cfg = {"roots": {"state": tmp_path}, "summary": {}}
     monkeypatch.setattr(evidence, "complete_json", lambda *a, **k: {"items": [0]})
     evidence._selection(cfg, "P", ["旧的结果说明。"])
     cache = next((tmp_path / "project-card-source-choices").glob("*.json"))
-    initial = cache.read_bytes()
     calls = []
     def invalid(*args, **kwargs):
         calls.append(True)
         return {"items": [999]}
     monkeypatch.setattr(evidence, "complete_json", invalid)
-    with pytest.raises(ValueError, match="项目 P.*共 3 次.*编号"):
-        evidence._selection(cfg, "P", ["新的结果说明。"])
-    assert len(calls) == 3 and cache.read_bytes() == initial
+    assert evidence._selection(cfg, "P", ["新的结果说明。"]) == ["新的结果说明。"]
+    assert len(calls) == 4
+    assert json.loads(cache.read_text())["mode"] == "extractive"
 
 
 @pytest.mark.parametrize('stage', ['source', 'card'])
 @pytest.mark.parametrize('error', [ModelUnavailable('未配置凭据'), ValueError('模型调用或 JSON 解析失败（TimeoutError）')])
-def test_card_stages_never_retry_credentials_or_transport(tmp_path, monkeypatch, stage, error):
+def test_card_stages_retry_transport_but_stop_on_configuration_errors(tmp_path, monkeypatch, stage, error):
     cfg = {"roots": {"state": tmp_path}, "summary": {}}
     calls = []
     def unavailable(*args, **kwargs):
@@ -362,13 +363,19 @@ def test_card_stages_never_retry_credentials_or_transport(tmp_path, monkeypatch,
         raise error
     target = evidence if stage == 'source' else publication
     monkeypatch.setattr(target, 'complete_json', unavailable)
-    with pytest.raises(type(error), match=str(error)):
+    def choose():
         if stage == 'source':
-            evidence._selection(cfg, 'P', ['原始结果记录。'])
-        else:
-            publication._choose(cfg, [{'id': 'P', 'name': '项目', 'stage': '核对',
-                                      'overview': '原始项目介绍。', 'results': [], 'experiments': []}])
-    assert len(calls) == 1
+            return evidence._selection(cfg, 'P', ['原始结果记录。'])
+        return publication._choose(cfg, [{'id': 'P', 'name': '项目', 'stage': '核对',
+                                         'overview': '原始项目介绍。', 'results': [], 'experiments': []}])
+    if isinstance(error, ModelUnavailable):
+        with pytest.raises(ModelUnavailable, match=str(error)):
+            choose()
+        assert len(calls) == 1
+    else:
+        assert choose() == (['原始结果记录。'] if stage == 'source'
+                            else {'P': {'overview': [0], 'results': []}})
+        assert len(calls) == 4
 
 
 def test_reading_number_feedback_locates_field_without_rejected_prose():
@@ -408,12 +415,12 @@ def test_card_number_retry_passes_field_and_exact_numeric_allowlist(tmp_path, mo
     assert selected['AD-OOD-EXP']['reading']['result']['text'] == '增益 0.0173，尚未验证新中心。'
 
 
-def test_successful_project_cache_survives_later_failure_without_partial_publication(tmp_path, monkeypatch):
+def test_successful_project_publishes_despite_later_failure_and_failed_project_recovers(tmp_path, monkeypatch):
     rows = [dict(id=pid, name=pid, section="工程", stage="验证", version="", members=[],
                  purpose="旧版项目说明。", result="", limit="", next="") for pid in ("P", "Q")]
     monkeypatch.setattr(inventory.team_framework, "read", lambda cfg: {
         "state": "ready", "observed_at": "2026-12-02", "levels": [{"label": "工程", "projects": rows}]})
-    cfg = {"roots": {"state": tmp_path}, "summary": {"model": "test"}}
+    cfg = {"roots": {"state": tmp_path}, "summary": {"model": "test"}, "project_cards": {"workers": 1}}
     publication.refresh_cards(cfg)
     workbook = tmp_path / "team-inventory" / FILENAME
     before = workbook.read_bytes()
@@ -427,14 +434,17 @@ def test_successful_project_cache_survives_later_failure_without_partial_publica
         calls.append(pid)
         return {"overview": [999] if pid == "Q" and fail_second else [0], "results": []}
     _set_editor(monkeypatch, complete)
-    with pytest.raises(ValueError, match="项目 Q.*共 3 次"):
-        publication.refresh_cards(cfg, mode="api")
-    assert calls == ["P", "Q", "Q", "Q"]
-    # Success caches may remain; the published workbook and complete edition do not change.
+    degraded = publication.refresh_cards(cfg, mode="api")
+    assert degraded["degraded_projects"] == {"Q": "source_only"}
+    assert calls == ["P", "Q", "Q", "Q", "Q"]
+    # Successful prose publishes while the failed project shows current source text.
     assert len(list((tmp_path / "project-card-reading-choices").glob("*.json"))) == 1
-    assert workbook.read_bytes() == before
-    assert {p.name: p.read_bytes() for p in (tmp_path / "project-card-editions").glob("*.json")} == editions
-    assert all(p["overview"] == "旧版项目说明。" for p in build_cards(workbook)["projects"])
+    assert workbook.read_bytes() != before
+    assert all((tmp_path / "project-card-editions" / name).read_bytes() == value for name, value in editions.items())
+    projects = publication.apply_edition(cfg, build_cards(workbook))["projects"]
+    assert projects[0]["generation"]["status"] == "generated"
+    assert projects[1]["generation"]["status"] == "source_only"
+    assert all(p["overview"] == "核对新机器上的模型结果。" for p in projects)
     fail_second = False
     calls.clear()
     assert publication.refresh_cards(cfg, mode="api")["status"] == "published"
@@ -725,7 +735,7 @@ def test_article_requires_existing_topics_but_never_invents_a_follow_up():
         publication._validate_selection(legacy, text, require_article=True)
 
 
-def test_missing_article_retries_then_keeps_previous_published_edition_on_exhaustion(tmp_path, monkeypatch):
+def test_missing_article_retries_then_uses_current_sources_when_old_facts_changed(tmp_path, monkeypatch):
     row = dict(id='P', name='迁移核对', section='工程', stage='验证', version='', members=[],
                purpose='核对迁移前后的结果。', result='', limit='', next='')
     monkeypatch.setattr(inventory.team_framework, 'read', lambda cfg: {
@@ -745,16 +755,18 @@ def test_missing_article_retries_then_keeps_previous_published_edition_on_exhaus
     original = workbook.read_bytes()
     editions = {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')}
     edition = json.loads(next(iter(editions.values())))
-    assert edition['editor_version'] == 10
+    assert edition['editor_version'] == 11
     assert edition['selections']['P']['article']
     missing = True
     row['purpose'] = '核对新版本的输出。'
-    with pytest.raises(ValueError, match=r'项目 P.*共 3 次.*article'):
-        publication.refresh_cards(cfg, mode='api')
-    assert len(calls) == 5
-    assert workbook.read_bytes() == original
-    assert {path.name: path.read_bytes() for path in (tmp_path / 'project-card-editions').glob('*.json')} == editions
-    assert publication.apply_edition(cfg, build_cards(workbook))['revision'] == first['revision']
+    degraded = publication.refresh_cards(cfg, mode='api')
+    assert degraded['degraded_projects'] == {'P': 'source_only'}
+    assert len(calls) == 6
+    assert workbook.read_bytes() != original
+    assert all((tmp_path / 'project-card-editions' / name).read_bytes() == value for name, value in editions.items())
+    current = publication.apply_edition(cfg, build_cards(workbook))
+    assert current['revision'] != first['revision']
+    assert current['projects'][0]['overview'] == row['purpose']
 
 
 def test_methods_alone_can_form_article_and_method_updates_invalidate_cache(tmp_path, monkeypatch):
