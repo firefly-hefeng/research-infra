@@ -222,9 +222,12 @@ def test_cited_full_fact_retains_scale_and_sample_context():
     edition._validate({'summary': 'PHQ-9评估开发集30人，MAE为3.4。尚未独立验证。', 'evidence': evidence}, sources)
     with pytest.raises(ValueError, match='原文以外'):
         edition._validate({'summary': 'PHQ-9评估AUC为0.99，尚未独立验证。', 'evidence': evidence}, sources)
-    with pytest.raises(ValueError, match='引文与原文不一致'):
-        edition._validate({'summary': 'MAE为3.4，尚未独立验证。',
-                           'evidence': [{'source_id': 'p1', 'quote': '平均误差为3.4'}]}, sources)
+    repaired = edition._validate({'summary': 'MAE为3.4，尚未独立验证。',
+                                 'evidence': [{'source_id': 'p1', 'quote': '平均误差为3.4'}]}, sources)
+    assert repaired['evidence'][0]['quote'] == sources['p1']['text']
+    with pytest.raises(ValueError, match='原文以外'):
+        edition._validate({'summary': 'MAE为9.99，尚未独立验证。',
+                           'evidence': [{'source_id': 'p1', 'quote': 'MAE为9.99'}]}, sources)
 
 
 def test_semicolon_separates_project_results_without_pooling_metrics():

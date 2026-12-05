@@ -139,14 +139,23 @@ def _validate(reply, sources):
     if not isinstance(reply, dict) or set(reply) != {'summary', 'evidence'}:
         raise ValueError('方向概述须仅包含 summary 和 evidence')
     summary = reply['summary']
-    if not isinstance(summary, str) or not summary.strip() or len(summary) > 350:
-        raise ValueError('方向概述须为非空短文，最多350字；只保留两三个代表性指标，不逐项展开')
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > 700:
+        raise ValueError('方向概述须为非空短文，最多700字；请只保留两三个代表性指标，不逐项展开')
     if len(reply.get('evidence', [])) > 24:
         raise ValueError('方向概述引用过多，请保留必要依据')
-    identities = validate_evidence(reply['evidence'], set(sources), {key: value['text'] for key, value in sources.items()})
-    # The exact excerpt proves the citation identity; its coherent source fact
-    # also carries dataset, sample counts and conditions omitted from an excerpt.
-    # Do not extend support to facts the model did not cite.
+    # The model selects sources; the server supplies their original text when
+    # a copied excerpt was paraphrased. Never validate against invented quotes.
+    evidence = []
+    for item in reply.get('evidence', []):
+        if isinstance(item, dict) and item.get('source_id') in sources:
+            source = sources[item['source_id']]['text']
+            quote = item.get('quote')
+            evidence.append({'source_id': item['source_id'],
+                             'quote': quote if isinstance(quote, str) and quote.strip() and quote in source else source})
+        else:
+            evidence.append(item)
+    identities = validate_evidence(evidence, set(sources), {key: value['text'] for key, value in sources.items()})
+    # Only the cited source facts support the prose, never unrelated sources.
     quotes = [sources[identity]['text'] for identity in identities]
     _validate_claim_text(summary, quotes, 'direction.summary', max_numbers=20)
     _validate_quantitative_claims(summary, quotes, 'direction.summary')
@@ -174,7 +183,7 @@ def _validate(reply, sources):
                     continue
             if not supported:
                 raise ValueError('含数字的结论须在同一项目来源内得到支持；不同项目或数据集请分句说明并保留条件')
-    return {'summary': summary.strip(), 'evidence': reply['evidence'], 'source_ids': identities}
+    return {'summary': summary.strip(), 'evidence': evidence, 'source_ids': identities}
 
 
 def _source_fallback(direction, projects, sources):
@@ -222,6 +231,7 @@ def _generate(direction, projects, sources, fingerprint, previous, settings, for
         attempts = attempt
         request_settings = {**settings, 'timeout_seconds': min(90, remaining, float(settings.get('timeout_seconds', 90)))}
         _log(direction, 'generating', attempt)
+        reply = None
         try:
             reply = complete_json(request_settings, messages, purpose='project_cards')
             item = _validate(reply, sources)
@@ -230,10 +240,12 @@ def _generate(direction, projects, sources, fingerprint, previous, settings, for
                     'source_fingerprint': fingerprint,
                     'generated_at': datetime.now(timezone.utc).isoformat()}, True
         except (ValueError, TypeError, KeyError) as exc:
-            # Keep feedback bounded and omit arbitrary provider output.
+            # Supply the candidate prose so the next call can repair it directly.
             feedback = str(exc) if isinstance(exc, ValueError) else '返回结构无效'
             _log(direction, 'retry', attempt, feedback)
-            messages.append({'role': 'user', 'content': '本轮未通过来源校验：' + feedback[:1400]
+            candidate = reply.get('summary') if isinstance(reply, dict) else None
+            previous_text = ('上一版待修正文：' + candidate[:1500] + '\n') if isinstance(candidate, str) else ''
+            messages.append({'role': 'user', 'content': previous_text + '本轮未通过来源校验：' + feedback[:1400]
                              + '。请重新检查给定来源，修复后返回完整JSON；不要改变有依据的数字或杜撰指标。'})
     if compatible and previous.get('status') in {'generated', 'previous'}:
         try:
