@@ -36,6 +36,18 @@ def body(client):
             'catalogue_revision':result['catalogue_revision'],'content':item['automatic']}
 
 
+def test_direction_overview_is_separate_from_editable_detail(workspace):
+    client, _, _, _ = workspace
+    overview = {'summary': '声音比较在测试集得分为 0.8。', 'source_ids': ['s1']}
+    with patch('research_weekly.direction_card_edition.load_overviews', return_value={'d1': overview}):
+        items = client.get('/api/research-results/management').json['items']
+        assert items[0]['overview'] == overview
+        assert 'overview' not in items[0]['automatic']
+        assert items[1]['overview'] is None
+        # Existing manual revision payloads remain valid and distinct.
+        assert post(client, body(client)).status_code == 200
+
+
 def post(client,payload,**headers):
     return client.post('/api/research-results/management',json=payload,
                        headers={'X-Requested-With':'ResearchWeekly','Origin':'https://rmp.wuwangwo.top',**headers})

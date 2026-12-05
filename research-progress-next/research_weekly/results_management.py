@@ -122,6 +122,8 @@ def revision_json(row, catalogue_revision):
 
 
 def summaries(catalogue):
+    from .direction_card_edition import load_overviews
+    overviews = load_overviews(current_app.config['RESEARCH'], catalogue)
     targets = []
     with database() as db:
         latest = {(r['target_type'], r['target_id']): r for r in db.execute('''SELECT r.* FROM revisions r
@@ -133,7 +135,8 @@ def summaries(catalogue):
             original = default_summary(row, projects, direction=kind == 'direction')
             edit = latest.get((kind, row['id']))
             targets.append({'target_type': kind, 'target_id': row['id'], 'name': row.get('name', row['id']),
-                            'automatic': original, 'manual': revision_json(edit, catalogue['revision']) if edit else None})
+                            'automatic': original, 'manual': revision_json(edit, catalogue['revision']) if edit else None,
+                            'overview': overviews.get(row['id']) if kind == 'direction' else None})
     return targets
 
 

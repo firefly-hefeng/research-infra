@@ -311,6 +311,10 @@ python -m research_weekly.project_figures --config config.server.json --public-r
 
 方向进展说明不再重复显示「查看项目成果」链接行；入口集中在下方关联项目卡。`result_refs` 及其来源关系仍保留在数据和修订接口中，项目级说明继续保留原有入口。
 
+成果管理首页的方向卡片展示「各方向的研究成果」，用简短段落概括方向的实际目标、整体成果和少量代表性评测数字，取消首页的「整体方法」「做到哪一步」两栏。服务器 Agent 从该方向的全部关联项目、最新已发布项目正文和有来源的训练评测记录取材；不同数据集的指标分别说明，不平均、不拼接为方向准确率。方向详情和人工修订继续独立保存。
+
+方向正文由 `research_weekly/direction_card_edition.py` 生成，产物为状态目录的 `direction-card-edition.json`。每次 `refresh-project-cards --mode api` 发布项目后接续生成方向卡片，因此沿用服务器每三天 04:00 的任务。仅更新成果首页时可运行 `.venv/bin/python -m research_weekly.cli --config config.server.json refresh-direction-cards`，无需重新生成已认可的项目卡片。每方向失败后反馈具体问题，最多重试三次；按来源版本复用有效旧稿或退回有依据的项目结果，降级在运行报告中记录。
+
 
 安装评测索引时，先通过 `project_cards.build_cards(workbook_path)` 导出未经过正文编辑的原始项目 JSON，再运行：
 

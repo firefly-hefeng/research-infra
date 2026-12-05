@@ -153,6 +153,14 @@ const researchResults = (() => {
     else heading.textContent = kind === 'direction' ? '方向进展说明' : '项目进展说明';
     head.append(heading); block.append(head);
     const reading = node('div',undefined,'rr-summary-reading');
+    if (kind === 'direction' && compact) {
+      const generated = typeof item.overview?.summary === 'string' ? item.overview.summary.trim() : '';
+      const narrative = generated || valueText(content.result).trim() || valueText(content.summary).trim();
+      if (!narrative) return null;
+      reading.append(node('p',narrative,'rr-summary-intro'));
+      block.append(reading);
+      return block;
+    }
     if (item.manual) {
       reading.append(node('small',item.manual.author + ' · ' + item.manual.updated_at.slice(0,10) +
         (item.manual.needs_review ? ' · 原始资料已更新，旧修订待核对' : ' · 管理者修订'),'rr-meta'));
@@ -404,7 +412,7 @@ const researchResults = (() => {
 
   function home(host,data) {
     const summaries=node('section',undefined,'rr-direction-summaries');
-    summaries.append(node('h2','各方向的算法进展'));
+    summaries.append(node('h2','各方向的研究成果'));
     for (const direction of data.directions) { const summary=algorithmSummary('direction',direction,true); if(summary) summaries.append(summary); }
     if (summaries.childElementCount>1) host.append(summaries);
     const map = node('section',undefined,'rr-map');
