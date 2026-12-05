@@ -10,10 +10,12 @@
 | 看团队方向、最新结果和成员周报 | [团队进展](/progress/#team) · [进度 README](progress/README.md) |
 | 写日报或交周报 | [日报](/progress/#daily) · [周报](/progress/#upload) |
 | 查机器、显卡和存储 | [服务器资源](/#servers) |
-| 查研究规划、原始周会、数据规格和算法设计 | [原点文档](/#documents) · [核对知识库增页与改名](agent-maintenance.md#知识库增页或改名) |
+| 查研究规划、原始周会、数据规格和算法设计 | [文档中心](/#documents) · [核对知识库增页与改名](agent-maintenance.md#知识库增页或改名) |
 
 每个方向留一份短说明，写清研究问题、联系人、最新证据和下一步。资料、实验和文书用链接相连。标准见[基础学术委员会](research-council.md)。
 
-首页影像来源与可用性评审见[门户美术委员会](visual-council.md)。
+工作台首页汇总近期数据、团队进展、推荐阅读和 GPU 采样；下方三个入口分别通往勿忘我百科、科研中心与 Skill 配置、使用规范。
 
 Agent 从统一手册开始，再读 `/api/agent/manifest`。普通网页和业务 API 使用飞书会话，没有成员自助 token；目录管理员 Bearer 仅适用于单独启用的目录服务。服务器 Agent 使用[回环统一 MCP](platform-mcp.md)的十个只读工具，个人电脑通过 SSH 隧道接入。浏览器不可用时，由已登录成员从首页 Agent 区下载研究上下文，Agent 按文件路径读取快照。旧 MCP 方案只从[归档索引](archive/README.md)追溯。
+
+成员安装科研工作流见 [Skill 安装与使用](skill-install.md)：固定服务器路径、一键安装命令与十个阶段的调用方式。

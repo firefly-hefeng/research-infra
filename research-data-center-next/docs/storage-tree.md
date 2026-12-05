@@ -16,7 +16,9 @@
 
 ## 范围与容量口径
 
-初始登记复用团队进度 `/progress/api/team/project-cards` 中的项目路径和旧概要，另包含 `/data/share/datasets`、`/data/share/models`。同一共享盘路径只登记一次。范围以私有 settings.json 为准，不等于整个服务器 `/` 或 `/data`；嵌套目录不能相加计算总容量。
+生产范围使用明确的成员白名单：101、47 的 `/data/users/<成员>`，由 101 扫描一次的 `/data/share/public/<成员>`，以及 `/data/share/datasets`、`/data/share/models`、`/data/share/incoming`。不登记 `/`、整个 `/data`、`/home`、系统服务、运维账号 rmp/root、备份管理区或快照区；这些目录不扫也不在文件树展示。成员目录内部的代码、依赖、checkpoint、缓存和备份仍完整计量。两台节点的本地成员目录分别统计，共享目录只登记一次。
+
+旧版本把各项目及其子目录分别登记，现在按成员入口归并，项目 ID 仍从团队进度复用。旧项目扫描结果不等于整个成员目录的大小，不挪用为父目录总量；历史快照、检查点保留，退出范围的等待任务记为 cancelled。成员目录的完整扫描未完成时显示待扫描，不伪造容量。
 
 扫描复用 `research_weekly.project_storage` 的逐级 O_NOFOLLOW 打开、inode 校验和元数据规则。普通文件、依赖、checkpoint、缓存均参与遍历；不读取文件内容，不运行模型，也不做大文件全量 SHA-256。软链接记录目标而不继续跟随，跨挂载目录需单独登记。
 
@@ -88,7 +90,7 @@ python research-data-center-next/tools/storage_tree_worker.py \
   --work-dir /var/lib/research-storage-tree/work --drain
 ```
 
-新增项目后重新导入登记；其他根目录由负责人明确写入 settings.json。扫描以原权限读取，不提升权限、不调用周报 Agent、不依赖模型密钥，不扩大原硬件监控 SSH key 的权限。
+新增项目可重新导入项目关联；采用成员白名单后，import-projects 仅更新项目 ID，不会恢复嵌套扫描入口。新增成员由维护者核对两节点真实目录后更新清册。扫描以原权限读取，不提升权限、不调用周报 Agent、不依赖模型密钥，不扩大原硬件监控 SSH key 的权限。
 
 ## 本地测试与恢复
 
@@ -102,3 +104,13 @@ uv run --python 3.12 python research-data-center-next/tools/storage_tree_demo.py
 升级前核对线上版本并保留原代码，只发布本功能文件。回退时停用节点采集器、恢复门户代码/静态入口及服务配置，保留原始数据和已发布快照。首次上线历史记录 storage-tree-validation-20261204.md 中的限额扫描描述旧版本，不代表本次完整扫描结果。
 
 本轮两节点扫描的最终数量、无法读取的目录、测试与部署版本见 [完整扫描验收记录](storage-tree-full-scan-validation-20261204.md)。
+
+## 更新成员白名单
+
+清册 JSON 按节点列出成员，如 `{"101":["alice"],"47":["alice"]}`。先运行下列命令查看将保留和退出的入口：
+
+```sh
+python research-data-center-next/tools/storage_tree_worker.py --state /data/share/public/rmp/.storage-tree configure-scope --inventory /private/members.json
+```
+
+应用前保存 settings.json 和任务记录，停两节点采集器及队列定时器，再加 `--apply`。工具同时检查两节点采集锁；有采集器在运行时拒绝修改。之后恢复队列定时器，每日 02:00 的触发规则保持不变。旧快照不删除；配置不再包含的入口，网页和扫描 API 都不可使用。新成员目录按原权限扫描，权限缺口如实记录，不自动放开访问。

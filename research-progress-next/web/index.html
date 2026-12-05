@@ -65,31 +65,53 @@
     <section id="view-team" class="view" aria-labelledby="team-heading">
       <section id="team-hierarchy" class="progress-section" aria-labelledby="team-heading">
         <header class="progress-section-heading hub-page-title">
-          <div><h1 id="team-heading">团队整体进展</h1><p id="hierarchy-date"></p></div>
+          <h1 id="team-heading"><span class="team-title-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>团队整体进展</h1>
+          <nav id="team-pages" aria-label="进度总览分页">
+            <a href="#team?section=overview" data-team-page="overview" aria-current="page">项目与研究全景</a>
+            <a href="#team?section=weekly" data-team-page="weekly">成员周报</a>
+            <a href="#team?section=daily" data-team-page="daily">成员日报</a>
+          </nav>
+          <div class="team-write-actions">
+            <a class="write-daily" href="#daily"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.6-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"/></svg>写日报</a>
+            <a class="write-weekly" href="#upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>写周报</a>
+          </div>
+        </header>
+        <div class="team-overview-tools">
+          <nav id="overview-links" class="overview-sections" aria-label="总览目录">
+            <a class="text-link" href="#team?section=projects">项目目录</a>
+            <a class="text-link" href="#team?section=highlights">项目进展与阶段分布</a>
+            <a class="text-link" href="#team?section=digest">研究全景</a>
+          </nav>
           <div class="project-actions">
-            <details id="team-contents">
-              <summary>报告与复盘</summary>
-              <nav aria-label="报告与复盘">
-                <a href="#team?section=highlights">项目进展与阶段分布</a>
-                <a href="#team?section=weekly">成员周报</a>
-                <a href="#team?section=daily">成员日报</a>
-                <a href="#team?section=digest">研究全景</a>
-              </nav>
-            </details>
-            <a class="text-link" id="inventory-jump" href="#team?section=inventory">盘点原表 ↓</a>
+            <span id="hierarchy-date"></span>
+            <a class="text-link" id="inventory-jump" href="#team?section=inventory">盘点原表</a>
             <a id="framework-source" class="text-link" href="https://wcn5kauqqbj1.feishu.cn/base/XIVwbtMQ8aooPvsIgoBcVWBoncd?table=tblsbLoOmK401eac&amp;view=vewzQJi3fo" target="_blank" rel="noopener noreferrer" aria-label="查看飞书原表">飞书原表 ↗</a>
             <button type="button" id="hierarchy-refresh" class="secondary" aria-label="刷新总览">刷新</button>
           </div>
-        </header>
-        <p id="hierarchy-status" class="workspace-status" role="status"></p>
-        <section id="team-highlights" class="team-reading" aria-label="项目进展与阶段分布" tabindex="-1" hidden></section>
-        <div id="hierarchy-board"></div>
+        </div>
+        <div id="progress-overview">
+          <p id="hierarchy-status" class="workspace-status" role="status"></p>
+          <div id="hierarchy-board" tabindex="-1"></div>
+          <details id="project-highlights"><summary>项目进展与阶段分布</summary><section id="team-highlights" class="team-reading" aria-label="项目进展与阶段分布" tabindex="-1"></section></details>
+          <section id="progress-digest" class="progress-section digest-panel" aria-labelledby="digest-heading">
+            <header class="progress-section-heading digest-heading">
+              <div><h2 id="digest-heading" tabindex="-1">研究全景</h2><p id="digest-period" class="muted"></p></div>
+              <button id="digest-refresh" class="text-link" type="button">刷新全景 ↻</button>
+            </header>
+            <p id="digest-status" class="digest-status" role="status">正在读取研究全景。</p>
+            <nav class="digest-related" aria-label="相关研究资料">
+              <a class="text-link" href="#research">查看团队成果与证据 ↗</a>
+              <a id="lab-review-link" class="text-link" href="api/lab-review" hidden>阅读阶段复盘与成员证据 ↗</a>
+            </nav>
+            <div id="digest-content"></div>
+          </section>
+        </div>
       </section>
-      <section id="team-inventory" class="progress-section" aria-label="科研项目与成果盘点"></section>
-      <section id="weekly-progress" class="progress-section" aria-labelledby="weekly-heading">
+      <section id="team-inventory" class="progress-section" aria-label="科研项目与成果盘点" hidden></section>
+      <section id="weekly-progress" class="progress-section" aria-labelledby="weekly-heading" hidden>
         <header class="progress-section-heading">
           <div><h2 id="weekly-heading" tabindex="-1">周报 · 阶段进展</h2><p>选择成员和周次，查看当周成果、遇到的问题和下周计划。</p></div>
-          <button id="refresh-team" type="button" class="text-link">刷新记录 ↻</button>
+          <div class="project-actions"><a class="secondary" href="#upload">提交周报</a><button id="refresh-team" type="button" class="text-link">刷新记录 ↻</button></div>
         </header>
         <div class="activity-header progress-period-controls">
           <p class="muted" id="activity-week"></p>
@@ -116,8 +138,8 @@
           </div>
         </details>
       </section>
-      <details id="activity-records" class="progress-section activity-panel" open>
-        <summary class="progress-section-heading"><div><h2 id="activity-heading" tabindex="-1">日报 · 每日推进</h2><p>选择成员和日期，核对当天的工作记录与附件。</p></div></summary>
+      <section id="activity-records" class="progress-section activity-panel" hidden>
+        <header class="progress-section-heading"><div><h2 id="activity-heading" tabindex="-1">日报 · 每日推进</h2><p>选择成员和日期，核对当天的工作记录与附件。</p></div><a class="secondary" href="#daily">提交日报</a></header>
         <div class="activity-header progress-period-controls">
           <p class="muted" id="daily-week"></p>
           <div class="activity-actions"><button id="daily-prev" class="secondary" type="button" aria-label="查看上一周日报">上一周</button><button id="daily-current" class="secondary" type="button" aria-label="查看本周日报">本周</button><button id="daily-next" class="secondary" type="button" aria-label="查看下一周日报">下一周</button></div>
@@ -128,18 +150,6 @@
         <div id="activity-grid" class="personal-timetable" aria-label="按成员和日期查阅日报"></div>
         <div id="daily-feed" class="report-feed" aria-label="已提交的成员日报"></div>
         <article id="activity-report" class="activity-selected-report" aria-label="选中的成员日报" hidden></article>
-      </details>
-      <section id="progress-digest" class="progress-section digest-panel" aria-labelledby="digest-heading">
-        <header class="progress-section-heading digest-heading">
-          <div><h2 id="digest-heading" tabindex="-1">研究全景</h2><p id="digest-period" class="muted"></p></div>
-          <button id="digest-refresh" class="text-link" type="button">刷新全景 ↻</button>
-        </header>
-        <p id="digest-status" class="digest-status" role="status">正在读取研究全景。</p>
-        <nav class="digest-related" aria-label="相关研究资料">
-          <a class="text-link" href="#research">查看团队成果与证据 ↗</a>
-          <a id="lab-review-link" class="text-link" href="api/lab-review" hidden>阅读阶段复盘与成员证据 ↗</a>
-        </nav>
-        <div id="digest-content"><p class="muted">基于近期报告，整理研究主线、已知结果、关键约束与下一步。</p></div>
       </section>
     </section>
 

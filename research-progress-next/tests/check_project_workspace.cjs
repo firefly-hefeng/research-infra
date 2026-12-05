@@ -402,10 +402,9 @@ async function check(browser,width) {
   await recent.locator('summary').press('Enter');
   assert.equal(await recentLink.isVisible(),false);
   assert.equal(await highlights.isVisible(),false);
-  assert.equal(await highlights.evaluate(el=>el.getBoundingClientRect().height),0);
-  const contents=board.locator('#team-contents');
+  assert.equal(await board.locator('#project-highlights').evaluate(details=>details.open),false);
+  const contents=board.getByRole('navigation',{name:'总览目录'});
   async function openHighlights() {
-    await contents.locator('summary').click();
     await contents.getByRole('link',{name:'项目进展与阶段分布'}).click();
     await highlights.waitFor();
   }
@@ -424,7 +423,8 @@ async function check(browser,width) {
   assert.equal(await leadSources.innerText(),source.title);
   assert.equal(new URL(await leadSources.evaluate(a=>a.href)).hash,sourceLink);
   assert.equal(await story.getByText(synthesis,{exact:true}).isVisible(),false);
-  assert.ok(await brief.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.manual-results')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  assert.ok(await brief.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.manual-results')) & Node.DOCUMENT_POSITION_PRECEDING)),
+    '团队总览先展示项目目录，再展示研究全景中的项目进展');
   const nextStory=brief.getByRole('button',{name:'下一条项目进展'});
   await nextStory.focus();
   await page.keyboard.press('Enter');
@@ -926,7 +926,31 @@ async function check(browser,width) {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   await page.evaluate(()=>document.documentElement.style.fontSize='');
   await book.getByLabel('项目',{exact:true}).selectOption('Q2');await book.getByText('此项目尚未登记成员。').waitFor();
+  const previewLevels=Array(8).fill('语音').concat('认知','认知','模型');
+  cardsPayload={...cardWorkbook,projects:previewLevels.map((level,i)=>({
+    ...cardWorkbook.projects[0],id:'preview-'+i,name:'样本项目 '+i,level,
+  }))};
+  await page.goto(prefix+'#team');
+  await page.reload();
+  const preview=board.locator('.project-preview-grid');
+  await preview.locator('[data-project="preview-10"]').waitFor();
+  assert.deepEqual(await preview.locator('article').evaluateAll(cards=>cards.map(card=>card.dataset.project)),
+    [0,1,2,3,8,10].map(i=>'preview-'+i));
+  assert.deepEqual(await preview.locator('.preview-direction').allTextContents(),['语音','语音','语音','语音','认知','模型']);
+  const expand=board.locator('button.project-list-toggle');
+  await expand.press('Enter');
+  assert.equal(await expand.getAttribute('aria-expanded'),'true');
+  assert.equal(await expand.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await board.locator('section.manual-group').count(),3);
+  assert.equal(await board.locator('.manual-project').count(),11);
+  await expand.press('Enter');
+  assert.equal(await preview.locator('article').count(),6);
+  await page.evaluate(()=>{location.hash='team?q='+encodeURIComponent('样本项目');});
+  await board.locator('[data-project="preview-7"]').waitFor();
+  assert.equal(await board.locator('.manual-project').count(),11);
+  assert.equal(await expand.count(),0);
   await page.evaluate(()=>{location.hash='team';});
+  await expand.waitFor();
   cardsError=403;
   await board.getByRole('button',{name:'刷新总览'}).click();
   await board.getByText('尚无可展示的项目卡片。').waitFor();

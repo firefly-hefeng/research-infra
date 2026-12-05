@@ -26,7 +26,7 @@ from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
 from dataset_cards import card_readme
-from resource_library import library_payload
+from resource_library import library_payload, recent_library
 from resource_directory import load_directory, query_directory, resource_readme
 import storage_tree
 
@@ -262,7 +262,9 @@ def openapi_document(auth_enabled: bool = False) -> dict:
             "parameters": [{"name": key, "in": "query", "schema": {"type": "string"}} for key in ("kind", "start")],
             "responses": response({"type": "object"})}},
         "/api/platform/research": {"get": {"summary": "Read the manually reviewed research and model portfolio; never invokes inference", "responses": response({"type": "object"})}},
-        "/api/platform/library": {"get": {"summary": "Browse datasets and models by research topic, including the curated Feishu view", "responses": response({"type": "object"})}},
+        "/api/platform/library": {"get": {"summary": "Browse datasets and models, or read two recent reviews or observations",
+            "parameters": [{"name": "view", "in": "query", "schema": {"type": "string", "enum": ["recent"]}}],
+            "responses": response({"type": "object"})}},
         "/api/workspace-docs": {"get": {"summary": "Read the editorial document index and short reading notes", "responses": response({"type": "object"})}},
         "/api/platform/literature": {"get": {"summary": "Search existing annotation sources with linked resources; not personal reading progress",
             "parameters": [{"name": key, "in": "query", "schema": {"type": "string"}} for key in ("q", "category", "domain", "asset_id", "page", "page_size")],
@@ -449,8 +451,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 storage_tree.settings(self.server.storage_state), values['root'], values.get('relative', ''),
                 int(values.get('page', '1')), values.get('sort', 'size'), values.get('q', '')))
         if path == "/api/platform/library" or path.startswith("/api/platform/library/"):
-            if query:
-                return self._error(400, "invalid_query", "The library does not accept query parameters.")
+            if query and (path != "/api/platform/library" or parse_qs(query, keep_blank_values=True, max_num_fields=20) != {"view": ["recent"]}):
+                return self._error(400, "invalid_query", "Only the library listing accepts view=recent.")
             data_dir = self.server.root / "data"
             payload = None
             if self.server.state_dir is not None:
@@ -464,7 +466,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
             except (ValueError, OSError, TypeError, KeyError):
                 return self._error(503, "library_unavailable", "The curated resource library is unavailable.")
             if path == "/api/platform/library":
-                return self._json(payload)
+                return self._json(recent_library(payload) if query else payload)
             identity = path.removeprefix("/api/platform/library/")
             audio_name = None
             if "/preview/" in identity:
@@ -492,6 +494,13 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 return self._error(400, "invalid_query", "The document index does not accept query parameters.")
             try:
                 path = self.server.root / "data" / "workspace-docs.json"
+                if self.server.state_dir is not None:
+                    try:
+                        private_index = (self.server.state_dir / "workspace-docs.json").read_text(encoding="utf-8")
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        return self._json(json.loads(private_index))
                 return self._json(json.loads(path.read_text(encoding="utf-8")))
             except (ValueError, OSError):
                 return self._error(503, "workspace_docs_unavailable", "The document index is unavailable.")

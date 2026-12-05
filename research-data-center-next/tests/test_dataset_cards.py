@@ -4,11 +4,24 @@ from pathlib import Path
 import tempfile
 import unittest
 from dataset_cards import enrich_cards, card_readme
-from resource_library import library_payload
+from resource_library import library_payload, recent_library
 
 ROOT = Path(__file__).resolve().parents[1]
 
 class DatasetCardTests(unittest.TestCase):
+    def test_recent_resource_dates_kinds_and_ties(self):
+        def item(identity, reviewed=None, observed=None, kind='dataset'):
+            return {'id':identity, 'title':identity, 'kind':kind, 'card':{'reviewed_at':reviewed},
+                    'observed_at':observed, 'upload_date':'2090-01-01'}
+        rows = [item('z', '2026-11-02', '2026-11-01'), item('b', '2026-10-20', '2026-11-02T00:00:00Z', 'model'),
+                item('a', '2026-11-02', '2026-11-02T08:00:00+08:00'), item('x', '2026-11-31', '未知'),
+                item('other', '2030-01-01', kind='paper')]
+        expected = [{'id':'a','title':'a','when':'2026-11-02','date_kind':'reviewed'},
+                    {'id':'b','title':'b','when':'2026-11-02T00:00:00Z','date_kind':'observed'}]
+        for ordered in (rows, list(reversed(rows))):
+            self.assertEqual(recent_library({'items':ordered}), {'items':expected})
+        self.assertEqual(recent_library({'items':[item('undated'), item('invalid','2026-11-31')]}), {'items':[]})
+
     def test_all_records_have_cards_and_unknowns_remain_unknown(self):
         data = library_payload(ROOT/'data')
         self.assertEqual(len(data['items']),318)
@@ -74,6 +87,16 @@ class DatasetCardHTTPTests(unittest.TestCase):
                 response=conn.getresponse();result=(response.status,response.read());conn.close();return result
             try:
                 path='/api/platform/library/reczz28S4ElbQRQt'
+                listing='/api/platform/library'
+                recent=listing+'?view=recent'
+                self.assertEqual(request(recent,False)[0],401)
+                self.assertEqual(request(recent+'&view=recent')[0],400)
+                self.assertEqual(request(path+'?view=recent')[0],400)
+                code,full=request(listing);self.assertEqual(code,200)
+                code,short=request(recent);self.assertEqual(code,200)
+                self.assertEqual(json.loads(short),recent_library(json.loads(full)))
+                self.assertEqual(len(json.loads(short)['items']),2)
+                self.assertLess(len(short),len(full)//10)
                 self.assertEqual(request(path,False)[0],401)
                 self.assertEqual(request(path+'/README.md',False)[0],401)
                 code,body=request(path);self.assertEqual(code,200)

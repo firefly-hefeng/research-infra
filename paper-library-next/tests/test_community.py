@@ -135,6 +135,64 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(item['tags'], [])
         self.assertNotIn('second', json.dumps(item))
 
+    def test_home_ranks_active_team_votes_and_falls_back_to_real_import_dates(self):
+        day = 86400
+        newer = datetime.fromtimestamp(self.created + day, timezone.utc).isoformat()
+        with self.library.db() as db:
+            db.execute("UPDATE papers SET created=? WHERE id=?", (newer, self.q))
+            db.execute("UPDATE papers SET notes='私人笔记' WHERE id=?", (self.p,))
+            for key in ('d', 'e', 'f'):
+                db.execute('INSERT INTO papers(id,filename,source,status,created,updated,card) VALUES(?,?,?,?,?,?,?)',
+                           (key*64, key+'.pdf', key, 'ready', newer, newer,
+                            json.dumps({'title': '卡片 '+key}) if key != 'f' else None))
+        with patch('paperlib.community.time.time', return_value=self.created):
+            self.action('star', 'a', paper_id=self.p, active=True, note='私有身份不应出现在首页')
+            self.action('star', 'b', paper_id=self.p, active=True)
+            self.action('star', 'c', paper_id=self.p, active=True)
+            self.action('star', 'c', paper_id=self.p, active=False)
+        with patch('paperlib.community.time.time', return_value=self.created + 9*day):
+            self.action('star', 'member', paper_id=self.q, active=True)
+            result = self.store.home()
+        self.assertEqual(result['mode'], 'recommended')
+        self.assertEqual([(row['id'], row['stars']) for row in result['items']], [(self.q, 1), (self.p, 2)])
+        self.assertEqual(result['items'][0], {'id': self.q, 'title': '新的题录', 'stars': 1, 'created': newer})
+        with patch('paperlib.community.time.time', return_value=self.created + 30*day):
+            result = self.store.home()
+        self.assertEqual(result['mode'], 'recent')
+        self.assertEqual([row['id'] for row in result['items']], [self.q, 'd'*64, 'e'*64])
+        self.assertEqual(result['items'][1]['title'], '卡片 d')
+        self.assertTrue(all(set(row) == {'id','stars','title','created'} for row in result['items']))
+
+    def test_home_week_counts_visible_papers_and_distinct_current_first_stars(self):
+        # Sunday afternoon UTC is already Monday in Shanghai, in the next ISO week-year.
+        start = datetime.fromisoformat('2025-12-28T16:00:00+00:00').timestamp()
+        with self.library.db() as db:
+            db.execute("UPDATE papers SET created='2025-12-28T15:59:59Z' WHERE id=?", (self.p,))
+            db.execute("UPDATE papers SET created='2025-12-29T00:00:00+08:00' WHERE id=?", (self.q,))
+            for key in ('c', 'd', 'e', 'f', '0'):
+                created = '2025-12-28T16:00:01Z' if key != '0' else '2025-12-30T00:00:00Z'
+                db.execute('INSERT INTO papers(id,filename,source,status,created,updated,card) VALUES(?,?,?,?,?,?,?)',
+                           (key*64, key+'.pdf', key, 'ready', created, created,
+                            json.dumps({'title':key}) if key != 'f' else None))
+        with patch('paperlib.community.time.time', return_value=start - 1):
+            self.action('star', 'returning', paper_id=self.p, active=True)
+            self.action('star', 'returning', paper_id=self.p, active=False)
+        with patch('paperlib.community.time.time', return_value=start):
+            self.action('star', 'returning', paper_id=self.p, active=True)
+            self.action('star', 'member1', paper_id=self.q, active=True)
+            self.action('star', 'member1', paper_id=self.q, active=True)
+            self.action('star', 'member2', paper_id=self.q, active=True)
+            self.action('star', 'member3', paper_id='c'*64, active=True)
+            self.action('star', 'member3', paper_id='c'*64, active=False)
+            self.assertEqual(self.store.home()['week'], {'id':'2026-W01','new_count':1,'recommended_count':1})
+        with patch('paperlib.community.time.time', return_value=start + 10):
+            self.action('star', 'member3', paper_id='c'*64, active=True)
+            self.assertEqual(self.store.home()['week'], {'id':'2026-W01','new_count':4,'recommended_count':2})
+            with self.library.db() as db:
+                db.execute("UPDATE papers SET created='unknown' WHERE id=?", (self.p,))
+            self.assertIsNone(self.store.home()['week']['new_count'])
+
+
     def test_core_only_distribution_and_custom_isolation(self):
         key = self.folder()
         seen_payloads = []

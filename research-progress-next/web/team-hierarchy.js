@@ -9,6 +9,8 @@ const teamHierarchy = (() => {
   let filtersOpen = window.matchMedia('(min-width: 851px)').matches, recentOpen = false;
   let workbook, cardError = '';
   let visibleProjects = [], selectedStory = '';
+  let directoryExpanded = false;
+  const previewLimit = 6;
 
   function dayLabel(value) {
     if (!value) return '';
@@ -115,10 +117,6 @@ const teamHierarchy = (() => {
     return group;
   }
 
-  function visibleCard(id) {
-    return [...board.querySelectorAll('.manual-project')].find(el=>el.dataset.project===id);
-  }
-
   function renderBrief() {
     const box = highlights.querySelector('.reading-brief');
     if (!box) return;
@@ -141,7 +139,7 @@ const teamHierarchy = (() => {
     if (project) {
       const kind = story ? (story.lead.complete ? '成员报告原文' : '成员报告摘录') : '飞书登记的下一步';
       const projectHeading = node('h3');
-      const card=visibleCard(project.id);
+      const card=workbook?.projects.some(item=>item.id===project.id);
       const showCard=node(card ? 'a' : 'span',project.name,card ? 'reading-project-link' : undefined);
       if (card) {
         showCard.href='#project?'+new URLSearchParams({id:project.id});
@@ -449,11 +447,13 @@ const teamHierarchy = (() => {
     head.append(identity,stage);
     const introduction=node('span',undefined,'card-introduction');
     introduction.append(node('strong',project.name,'card-project-name'));
+    const cover=node('span',undefined,'project-card-cover');
+    cover.append(head,introduction);
     const reading=node('span',undefined,'project-experiment');
     if (project.abstract?.text) {
       reading.append(node('span','项目摘要','card-abstract-label'),node('span',project.abstract.text,'card-abstract'));
     } else {
-      introduction.append(node('span',plain.overview?.text || simpleText(project.overview) || '这个项目要解决的问题还待补充。','card-overview'));
+      reading.append(node('span',plain.overview?.text || simpleText(project.overview) || '这个项目要解决的问题还待补充。','card-overview'));
       const results=project.results || [];
       const primary=plain.result?.text ? [plain.result.text] : results.filter(result => result !== project.progress && result !== project.overview).slice(0,1);
       const finding=node('span',undefined,'card-finding');
@@ -465,7 +465,7 @@ const teamHierarchy = (() => {
         const limit=previewLine('还差什么',plain.limitation?.text || simpleText(project.limitations?.[0]),'project-limit');
         (primary.length ? finding : reading).append(limit);
       }
-      if (primary.length) reading.prepend(finding);
+      if (primary.length) reading.firstElementChild.after(finding);
     }
     const experiments=project.experiments || [];
     const footer=node('span',undefined,'project-card-footer');
@@ -495,7 +495,7 @@ const teamHierarchy = (() => {
     action.textContent='查看项目详情';
     if (attribution.childElementCount) footer.append(attribution);
     footer.append(counts,action);
-    summary.append(head,introduction,reading,resourcePreview(project),footer); item.append(summary);
+    summary.append(cover,reading,resourcePreview(project),footer); item.append(summary);
     return item;
   }
 
@@ -812,6 +812,7 @@ const teamHierarchy = (() => {
     overview.setAttribute('role','group'); overview.setAttribute('aria-label','按落地层级筛选');
     function levelButton(label,id,count) {
       const btn = node('button',undefined,'manual-level'); btn.type='button';
+      if (id) btn.dataset.directionTone=String(levels.findIndex(level=>level.id===id)%5);
       btn.setAttribute('aria-pressed',String(levelId===id)); btn.setAttribute('aria-label',label);
       btn.append(node('span',label),node('strong', count));
       btn.onclick=()=>{levelId=id; draw(label);}; return btn;
@@ -862,16 +863,54 @@ const teamHierarchy = (() => {
       const clear = node('a','清除搜索「'+query+'」','hub-clear');
       clear.href = '#team'; title.append(clear);
     }
-    results.append(title);
-    for (const level of filtered) {
-      const group = node('section',undefined,'manual-group');
-      group.append(node('h3',level.label + ' · ' + level.projects.length + ' 项'));
-      for (const project of level.projects) {
-        const card=projectRow(project);
-        group.append(card);
+    const list = node('div');
+    list.id = 'directory-projects';
+    const toggle = node('button', undefined, 'secondary project-list-toggle');
+    const canCollapse = shown.length > previewLimit && !levelId && !selectedSection && !selectedStage && !words.length;
+    function renderDirectory() {
+      list.replaceChildren();
+      const preview = canCollapse && !directoryExpanded;
+      list.className = preview ? 'manual-group project-preview-grid' : '';
+      const selected = new Set();
+      if (preview) {
+        // Reserve one place per direction before filling remaining places in directory order.
+        for (const level of filtered.slice(0,previewLimit)) selected.add(level.projects[0]);
+        for (const project of shown) {
+          if (selected.size === previewLimit) break;
+          selected.add(project);
+        }
       }
-      results.append(group);
+      for (const level of filtered) {
+        const tone = String(levels.findIndex(item=>item.id===level.id)%5);
+        const group = preview ? list : node('section',undefined,'manual-group');
+        if (!preview) {
+          group.dataset.directionTone = tone;
+          group.append(node('h3',level.label + ' · ' + level.projects.length + ' 项'));
+          list.append(group);
+        }
+        for (const project of level.projects) {
+          if (preview && !selected.has(project)) continue;
+          const card = projectRow(project);
+          if (preview) {
+            card.dataset.directionTone = tone;
+            card.querySelector('.project-card-cover').prepend(node('span',level.label,'preview-direction'));
+          }
+          group.append(card);
+        }
+      }
+      if (canCollapse) {
+        toggle.textContent = preview ? '展开全部 ' + shown.length + ' 个项目' : '收起项目';
+        toggle.setAttribute('aria-expanded',String(!preview));
+      }
     }
+    if (canCollapse) {
+      toggle.type = 'button';
+      toggle.setAttribute('aria-controls',list.id);
+      toggle.onclick = () => { directoryExpanded = !directoryExpanded; renderDirectory(); };
+      title.append(toggle);
+    }
+    results.append(title,list);
+    renderDirectory();
     status.textContent = cardError || (shown.length === all.length ? '' : '已筛选 ' + shown.length + ' / ' + all.length + ' 项。');
     if (!shown.length) {
       const empty=all.length ? '当前筛选下没有项目。' : workbook?.mode==='legacy'
@@ -935,7 +974,7 @@ const teamHierarchy = (() => {
       if (!Array.isArray(data.projects)) throw new Error('项目卡片格式异常。');
       workbook=data; cardError='';
       document.getElementById('hierarchy-date').textContent =
-        data.as_of ? '盘点更新于 '+dayLabel(data.as_of) : data.mode==='legacy' ? '已归并的盘点项目' : '项目盘点';
+        data.as_of ? '盘点更新于 '+dayLabel(data.as_of) : '';
       draw();
     } catch (error) {
       if (serial !== request) return;

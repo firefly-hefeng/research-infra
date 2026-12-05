@@ -12,6 +12,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from catalog import CatalogError, export_catalog, export_csv, get_summary, import_catalog, open_catalog, query_assets
@@ -176,6 +177,31 @@ class HTTPTests(unittest.TestCase):
         self.assertTrue(body.startswith(b"\xef\xbb\xbf"))
         self.assertIn("attachment", headers["Content-Disposition"])
 
+    def test_workspace_document_index_uses_private_state_when_present(self):
+        seed = {"items": [{"id": "public-guide", "title": "公开测试指南"}]}
+        private = {"items": [{"id": "private-guide", "title": "内部测试指南"}]}
+        data = self.root / "data"
+        data.mkdir(exist_ok=True)
+        seed_path = data / "workspace-docs.json"
+        seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        self.addCleanup(seed_path.unlink)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.server, "state_dir", Path(tmp)):
+            state_path = Path(tmp) / seed_path.name
+            route = "/api/workspace-docs"
+            status, _, body = self.request(route)
+            self.assertEqual((status, json.loads(body)), (200, seed))
+            state_path.write_text(json.dumps(private), encoding="utf-8")
+            status, _, body = self.request(route)
+            self.assertEqual((status, json.loads(body)), (200, private))
+            state_path.write_text("{", encoding="utf-8")
+            status, _, body = self.request(route)
+            self.assertEqual(status, 503)
+            self.assertEqual(json.loads(body)["error"]["code"], "workspace_docs_unavailable")
+            self.assertNotIn(str(state_path).encode(), body)
+            state_path.unlink()
+            status, _, body = self.request(route)
+            self.assertEqual((status, json.loads(body)), (200, seed))
+
     def test_invalid_queries_return_400_without_sql_errors(self):
         for query in ("page=0", "page=abc", "page_size=201", "page_size=-1", "kind=a&kind=b", "unknown=1", "q=" + "a" * 501):
             with self.subTest(query=query):
@@ -239,7 +265,7 @@ class AuthenticationTests(unittest.TestCase):
         HTTPTests.tearDownClass.__func__(cls)
 
     def test_private_routes_require_authentication_but_shell_is_public(self):
-        for path in ("/api/summary", "/api/assets", "/api/assets/model-1", "/api/export.json", "/api/export.csv", "/api/docs", "/docs/plan.html", "/api/agent/manifest", "/api/openapi.json"):
+        for path in ("/api/summary", "/api/assets", "/api/assets/model-1", "/api/export.json", "/api/export.csv", "/api/docs", "/docs/plan.html", "/api/agent/manifest", "/api/openapi.json", "/api/workspace-docs"):
             with self.subTest(path=path):
                 status, _, body = self.request(path)
                 self.assertEqual(status, 401)

@@ -15,8 +15,9 @@ def merge(index_bytes, approval, review):
     index = json.loads(index_bytes)
     items = index["items"]
     by_id = {row["id"]: row for row in items}
-    known_urls = {row["url"]: row["id"] for row in items}
-    if len(by_id) != len(items) or len(known_urls) != len(items):
+    originals = [row for row in items if row.get("source_mode") != "wiki_space" or row["id"] != "wwm-wiki"]
+    known_urls = {row["url"]: row["id"] for row in originals}
+    if len(by_id) != len(items) or len(known_urls) != len(originals):
         raise ValueError("Resolve duplicate IDs or URLs in the source index first.")
     observed = set()
     for section, values in review["sections"].items():
@@ -33,7 +34,7 @@ def merge(index_bytes, approval, review):
         if wiki_token(url) not in observed or not all(isinstance(v, str) and v.strip() for v in entry.values()):
             raise ValueError("Missing fields or a source outside this member's reviewed navigation.")
         old = by_id.get(key)
-        if old and old["url"] != url or url in known_urls and known_urls[url] != key:
+        if old and old.get("url") != url or url in known_urls and known_urls[url] != key:
             raise ValueError("The approved ID or URL belongs to a different original.")
         fields = {k: v for k, v in entry.items() if k in required}
         if old:

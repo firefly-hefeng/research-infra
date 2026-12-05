@@ -30,7 +30,7 @@
 .digest-field p, .digest-field li { font-size: .91rem; line-height: 1.75; }
 .digest-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .digest-more { margin-top: 11px; }
-.digest-more > summary, #activity-records > summary { cursor: pointer; }
+.digest-more > summary { cursor: pointer; }
 .digest-more > summary { min-height: 36px; display: inline-flex; align-items: center; }
 .digest-more[open] > .digest-fields { margin-top: 12px; }
 .digest-sources { min-width: 0; max-width: 100%; margin-top: 6px; color: var(--muted); font-size: .79rem; overflow-wrap: anywhere; }
@@ -50,9 +50,6 @@
 .digest-brief-note { grid-column: 1 / -1; font-size: .8rem; margin: 0; }
 .digest-rhythm { padding-block: 11px; border-block: 1px solid var(--line); }
 .digest-rhythm[open] > div { padding-top: 15px; }
-#activity-records > summary h2 { display: inline; padding-left: .3rem; }
-#activity-records:not([open]) > :not(summary) { display: none; }
-#activity-records[open] > summary { margin-bottom: 7px; }
 @media (max-width: 620px) {
   .digest-grid, .digest-fields, .digest-brief { grid-template-columns: minmax(0, 1fr); }
   .digest-section { margin-top: 18px; padding-top: 14px; }
