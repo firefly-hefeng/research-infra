@@ -116,3 +116,16 @@ def test_whisper_name_does_not_prove_transcription_was_used():
     with pytest.raises(ValueError, match='不能由 Whisper'):
         _validate_claim_text('加入语音转写文本改善分类效果。', ['Whisper + 声学特征改善分类效果。'], 'abstract', max_numbers=12)
     _validate_claim_text('加入语音转写文本改善分类效果。', ['加入语音转写文本改善分类效果。'], 'abstract', max_numbers=12)
+
+
+def test_adjacent_baseline_inherits_explicit_metric_without_relabelling():
+    from research_weekly.project_card_edition import _validate_quantitative_claims
+    _validate_quantitative_claims('可变融合MAE为3.694，固定融合MAE为3.812。',
+                                 ['可变融合的MAE为3.694，固定融合为3.812。'], 'abstract')
+    with pytest.raises(ValueError, match='指标名称'):
+        _validate_quantitative_claims('基线准确率为0.3。', ['准确率为0.8，基线loss为0.3。'], 'abstract')
+
+
+def test_ordinary_chinese_prose_does_not_join_model_version_numbers():
+    from research_weekly.project_card_edition import _measured_numbers
+    assert '72' not in _measured_numbers('Pengi A7两个编码器组合输出。')

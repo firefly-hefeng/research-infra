@@ -117,7 +117,7 @@ def _validate_reading(reading, facts):
     return clean
 
 
-def _measured_numbers(value, *, signed=False):
+def _measured_numbers(value, *, signed=False, source=False):
     # A metric name is not a measurement. Normalize typography, not units.
     value = re.sub(r"(?<![a-z0-9])(?:(?:macro|micro|weighted)[-_ ]?)?F1(?![a-z0-9])",
                    "Fscore", value, flags=re.I)
@@ -141,8 +141,9 @@ def _measured_numbers(value, *, signed=False):
                 total += (current or 1) * {"十": 10, "百": 100, "千": 1000}[char]
                 current = 0
         return str(total + current)
-    value = re.sub(r"[零一二两三四五六七八九十百千]+(?=\s*(?:条|个|包|模块|人|段|项|组|例|次|份|位|轮|种))",
-                   chinese_count, value)
+    if source:
+        value = re.sub(r"[零一二两三四五六七八九十百千]+(?=\s*(?:条|个|包|模块|人|段|项|组|例|次|份|位|轮|种))",
+                       chinese_count, value)
     # A dash joining two endpoints is not the second endpoint's minus sign.
     # Comma-separated negative endpoints and leading negative values stay signed.
     value = re.sub(r"(?<=\d)\s*[-–—]\s*(?=[+]?(?:\d|\.\d))", ",", value)
@@ -197,7 +198,7 @@ def _validate_claim_text(text, quotes, label, *, max_numbers):
     original = " ".join(quotes)
     if len(set(_measured_numbers(text))) > max_numbers:
         raise ValueError(f"{label}：数字过多；正文最多保留{max_numbers}个必要数值，其他指标留在原始结果中，保留比较条件和限制")
-    allowed_numbers = set(_measured_numbers(original))
+    allowed_numbers = set(_measured_numbers(original, source=True))
     added_numbers = {number for number in _measured_numbers(text) if not _number_supported(number, allowed_numbers)}
     if added_numbers:
         raise ValueError(f"{label}：通俗说明出现原文以外的数字或单位；"
@@ -222,7 +223,7 @@ def _validate_claim_text(text, quotes, label, *, max_numbers):
 def _validate_quantitative_claims(text, quotes, label):
     """Reject obvious metric relabelling; prose still needs source-aware review."""
     original = " ".join(quotes)
-    source_numbers = _measured_numbers(original, signed=True)
+    source_numbers = _measured_numbers(original, signed=True, source=True)
     if any(not _number_supported(number, source_numbers) for number in _measured_numbers(text, signed=True)):
         raise ValueError(f"{label}：数值符号与引用事实不一致，不得把负增益或跨零区间改为正值")
     # A number occurring in a file-count or migration check is not evidence for
@@ -241,6 +242,12 @@ def _validate_quantitative_claims(text, quotes, label):
         numeric_claim = rf"(?:{pattern})[\s:=：为是达到了约（）()]*(?:[+]?)([\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)"
         claims = set(re.findall(numeric_claim, text, re.I))
         source_values = set(re.findall(numeric_claim, original, re.I))
+        # Chinese comparisons often omit a repeated metric name: "MAE 为
+        # 3.694，固定融合为 3.812". Only inherit across this adjacent clause,
+        # with an explicit comparator and no intervening metric/unit label.
+        comparison = (numeric_claim + r"[，,]\s*(?:固定融合|可变融合|基线(?:模型|方法)?|对照(?:模型|方法)?|baseline)"
+                      r"\s*(?:为|是|[:=：])\s*([\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)")
+        source_values.update(value for _, value in re.findall(comparison, original, re.I))
         if any(not _number_supported(number, source_values) for number in claims):
             raise ValueError(f"{label}：数值与指标名称在引用事实中不匹配，不能把缺失指标或其他测量值写成准确率或 loss")
     if re.search(r"显著(?:优于|提升|改善|降低)|统计显著", text) and not re.search(r"显著|[pP]\s*[<＝=]", original):
@@ -390,7 +397,7 @@ def _repair_fact_references(reply, facts):
             continue
         quotes = [facts[i] for i in ids]
         missing = [n for n in _measured_numbers(body, signed=True)
-                   if not _number_supported(n, _measured_numbers(" ".join(quotes), signed=True))]
+                   if not _number_supported(n, _measured_numbers(" ".join(quotes), signed=True, source=True))]
         if not missing:
             continue
         # Automatic citation recovery is limited to migration consistency. Model
@@ -408,7 +415,7 @@ def _repair_fact_references(reply, facts):
                 continue
             if not re.search(migration, fact):
                 continue
-            numbers = _measured_numbers(fact, signed=True)
+            numbers = _measured_numbers(fact, signed=True, source=True)
             overlap = len(words & set(re.findall(r"[\u4e00-\u9fff]{2}|[A-Za-z]{3,}", fact.lower())))
             supported = sum(_number_supported(n, numbers) for n in missing)
             if supported and overlap >= 2:
