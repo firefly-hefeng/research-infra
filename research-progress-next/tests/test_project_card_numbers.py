@@ -109,3 +109,10 @@ def test_lists_and_invalid_groups_are_not_thousands(source, expected):
 def test_repeated_sourced_numbers_count_once_for_readability_budget():
     from research_weekly.project_card_edition import _validate_claim_text
     _validate_claim_text('结果0.5，复核仍为0.5。', ['结果0.5，复核仍为0.5。'], 'abstract', max_numbers=1)
+
+
+def test_whisper_name_does_not_prove_transcription_was_used():
+    from research_weekly.project_card_edition import _validate_claim_text
+    with pytest.raises(ValueError, match='不能由 Whisper'):
+        _validate_claim_text('加入语音转写文本改善分类效果。', ['Whisper + 声学特征改善分类效果。'], 'abstract', max_numbers=12)
+    _validate_claim_text('加入语音转写文本改善分类效果。', ['加入语音转写文本改善分类效果。'], 'abstract', max_numbers=12)

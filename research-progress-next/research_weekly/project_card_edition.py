@@ -204,6 +204,9 @@ def _validate_claim_text(text, quotes, label, *, max_numbers):
                          f"新增数字={sorted(added_numbers)}；引文允许数字={sorted(allowed_numbers)}")
     if re.search(r"https?://|/(?:data|home|Users|tmp)/|api[_-]?key", text, re.I):
         raise ValueError(f"{label}：通俗说明包含无关链接或路径")
+    if (re.search(r"语音转写文本|转写模型|转录文本", text)
+            and not re.search(r"转写|转录|\bASR\b", original, re.I)):
+        raise ValueError(f"{label}：引用只说明声音特征，未记载转写文本或转写模型；不能由 Whisper 名称推断实验使用转写文本")
     # A missing administrative link/field is not a scientific caveat. Require a
     # short qualification only for validation or clinical applicability limits.
     caveat = r"(?:未|尚未|没有|缺少|缺|待|不能|不算|不足以|不支持|并非|非独立)[^。；\n]{0,20}(?:验证|临床|独立|外部|盲测|筛查|泛化|推广)|(?:参与|用于|含)[^。；\n]{0,12}(?:校准|调参)"
