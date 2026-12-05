@@ -137,3 +137,9 @@ def test_denied_significance_is_a_valid_limitation():
     _validate_quantitative_claims('不能宣称统计显著。', source, 'article.progress')
     with pytest.raises(ValueError, match='显著'):
         _validate_quantitative_claims('不能宣称统计显著，但显著优于基线。', source, 'article.progress')
+
+
+def test_project_ids_are_not_measurements_but_confusion_counts_are():
+    from research_weekly.project_card_edition import _measured_numbers, _validate_quantitative_claims
+    assert _measured_numbers('AD-A7与S20比较，TP69/FN79/TN33/FP3。', signed=True) == ['69', '79', '33', '3']
+    _validate_quantitative_claims('AUC为0.79317，没有与S20的成对比较。', ['AUC为0.79317。'], 'evaluation.summary')

@@ -119,6 +119,7 @@ def _validate_reading(reading, facts):
 
 def _measured_numbers(value, *, signed=False, source=False):
     # A metric name is not a measurement. Normalize typography, not units.
+    value = re.sub(r"(?<![A-Za-z0-9])(?:AD[-_])?[AS]\d+(?![A-Za-z0-9])", "model", value)
     value = re.sub(r"(?<![a-z0-9])(?:(?:macro|micro|weighted)[-_ ]?)?F1(?![a-z0-9])",
                    "Fscore", value, flags=re.I)
     value = value.replace("％", "%").replace("−", "-")
