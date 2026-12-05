@@ -96,29 +96,31 @@ def test_activity_only_response_is_retried_with_whole_project_feedback(tmp_path,
     assert result["P"]["article"]["overview"]["text"] == project()["research_context"][0]["text"]
 
 
-@pytest.mark.parametrize("field", ["abstract", "overview", "key_data"])
-def test_effect_summary_rejects_engineering_detour_even_with_valid_citations(field):
+@pytest.mark.parametrize("field", ["abstract", "overview"])
+def test_effect_summary_rejects_engineering_when_it_still_dominates(field):
     data = payload(project())
     selected = publication._validate_selection(reply(data), data)
     target = selected if field == "abstract" else selected["article"]
-    target[field]["text"] += "迁移核对已经完成。"
-    with pytest.raises(ValueError, match="只写整个项目.*删除迁移"):
+    target[field]["text"] = "迁移后的环境保留了原有模型输出，构造输入的结果逐位一致。模型部署后已经完成了接口联调与工程验收，文件全部核验通过。"
+    with pytest.raises(ValueError, match="全文仍以工程验收为主"):
         publication._validate_project_focus(selected, data["facts"])
 
 
-def test_current_judgment_starts_with_model_evidence_and_limits_engineering_to_one_sentence():
+def test_brief_engineering_note_or_technical_opening_does_not_block_valid_model_result():
     data = payload(project())
     selected = publication._validate_selection(reply(data), data)
-    item = selected["article"]["progress"]
-    model_finding = item["text"]
-    item["text"] = "当前证据表明模型迁移后保留了原判断。" + model_finding
-    with pytest.raises(ValueError, match="不能以迁移.*开篇"):
-        publication._validate_project_focus(selected, data["facts"])
-    item["text"] = model_finding + "工程验收已完成。迁移后的输出也一致。"
-    with pytest.raises(ValueError, match="工程进展最多一句"):
-        publication._validate_project_focus(selected, data["facts"])
-    item["text"] = model_finding + "迁移核对已经完成。"
+    selected["abstract"]["text"] = "项目接收录音，输出风险二分类判断。历史验证集平衡准确率为0.844，结果尚不能作为独立测试结论。模型已部署。"
+    selected["article"]["overview"]["text"] = "项目接收录音，输出风险二分类判断。历史验证集平衡准确率为0.844，结果尚不能作为独立测试结论。"
+    selected["article"]["progress"]["text"] = "模型已部署。历史验证集平衡准确率为0.844，结果尚不能作为独立测试结论。"
     publication._validate_project_focus(selected, data["facts"])
+
+
+def test_key_data_does_not_mix_engineering_counts_with_model_metrics():
+    data = payload(project())
+    selected = publication._validate_selection(reply(data), data)
+    selected["article"]["key_data"]["text"] += "迁移一致性验证的最大误差为0。"
+    with pytest.raises(ValueError, match="主要结果不要混入"):
+        publication._validate_project_focus(selected, data["facts"])
 
 
 def test_unknown_prior_validation_is_not_implied_by_revalidation_wording():
@@ -129,26 +131,17 @@ def test_unknown_prior_validation_is_not_implied_by_revalidation_wording():
         publication._validate_project_focus(selected, data["facts"])
 
 
-def test_ba_explanation_is_required_only_when_its_meaning_is_in_current_sources():
+def test_ba_explanation_is_editorial_guidance_not_a_reason_to_discard_valid_values():
     data = payload(project())
     selected = publication._validate_selection(reply(data), data)
-    publication._validate_project_focus(selected, data["facts"])
     data["facts"]["training_evidence:0"] += "BA是健康组和风险组各自判断正确比例的平均值。"
-    selected["article"]["overview"]["text"] += "历史平衡准确率为0.844。"
-    with pytest.raises(ValueError, match="两类判断正确率的平均值"):
-        publication._validate_project_focus(selected, data["facts"])
-    selected["article"]["overview"]["text"] += "平衡准确率是两类判断正确率的平均值。"
     publication._validate_project_focus(selected, data["facts"])
 
 
-def test_plain_opening_and_transfer_learning_are_distinct_from_migration():
-    data = payload(project())
-    selected = publication._validate_selection(reply(data), data)
-    selected["article"]["overview"]["text"] = "项目用于语音输入认知障碍风险二分类。"
-    with pytest.raises(ValueError, match="第一句先用日常语言"):
-        publication._validate_project_focus(selected, data["facts"])
-    selected["article"]["overview"]["text"] = "项目研究声音中的风险信号。方法采用迁移学习。"
-    publication._validate_project_focus(selected, data["facts"])
+def test_explicit_not_independent_validation_is_recognized_as_a_qualification():
+    quote = "历史候选模型结果；不能视为未暴露数据上的独立验证。"
+    for text in ("这些是历史候选结果，不是独立新中心验证。", "这些结果并非独立验证。", "这是非独立验证的结果。"):
+        publication._validate_claim_text(text, [quote], "article.key_data", max_numbers=8)
 
 
 def test_engineering_only_projects_keep_their_actual_scope():
