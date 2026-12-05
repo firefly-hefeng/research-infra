@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#102633">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="浏览科研数据与模型，查阅团队进展、研究文献和服务器资源。">
   <title>科研工作台 · 守忆科技</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23102633'/%3E%3Cpath d='M10 13l10-5 10 5-10 5zM10 20l10 5 10-5M10 27l10 5 10-5' fill='none' stroke='%239ce0ce' stroke-width='2.4'/%3E%3C/svg%3E">
@@ -11,10 +11,8 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/dataset-hub.css">
-  <link rel="stylesheet" href="/progress/assets/rhythm.css">
-  <script src="/progress/assets/d3.v7.min.js" defer></script>
-  <script src="/progress/assets/rhythm.js" defer></script>
   <script src="/workspace.js" defer></script>
+  <script src="/workbench-carousel.js" defer></script>
   <script src="/agent-context.js" defer></script>
   <script src="/gpu-accounts.js" defer></script>
   <script src="/workspace-navigation.js" defer></script>
@@ -49,14 +47,14 @@
   </defs></svg>
   <a href="#main" class="skip-link">跳至主要内容</a>
   <aside class="sidebar" aria-label="主导航">
-    <a class="brand" href="#overview" aria-label="科研管理中心首页"><span class="brand-mark"><svg class="icon"><use href="#i-layers"/></svg></span><span>科研工作台<span class="brand-sub">SOUNEX LAB</span></span></a>
+    <a class="brand" href="#overview" aria-label="SOUNEX LAB 科研工作台首页"><svg class="brand-headphones" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-4a9 9 0 0 1 18 0v4" fill="none" stroke="#e99a10" stroke-width="2.3"/><rect x="2" y="12" width="5.5" height="9" rx="2.6" fill="#ffba26"/><rect x="16.5" y="12" width="5.5" height="9" rx="2.6" fill="#ffba26"/></svg><span>SOUNEX LAB</span></a>
     <nav class="navigation platform-navigation" aria-label="科研工作区">
       <a class="nav-link" href="#overview" data-platform-link="home"><svg class="icon"><use href="#i-grid"/></svg>工作台</a>
       <a class="nav-link" href="#data-platform" data-platform-link="data-platform"><svg class="icon"><use href="#i-database"/></svg>数据管理<span id="nav-count" hidden></span></a>
       <a class="nav-link" href="#progress/team" data-platform-link="progress"><svg class="icon"><use href="#i-feature"/></svg>团队进度</a>
       <a class="nav-link" href="#papers/discover" data-platform-link="papers"><svg class="icon"><use href="#i-book"/></svg>文献管理</a>
       <a class="nav-link" href="#servers" data-platform-link="servers"><svg class="icon"><use href="#i-server"/></svg>服务器资源</a>
-      <a class="nav-link" href="#documents" data-platform-link="documents"><svg class="icon"><use href="#i-file"/></svg>原点文档</a>
+      <a class="nav-link" href="#documents" data-platform-link="documents"><svg class="icon"><use href="#i-file"/></svg>文档中心</a>
     </nav>
     <form id="progress-search" class="module-search" role="search" aria-label="搜索团队项目" hidden>
       <button type="submit" aria-label="搜索项目"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
@@ -89,60 +87,91 @@
     <header class="topbar"><div class="breadcrumb">守忆科技 <span>/</span> <b id="workspace-label">工作台</b></div><div class="topbar-right"><a class="workspace-report" href="/progress/#daily">写日报</a><a class="workspace-report" href="/progress/#upload">交周报</a><button id="logout" class="logout-button" type="button" hidden>退出</button><button id="refresh" class="icon-button" aria-label="刷新当前页面的数据" title="刷新当前页面的数据"><svg class="icon"><use href="#i-refresh"/></svg></button></div></header>
     <main id="main" tabindex="-1">
       <div id="module-workspace" hidden></div>
-      <section id="overview" class="overview section-anchor" aria-labelledby="page-title">
-        <div class="workbench-hero">
-          <img class="workbench-sky" src="/astronomy/hubble-1024.webp" srcset="/astronomy/hubble-640.webp 640w, /astronomy/hubble-1024.webp 1024w" sizes="(max-width: 760px) 100vw, 65vw" width="1024" height="973" alt="" fetchpriority="high">
-          <div class="workbench-intro">
-            <p class="workbench-eyebrow">研究 · 证据 · 协作</p>
-            <h1 id="page-title">科研工作台</h1>
-            <p>查找研究资料，跟进团队正在做的工作。</p>
-            <div class="workbench-actions">
-              <a class="button workbench-primary" href="/progress/#daily">记录今日进展 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-              <a class="button workbench-secondary" href="#data-platform" data-platform-link="data-platform">浏览数据与模型</a>
-            </div>
+      <header id="overview" class="workbench-hero section-anchor" aria-labelledby="page-title">
+        <img class="workbench-sky" src="/astronomy/hubble-1024.webp" srcset="/astronomy/hubble-640.webp 640w, /astronomy/hubble-1024.webp 1024w" sizes="(max-width: 620px) 100vw, 68vw" width="1024" height="973" alt="" fetchpriority="high">
+        <div class="workbench-intro">
+          <p class="workbench-brand">守忆科技 · Sonic Lab</p>
+          <h1 id="page-title">科研工作台</h1>
+          <div class="workbench-actions">
+            <a class="workbench-primary" href="/progress/#daily">记录今日进展<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            <a class="workbench-secondary" href="#data-platform" data-platform-link="data-platform">浏览数据与模型</a>
           </div>
-          <aside class="workbench-team" aria-label="团队进展">
-            <h2>团队进展</h2>
-            <p id="home-team-status">查看各成员记录与周报汇总</p>
-            <a id="home-team-link" href="#progress/team"><span>查看团队进度</span> <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-          </aside>
         </div>
+        <section id="workbench-carousel" aria-roledescription="轮播" aria-label="团队动态">
+          <div class="workbench-carousel-controls" hidden>
+            <div role="tablist" aria-label="切换动态栏目">
+              <button id="hero-tab-week" role="tab" type="button" aria-controls="hero-slide-week" aria-selected="true">汇报</button>
+              <button id="hero-tab-team" role="tab" type="button" aria-controls="hero-slide-team" aria-selected="false" tabindex="-1">进展</button>
+              <button id="hero-tab-papers" role="tab" type="button" aria-controls="hero-slide-papers" aria-selected="false" tabindex="-1">文献</button>
+            </div>
+            <button class="workbench-rotation" type="button" aria-label="暂停自动轮播" title="暂停自动轮播"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="rotation-pause" d="M8 5v14m8-14v14"/><path class="rotation-play" d="m8 4 11 8-11 8z"/></svg></button>
+          </div>
+          <div class="workbench-carousel-stage">
+            <section id="hero-slide-week" class="workbench-slide" role="tabpanel" aria-labelledby="hero-tab-week">
+              <div class="workbench-week-heading"><h2 id="home-week-title">本周汇报</h2><span id="home-week-range"></span></div>
+              <div id="home-week-activity" class="hero-slide-content"><p>正在读取本周汇报…</p></div>
+              <a id="home-week-link" class="hero-slide-link" href="#progress/team" hidden>查看本周周报 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            </section>
+            <section id="hero-slide-team" class="workbench-slide" role="tabpanel" aria-labelledby="hero-tab-team" aria-hidden="true" inert>
+              <h2>团队进展</h2><div id="hero-team-content" class="hero-slide-content"><p>正在读取团队进展…</p></div>
+              <a id="hero-team-link" class="hero-slide-link" href="#progress/team?section=digest">查看团队进度 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            </section>
+            <section id="hero-slide-papers" class="workbench-slide" role="tabpanel" aria-labelledby="hero-tab-papers" aria-hidden="true" inert>
+              <h2>本周文献</h2><div id="hero-papers-content" class="hero-slide-content"><p>正在读取本周文献…</p></div>
+              <a class="hero-slide-link" href="#papers/discover">浏览文献 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            </section>
+          </div>
+        </section>
+      </header>
+      <section id="platform-launchers" class="home-modules" aria-label="研究工作区">
+        <article class="home-module-card" aria-labelledby="home-data-title">
+          <h2 id="home-data-title"><a href="#data-platform" data-platform-link="data-platform">
+            <span class="home-module-icon home-data-icon"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg></span>
+            数据管理<svg class="icon home-link-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a></h2>
+          <div id="home-module-data" class="home-module-content"><p class="home-module-note">正在读取资源目录…</p></div>
+        </article>
+        <article class="home-module-card" aria-labelledby="home-progress-title">
+          <h2 id="home-progress-title"><a href="#progress/team" data-platform-link="progress">
+            <span class="home-module-icon home-progress-icon"><svg class="icon" aria-hidden="true"><use href="#i-feature"/></svg></span>
+            团队进度<svg class="icon home-link-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a></h2>
+          <div id="home-module-progress" class="home-module-content"><p class="home-module-note">正在读取团队进度…</p></div>
+        </article>
+        <article class="home-module-card" aria-labelledby="home-papers-title">
+          <h2 id="home-papers-title"><a href="#papers/discover" data-platform-link="papers">
+            <span class="home-module-icon home-papers-icon"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></span>
+            文献管理<svg class="icon home-link-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a></h2>
+          <div id="home-module-papers" class="home-module-content"><p class="home-module-note">正在读取文献目录…</p></div>
+        </article>
+        <article class="home-module-card" aria-labelledby="home-compute-title">
+          <h2 id="home-compute-title"><a href="#servers" data-platform-link="servers">
+            <span class="home-module-icon home-compute-icon"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg></span>
+            服务器资源<svg class="icon home-link-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </a></h2>
+          <div id="home-module-compute" class="home-module-content"><p class="home-module-note">正在读取算力快照…</p></div>
+        </article>
       </section>
-      <section id="home-progress" class="home-progress" aria-labelledby="home-progress-title">
-        <header class="home-progress-heading">
-          <div><span class="section-eyebrow">RESEARCH BRIEF</span><h2 id="home-progress-title">团队研究全景</h2><p id="home-progress-status" role="status">正在读取近期研究记录…</p></div>
-          <div><a class="workspace-link" href="/progress/#research">团队成果与证据 <span aria-hidden="true">↗</span></a> <a class="workspace-link" href="#progress/team">完整进展与报告 <span aria-hidden="true">↗</span></a></div>
-        </header>
-        <div id="home-progress-overview"></div>
-        <details id="home-progress-rhythm" class="home-progress-rhythm" hidden><summary>查看日报与周报的记录节律</summary><div id="home-progress-rhythm-chart"></div></details>
-        <div id="home-progress-members" class="home-progress-members"></div>
-        <details id="home-progress-directions" class="home-progress-directions" hidden>
-          <summary>按本期报告分组查看进展</summary>
-          <div id="home-progress-direction-list"></div>
-        </details>
-      </section>
-      <nav id="platform-launchers" class="platform-launchers workbench-platforms" aria-label="研究工作入口">
-        <a href="#data-platform" data-platform-link="data-platform"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg></span><strong>数据管理 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>浏览公共数据、模型与公司数据台账。</span><small id="updated-label">正在连接资源目录…</small></a>
-        <a href="#progress/team" data-platform-link="progress"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-feature"/></svg></span><strong>团队进度 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>查阅成员记录、周报汇总和各方向下一步。</span></a>
-        <a href="#papers/discover" data-platform-link="papers"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></span><strong>文献管理 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>检索论文和研究来源。</span></a>
-        <a href="#servers" data-platform-link="servers"><span class="workbench-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg></span><strong>服务器资源 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></strong><span>查看 GPU 使用情况、内存和磁盘余量。</span><small id="compute-launcher-status">读取观察快照</small></a>
-      </nav>
-      <section id="home-guide" class="workbench-reading" aria-labelledby="home-guide-title">
-        <div class="workbench-reading-heading"><h2 id="home-guide-title">团队研究与文书</h2><a class="workspace-link" href="#documents" data-platform-link="documents">打开文书目录 <span aria-hidden="true">↗</span></a></div>
-        <div class="workbench-reading-grid">
-          <a href="/progress/research-agent"><span>科研 Agent</span><strong>从一个方向开始实验</strong><small>读取已有基础，运行对照，查看实验记录</small><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-          <a href="/progress/#research"><span>团队进度 · 成果管理</span><strong>团队研究成果总览</strong><small>核心方向、项目结论与原始证据</small><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-          <a href="#documents/layered-metrics"><span>重点文书</span><strong>数据科研中台 · 分层指标库</strong><small>基础观测、组合指标与综合判断</small><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        </div>
+      <section id="home-guide" class="home-documents" aria-labelledby="home-guide-title">
+        <h2 id="home-guide-title">文档中心</h2>
+        <nav class="home-document-links" aria-labelledby="home-guide-title">
+          <a href="#documents/wwm-wiki"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg><span>勿忘我百科</span><svg class="icon home-link-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a href="#documents/research-centers-skills"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><span>科研中心与 Skill 配置</span><svg class="icon home-link-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a href="#documents/run-management-guide"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><span>使用规范</span><svg class="icon home-link-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </nav>
       </section>
       <a id="platform-back" class="platform-back text-link" href="#overview" hidden><svg class="icon"><use href="#i-arrow"/></svg>返回工作台</a>
       <section id="servers" class="platform-view section-anchor" aria-labelledby="servers-title" hidden>
-        <div class="section-heading platform-heading"><div><div class="eyebrow">COMPUTE / 01</div><h2 id="servers-title">服务器资源</h2><p>查看 GPU、运行任务，以及服务器上的目录和存储占用。</p></div><a class="button button-secondary" href="/docs/compute-guide.html">服务器使用说明<svg class="icon"><use href="#i-arrow"/></svg></a></div>
-        <nav class="storage-tabs" aria-label="服务器资源视图"><button type="button" id="server-compute-tab" aria-pressed="true" aria-controls="server-compute-panel">算力与运行</button><button type="button" id="server-storage-tab" aria-pressed="false" aria-controls="storage-panel">存储文件树</button></nav>
+        <header class="compute-heading"><div><h2 id="servers-title">Compute <span>服务器与 GPU 算力集群</span></h2><p id="servers-observed" role="status">正在读取服务器观察快照…</p></div>
+          <div class="compute-actions"><a class="button button-secondary" href="/docs/compute-guide.html">服务器使用说明<svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a><button id="servers-refresh" class="button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>刷新快照</button></div>
+        </header>
+        <nav class="storage-tabs" aria-label="服务器资源视图"><button type="button" id="server-compute-tab" aria-pressed="true" aria-controls="server-compute-panel"><svg class="icon" aria-hidden="true"><use href="#i-feature"/></svg>算力与运行</button><button type="button" id="server-storage-tab" aria-pressed="false" aria-controls="storage-panel"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg>存储文件树</button></nav>
         <div id="server-compute-panel">
-        <div class="platform-observation"><p id="servers-observed" role="status">正在读取服务器观察快照…</p><button id="servers-refresh" class="text-link" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新快照</button></div>
+        <dl id="cluster-metrics" class="cluster-metrics" aria-label="集群观察汇总"></dl>
+        <div id="servers-grid" class="servers-grid" aria-label="计算节点" aria-live="polite"><p class="platform-empty">服务器观察尚未载入。</p></div>
         <section class="gpu-accounts-panel" aria-labelledby="gpu-accounts-title">
-          <header class="gpu-section-heading"><h3 id="gpu-accounts-title">按账号查看 GPU</h3><p>按服务器登录名汇总。展开一行可查看服务器、显卡和正在运行的任务。</p></header>
+          <header class="gpu-section-heading"><h3 id="gpu-accounts-title">账号与任务</h3></header>
           <div id="gpu-account-usage"><p class="gpu-account-empty">正在读取 GPU 进程清单…</p></div>
         </section>
         <details id="compute-reports" class="compute-reports">
@@ -155,9 +184,6 @@
           <button id="compute-report-retry" class="text-link" type="button" hidden>重试读取报告</button>
           <div id="compute-report-data"></div>
         </details>
-        <h3 class="servers-grid-title">服务器明细</h3>
-        <div id="servers-grid" class="servers-grid" aria-live="polite"><p class="platform-empty">服务器观察尚未载入。</p></div>
-        <p class="platform-footnote">数值来自带时间的观察快照。不可达或过期时仍可能保留旧值；资源空闲不代表已为你预留。</p>
         <div class="platform-related"><a href="/docs/compute-guide.html">如何登录与选择机器<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/progress/#daily">记录本次研究进度<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/docs/progress-guide.html">科研进度使用说明<svg class="icon"><use href="#i-book"/></svg></a></div>
         </div>
         <section id="storage-panel" class="storage-panel" aria-labelledby="storage-title" hidden>
@@ -212,6 +238,10 @@
           <div class="library-layout">
             <aside class="library-tree" aria-label="筛选资料">
               <div class="library-filter-heading"><svg class="icon"><use href="#i-filter"/></svg><strong>筛选资料</strong><small>Filters</small></div>
+              <section id="library-modality-filter" class="library-modality-filter" aria-labelledby="library-modality-title" hidden>
+                <h2 id="library-modality-title">研究模态</h2>
+                <div id="library-modalities" role="group" aria-labelledby="library-modality-title"></div>
+              </section>
               <h2>研究方向</h2><div id="library-themes" class="library-categories"></div>
               <div class="library-filter-section"><h2>浏览范围</h2><label class="library-check"><input id="library-preview-only" type="checkbox"><span>有数据预览</span><span class="filter-mini-icon">▦</span></label><label class="library-check"><input id="library-files-only" type="checkbox"><span>有文件清单</span><span class="filter-mini-icon">▱</span></label></div>
               <div class="library-filter-section"><h2>资料来源</h2><label class="sr-only" for="library-source">选择资料来源</label><select id="library-source"><option value="">全部来源</option><option value="catalog">服务器目录</option><option value="feishu">飞书台账</option><option value="inventory">补充清单</option></select></div>
@@ -318,7 +348,12 @@
         </div>
       </div>
       <section id="documents" class="platform-view section-anchor" aria-labelledby="documents-title" hidden>
-        <header class="reading-header"><div><h1 id="documents-title">原点文档</h1><p>从研究规划到实验依据，在这里阅读团队维护的原件。</p></div></header>
+        <header class="reading-header"><h1 id="documents-title">文档中心</h1></header>
+        <nav class="document-shelves" aria-label="文档中心栏目">
+          <a href="#documents/wwm-wiki" data-shelf="onboarding"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>勿忘我百科</a>
+          <a href="#documents/research-centers-skills" data-shelf="centers"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>科研中心与 Skill 配置</a>
+          <a href="#documents/run-management-guide" data-shelf="standards"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>使用规范</a>
+        </nav>
         <p id="documents-status" class="workspace-status" role="status"></p>
         <div id="workspace-documents" class="document-library"></div>
         <button id="documents-reload" class="button button-secondary" type="button" hidden>重试</button>

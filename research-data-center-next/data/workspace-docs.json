@@ -1,12 +1,22 @@
 {
   "items": [
     {
+      "id": "wwm-wiki",
+      "title": "勿忘我百科",
+      "shelf": "onboarding",
+      "category": "知识库",
+      "source_mode": "wiki_space",
+      "summary": ""
+    },
+    {
       "id": "research-wiki",
       "title": "团队科研知识库",
       "category": "科研入口",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/Md6wwmSJsi1CEhkgACWc3wYanvg",
-      "summary": "从研究路线、周会、科研探索、数据规格和算法研究五个分支进入。原件内的目录也收录后续新增的子文档。"
+      "summary": "从研究路线、周会、科研探索、数据规格和算法研究五个分支进入。原件内的目录也收录后续新增的子文档。",
+      "shelf": "onboarding",
+      "parent_id": "wwm-wiki"
     },
     {
       "id": "team-onboarding",
@@ -14,7 +24,9 @@
       "category": "科研入口",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/TYjZwc3J0iZDqnkSlHcc8F7gnve",
-      "summary": "第一次参与项目时，从研究方向、岗位分工、交接示例和周会节奏开始读。"
+      "summary": "第一次参与项目时，从研究方向、岗位分工、交接示例和周会节奏开始读。",
+      "shelf": "onboarding",
+      "parent_id": "wwm-wiki"
     },
     {
       "id": "layered-metrics",
@@ -185,7 +197,9 @@
       "category": "团队方向",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/K75twFGO7iWzD8keM06cP5DqnBh",
-      "summary": "研究计划与分工的上层目录。时间较早的方案可用于理解选择依据，近期执行进展见成员周报。"
+      "summary": "研究计划与分工的上层目录。时间较早的方案可用于理解选择依据，近期执行进展见成员周报。",
+      "shelf": "onboarding",
+      "parent_id": "research-wiki"
     },
     {
       "id": "voice-research-assets",
@@ -208,7 +222,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "research-planning"
     },
     {
       "id": "cognition-lab-plan",
@@ -216,7 +232,9 @@
       "category": "团队方向",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/HvwhwPFlzijjK3kTVSecufiznQc",
-      "summary": "规划科研与工程的共用基础、队列用途和验证方法。设计中的样本量与实施进度应分别核对。"
+      "summary": "规划科研与工程的共用基础、队列用途和验证方法。设计中的样本量与实施进度应分别核对。",
+      "shelf": "onboarding",
+      "parent_id": "research-planning"
     },
     {
       "id": "research-plan-1015",
@@ -224,7 +242,9 @@
       "category": "团队方向",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/MCtjwmcqmiEeZ9kAncrcJAGJndh",
-      "summary": "保留团队当时的计划与安排，以飞书预览中的 HTML 原件查阅。"
+      "summary": "保留团队当时的计划与安排，以飞书预览中的 HTML 原件查阅。",
+      "shelf": "onboarding",
+      "parent_id": "research-planning"
     },
     {
       "id": "weekly-seminar",
@@ -243,7 +263,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "research-wiki"
     },
     {
       "id": "seminar-2026-11-14",
@@ -262,7 +284,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "weekly-seminar"
     },
     {
       "id": "seminar-2026-10-31",
@@ -281,7 +305,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "weekly-seminar"
     },
     {
       "id": "research-exploration",
@@ -289,7 +315,9 @@
       "category": "问题与文献",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/MpvgwmyL4ivXfukbbbwcWBvknlc",
-      "summary": "围绕科研需求池记录待验证的问题，在文献共享管理库保存阅读线索与想法。"
+      "summary": "围绕科研需求池记录待验证的问题，在文献共享管理库保存阅读线索与想法。",
+      "shelf": "onboarding",
+      "parent_id": "research-wiki"
     },
     {
       "id": "research-question-pool",
@@ -297,7 +325,9 @@
       "category": "问题与文献",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/YK5wwVfaViOvTtkZYUscdvcEnUg",
-      "summary": "查找团队讨论过的研究问题、关联材料和仍待验证的线索。"
+      "summary": "查找团队讨论过的研究问题、关联材料和仍待验证的线索。",
+      "shelf": "onboarding",
+      "parent_id": "research-exploration"
     },
     {
       "id": "reading-room",
@@ -316,7 +346,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "research-exploration"
     },
     {
       "id": "research-data-specs",
@@ -339,7 +371,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "research-wiki"
     },
     {
       "id": "research-data-spec",
@@ -347,7 +381,9 @@
       "category": "数据与测量",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/BIhtw3xXliUTWzkLzGMc5nhdnFf",
-      "summary": "核对科研数据的字段、格式和交付要求；具体版本以飞书原件为准。"
+      "summary": "核对科研数据的字段、格式和交付要求；具体版本以飞书原件为准。",
+      "shelf": "onboarding",
+      "parent_id": "research-data-specs"
     },
     {
       "id": "research-collection-spec",
@@ -355,7 +391,9 @@
       "category": "数据与测量",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/IadTwatKlibz5Zk0Wquc1Mfcnbd",
-      "summary": "查阅采集与建库的原始约定，作为团队协作和记录的依据。"
+      "summary": "查阅采集与建库的原始约定，作为团队协作和记录的依据。",
+      "shelf": "onboarding",
+      "parent_id": "research-data-specs"
     },
     {
       "id": "feature-dictionary",
@@ -363,7 +401,9 @@
       "category": "数据与测量",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/QU9Iwi9p8izUTJkfcPAcsLpSnbf",
-      "summary": "查阅传统特征字段的命名、含义和评审口径。"
+      "summary": "查阅传统特征字段的命名、含义和评审口径。",
+      "shelf": "onboarding",
+      "parent_id": "research-data-specs"
     },
     {
       "id": "algorithm-research",
@@ -371,7 +411,9 @@
       "category": "算法与评测",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/YSxewSCVPixosEkwNrBcROmdnae",
-      "summary": "各研究方向保留方法说明、参考资料与探索总结，可沿子目录查阅最新版本。"
+      "summary": "各研究方向保留方法说明、参考资料与探索总结，可沿子目录查阅最新版本。",
+      "shelf": "onboarding",
+      "parent_id": "research-wiki"
     },
     {
       "id": "voice-fundamentals",
@@ -379,7 +421,9 @@
       "category": "算法与评测",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/BmLiwEvs7io0fVkRKZWc47gunlZ",
-      "summary": "面向语音研究入门的学习资料和链接。"
+      "summary": "面向语音研究入门的学习资料和链接。",
+      "shelf": "onboarding",
+      "parent_id": "algorithm-research"
     },
     {
       "id": "speech-screening-modules",
@@ -387,7 +431,9 @@
       "category": "算法与评测",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/KIejwZP7iiH4QkkiJrXchNDznfe",
-      "summary": "从输入质量、音频与文本特征，到主模型和对照设计查阅模块说明。"
+      "summary": "从输入质量、音频与文本特征，到主模型和对照设计查阅模块说明。",
+      "shelf": "onboarding",
+      "parent_id": "algorithm-research"
     },
     {
       "id": "speech-state-context",
@@ -395,7 +441,9 @@
       "category": "算法与评测",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/IyQ6wLPO6infPPkKdrccWfX1nYb",
-      "summary": "阅读个体变化建模的研究问题、方法与实验设计。"
+      "summary": "阅读个体变化建模的研究问题、方法与实验设计。",
+      "shelf": "onboarding",
+      "parent_id": "algorithm-research"
     },
     {
       "id": "cross-device-evidence",
@@ -403,7 +451,9 @@
       "category": "算法与评测",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/HPuewRDmDiPmXFkOCL2cKDR2nXf",
-      "summary": "按原件理解录音设备差异、特征解耦与验证条件。"
+      "summary": "按原件理解录音设备差异、特征解耦与验证条件。",
+      "shelf": "onboarding",
+      "parent_id": "algorithm-research"
     },
     {
       "id": "benchmark-board",
@@ -411,7 +461,9 @@
       "category": "算法与评测",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/L3EdwtF5Fi9GoXkeM3mchq87nah",
-      "summary": "查看团队的基准任务看板，跟进具体任务和评测入口。"
+      "summary": "查看团队的基准任务看板，跟进具体任务和评测入口。",
+      "shelf": "onboarding",
+      "parent_id": "research-wiki"
     },
     {
       "id": "feishu-data-guide",
@@ -506,7 +558,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "weekly-seminar"
     },
     {
       "id": "seminar-2026-10-17",
@@ -525,7 +579,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "weekly-seminar"
     },
     {
       "id": "seminar-2026-10-10",
@@ -544,7 +600,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "weekly-seminar"
     },
     {
       "id": "seminar-2026-10-03",
@@ -563,7 +621,9 @@
             }
           ]
         }
-      ]
+      ],
+      "shelf": "onboarding",
+      "parent_id": "weekly-seminar"
     },
     {
       "id": "voice-study-collection-plan",
@@ -571,7 +631,9 @@
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/CihZwmXwji4S94kJP7Jcy9t9n8c",
       "category": "数据与测量",
       "summary": "围绕研究任务安排语音采集，说明设备和材料选择，并从原生目录关联具体训练方案。",
-      "source_mode": "feishu_window"
+      "source_mode": "feishu_window",
+      "shelf": "onboarding",
+      "parent_id": "wwm-wiki"
     },
     {
       "id": "voice-study-material-evidence",
@@ -579,7 +641,9 @@
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/VMulwKibfi7tJCkScRFc1KgynHg",
       "category": "数据与测量",
       "summary": "按五类疾病语音采集的各个环节比较任务和材料，列出选型依据与采集质量考虑。",
-      "source_mode": "feishu_live"
+      "source_mode": "feishu_live",
+      "shelf": "onboarding",
+      "parent_id": "wwm-wiki"
     },
     {
       "id": "longitudinal-collection-handbook",
@@ -587,7 +651,9 @@
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/HXJnwlBRqipzQgkE1JNcjhjtnPf",
       "category": "数据与测量",
       "summary": "供现场人员核对知情同意、设备、量表、采集任务和登记步骤，具体材料版本以原件为准。",
-      "source_mode": "feishu_live"
+      "source_mode": "feishu_live",
+      "shelf": "onboarding",
+      "parent_id": "wwm-wiki"
     },
     {
       "id": "hefei-voice-cohort-protocol",
@@ -595,7 +661,9 @@
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/LG8twMeffikJEOkDKuQcbuSbnCg",
       "category": "数据与测量",
       "summary": "合肥纵向语音队列的学术实施方案。原件说明队列访视安排、采集任务和配套材料。",
-      "source_mode": "feishu_window"
+      "source_mode": "feishu_window",
+      "shelf": "onboarding",
+      "parent_id": "wwm-wiki"
     },
     {
       "id": "hefei-multidevice-training-plan",
@@ -603,7 +671,9 @@
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/Sxl7wkTkpiVHS2kRxaXcfJJSnic",
       "category": "算法与评测",
       "summary": "合肥队列的算法执行稿，围绕多设备、多任务的语音样本组织训练与录音输入，作为复核后续实验的方案依据。",
-      "source_mode": "feishu_live"
+      "source_mode": "feishu_live",
+      "shelf": "onboarding",
+      "parent_id": "voice-study-collection-plan"
     },
     {
       "id": "voice-interview-agent-reading",
@@ -611,14 +681,41 @@
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/U69uw2t9ZiEgUvkOXRjck0L2neg",
       "category": "问题与文献",
       "summary": "团队对认知障碍老人语音访谈 Agent 论文的阅读笔记，梳理研究动机和方法，区分病史采集与疾病诊断。",
-      "source_mode": "feishu_live"
+      "source_mode": "feishu_live",
+      "shelf": "onboarding",
+      "parent_id": "reading-room"
     },
     {
       "id": "research-workflow-install",
       "title": "科研工作流 Skill：安装与使用",
       "category": "平台指南",
       "url": "/docs/skill-install.md",
-      "summary": "一条命令安装总入口和 10 个阶段 Skill；说明项目配置、各阶段调用、更新方法与实际业务权限。"
+      "summary": "一条命令安装总入口和 10 个阶段 Skill；说明项目配置、各阶段调用、更新方法与实际业务权限。",
+      "shelf": "centers"
+    },
+    {
+      "id": "research-centers-skills",
+      "title": "科研中心与 Skill 配置",
+      "shelf": "centers",
+      "category": "科研中心与 Skill 配置",
+      "url": "/docs/research-infrastructure.md",
+      "summary": ""
+    },
+    {
+      "id": "run-management-guide",
+      "title": "科研服务器与算力使用指南",
+      "shelf": "standards",
+      "category": "使用规范",
+      "url": "/docs/compute-guide.md",
+      "summary": ""
+    },
+    {
+      "id": "research-asset-workflow-guide",
+      "title": "共享数据分类、资料卡与更新规范",
+      "shelf": "standards",
+      "category": "使用规范",
+      "url": "/docs/storage-catalog-workflow.md",
+      "summary": ""
     }
   ]
 }

@@ -119,6 +119,9 @@
 @container project-directory (min-width: 43rem) {
   .manual-results .manual-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@container project-directory (min-width: 67rem) {
+  .manual-results .manual-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .manual-results .manual-group h3 {
   display: flex; align-items: center; gap: .8rem; margin: .55rem 0 .1rem;
   color: #455368; font-size: .9rem; font-weight: 620;
@@ -379,6 +382,58 @@
 .card-storage small,.card-storage code { display:block; }
 .card-storage code { overflow-wrap:anywhere; }
 .card-storage details { margin-top:.35rem; }
+
+/* The taxonomy supplies all labels and counts. Tints connect a filter to its cards. */
+#hierarchy-board { --cover-ink:#235a62; --cover-light:#168285; }
+[data-direction-tone="0"] { --cover-ink:#194f60; --cover-light:#16767a; }
+[data-direction-tone="1"] { --cover-ink:#513776; --cover-light:#7a549f; }
+[data-direction-tone="2"] { --cover-ink:#893f45; --cover-light:#a95150; }
+[data-direction-tone="3"] { --cover-ink:#2a4978; --cover-light:#3b6693; }
+[data-direction-tone="4"] { --cover-ink:#5a4073; --cover-light:#854c81; }
+.hub-filter-details,.hub-recent { background:#fff; border-color:var(--line); }
+.project-level-field .manual-levels { gap:.45rem; }
+.manual-level { min-height:38px; padding:.34rem .65rem; border:1px solid var(--line); border-radius:8px; background:white; }
+.manual-level[data-direction-tone]::before {
+  content:""; flex:none; width:.58rem; height:.58rem; border-radius:3px; background:var(--cover-light);
+}
+.manual-level[aria-pressed=true] { background:#202938; border-color:#202938; color:white; }
+.manual-level[aria-pressed=true] strong { background:#374151; color:white; }
+@media (min-width:851px) {
+  .project-level-field .manual-levels { display:grid; grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr)); }
+  .project-level-field .manual-level { justify-content:flex-start; }
+  .project-level-field .manual-level strong { margin-inline-start:auto; }
+}
+.manual-results .manual-group { gap:.8rem; }
+.hub-results-title .project-list-toggle { margin-inline-start:auto; min-height:40px; }
+.preview-direction { color:#fff; font-size:.8rem; font-weight:600; }
+.project-preview-grid :is(.card-abstract,.card-overview) {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.manual-results .manual-group h3 { font-size:1rem; color:var(--ink); }
+.manual-group h3::before { content:""; width:.64rem; height:.64rem; border-radius:3px; background:var(--cover-light); }
+.workbook-card { border-color:var(--line); border-radius:10px; box-shadow:none; }
+.workbook-card:hover,.workbook-card:focus-within { border-color:var(--cover-light); box-shadow:0 2px 8px #16233312; }
+.workbook-card > .project-card-link { padding:0; gap:0; }
+.workbook-card .project-card-cover {
+  display:grid; align-content:space-between; gap:.8rem; min-height:6.3rem; padding:.85rem 1rem .95rem;
+  border-radius:9px 9px 0 0; color:white;
+  background:radial-gradient(ellipse at 100% 100%,transparent 0 19%,#ffffff12 19.5% 20%,transparent 20.5% 28%,#ffffff12 28.5% 29%,transparent 29.5%),
+    linear-gradient(115deg,var(--cover-ink),var(--cover-light));
+}
+.project-card-cover .card-reference { flex:1 1 6rem; }
+.workbook-card .project-card-cover :is(.card-code,.project-section-name) { color:#f0f3f7; }
+.workbook-card .project-card-cover .project-stage { color:white; background:#11182766; border:1px solid #ffffff38; }
+.workbook-card .project-card-cover .card-project-name { color:white; font-size:1.23rem; line-height:1.4; }
+.workbook-card .project-experiment { gap:.6rem; padding:.8rem 1rem; }
+.workbook-card :is(.card-abstract,.card-overview,.project-preview) { color:#35404c; font-size:.88rem; line-height:1.63; }
+.workbook-card .card-abstract-label { color:#576474; letter-spacing:.02em; }
+.workbook-card .card-resource-preview { margin:0 1rem; padding:.5rem 0; gap:.2rem; }
+.workbook-card .card-resource-amounts { gap:.2rem .75rem; }
+.workbook-card .project-card-footer { gap:.25rem .45rem; padding:.55rem 1rem; background:#f8fafb; border-radius:0 0 9px 9px; }
+.workbook-card .card-disclosure { min-height:1.65rem; color:#325572; }
+@media (forced-colors:active) {
+  .workbook-card .project-card-cover { border-bottom:1px solid CanvasText; }
+}
 .card-storage summary { cursor:pointer; }
 .card-storage td:nth-child(2),.card-storage td:nth-child(3) { white-space:nowrap; }
 @media (max-width:650px) {

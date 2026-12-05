@@ -35,6 +35,7 @@ class ProgressSidebar extends HTMLElement {
     }
     const home = this.getAttribute('home') || '';
     const icons = {
+      headphones: '<path d="M3.5 14v-2a8.5 8.5 0 0 1 17 0v2"/><rect x="3" y="12" width="4.5" height="8" rx="2" fill="currentColor" stroke="none"/><rect x="16.5" y="12" width="4.5" height="8" rx="2" fill="currentColor" stroke="none"/>',
       layers: '<path d="m3 7 9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4"/>',
       grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
       database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',
@@ -52,7 +53,7 @@ class ProgressSidebar extends HTMLElement {
     const primary = [
       ['工作台', '/#overview', 'grid'], ['数据管理', '/#data-platform', 'database'],
       ['团队进度', '#team', 'chart'], ['文献管理', '/#papers/discover', 'book'],
-      ['服务器资源', '/#servers', 'server'], ['原点文档', '/#documents', 'file'],
+      ['服务器资源', '/#servers', 'server'], ['文档中心', '/#documents', 'file'],
     ];
     const views = [
       ['team', '进度总览', 'layers'], ['notebooks', '实验记录本', 'book'], ['research', '成果管理', 'chart'],
@@ -61,7 +62,7 @@ class ProgressSidebar extends HTMLElement {
     this.innerHTML = `
       <aside class="sidebar" aria-label="主导航">
         <a class="brand" id="registry-link" href="/" aria-label="科研工作台首页">
-          <span class="brand-mark">${icon('layers')}</span><span>科研工作台<span class="brand-sub">SOUNEX LAB</span></span>
+          <span class="brand-mark">${icon('headphones')}</span><span>SOUNEX LAB</span>
         </a>
         <form class="sidebar-search" role="search" aria-label="搜索团队项目">
           <button type="submit" aria-label="搜索项目">${icon('search')}</button>

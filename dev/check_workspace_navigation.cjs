@@ -9,7 +9,7 @@ const entries = [
   {name: '团队进度', hash: '#progress/team', frame: '团队进度', content: '#view-team'},
   {name: '文献管理', hash: '#papers/discover', frame: '文献管理', content: '#discovery-view'},
   {name: '服务器资源', hash: '#servers', content: '#servers'},
-  {name: '原点文档', hash: '#documents', content: '#documents'},
+  {name: '文档中心', hash: '#documents', landing: '#documents/wwm-wiki', content: '#documents'},
 ];
 
 async function checkAllWorkspaces(browser) {
@@ -21,7 +21,7 @@ async function checkAllWorkspaces(browser) {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents++;
   });
   async function check(entry) {
-    await page.waitForURL(origin + '/' + entry.hash);
+    await page.waitForURL(origin + '/' + (entry.landing || entry.hash));
     await rail.getByRole('link', {name: entry.name, exact: true, current: 'page'}).waitFor();
     assert.equal(await rail.locator('[aria-current="page"]').count(), 1);
     const scope = entry.frame ? page.frameLocator('iframe[title="' + entry.frame + '"]:visible') : page;

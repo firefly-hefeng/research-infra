@@ -8,7 +8,11 @@
 
 PDF 和题录由现有论文库管理，团队 Star、私人标签和分类关系保存在同一个 SQLite 库中。前端无需构建。PDF 文本提取使用 Poppler 的 `pdftotext`。
 
+工作台通过只读的 `GET /papers/api/home`（独立服务为 `/api/home`）获取最多三篇文献。返回的 `items` 只含在库论文的 `id`、`title`、当前团队推荐数 `stars` 和入库时间 `created`。`mode: "recommended"` 表示有团队 Star 且达到近期推荐分值的论文，按衰减后的热度排序。`mode: "recent"` 表示当前没有这样的推荐，改按实际入库时间展示最近文献。空库返回空数组。此接口只查询本地 SQLite。
+
 论文库独立运行，PDF 和 SQLite 位于该服务的 `PAPER_ROOT`；成员从[平台文献管理](https://rmp.wuwangwo.top/papers/)进入。
+
+`/api/home` 的 `week` 覆盖上海时间本周一零点至请求时刻，`id` 为 ISO 周号。`new_count` 统计当前可见馆藏中 `papers.created` 落在本周的不同论文；可见记录缺少可解析的入库时间时返回 `null`。`recommended_count` 统计至少有一位成员在本周首次点过 Star 且当前仍在推荐的不同论文。多人推荐同一篇只计一篇；撤销后排除，当周再次启用沿用首次 Star 的时间。往周已点过的 Star 本周重新启用，仍归首次推荐所在周。空库两个计数均为 0。
 
 ## 启动与使用
 

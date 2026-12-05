@@ -3,7 +3,7 @@
 import json
 from dataset_cards import enrich_cards
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -336,6 +336,36 @@ def feishu_live_cards(snapshot, override, classifications):
         item["source_url"] = snapshot["url"] + "&" + urlencode({"record": record_id})
         items.append(item)
     return items
+
+
+def _resource_timestamp(value):
+    if not isinstance(value, str) or not re.match(r"^\d{4}-\d{2}-\d{2}(?:$|[T ])", value):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if len(value) == 10:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp() if parsed.tzinfo is not None else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def recent_library(payload):
+    """Project recent card reviews and source observations from the visible catalog."""
+    dated = []
+    for item in payload["items"]:
+        if item.get("kind") not in ("dataset", "model") or not item.get("id") or not item.get("title"):
+            continue
+        latest = None
+        for kind, when in (("reviewed", (item.get("card") or {}).get("reviewed_at")), ("observed", item.get("observed_at"))):
+            stamp = _resource_timestamp(when)
+            if stamp is not None and (latest is None or stamp > latest[0]):
+                latest = stamp, kind, when
+        if latest is not None:
+            stamp, kind, when = latest
+            dated.append((stamp, {"id": item["id"], "title": item["title"], "when": when, "date_kind": kind}))
+    dated.sort(key=lambda pair: (-pair[0], pair[1]["id"]))
+    return {"items": [row for _, row in dated[:2]]}
 
 
 def library_payload(data_root, *, ledger_override=None):

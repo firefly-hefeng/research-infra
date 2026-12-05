@@ -22,7 +22,7 @@ ssh -N -L 18772:127.0.0.1:8772 成员账号@101.132.97.146
 | 方法、指标、对照与证据 | `direction_methods(direction="")` |
 | 数据与模型目录、登记详情 | `data_storage(registry_id="")` |
 | 服务器快照与周/月算力报告 | `compute_resources(view="snapshot")`；报告用 `view="reports", kind="week", start="YYYY-MM-DD"` |
-| 原点文档索引与可读正文 | `workspace_documents(document_id="")` |
+| 文档中心索引与可读正文 | `workspace_documents(document_id="")` |
 | 论文目录检索 | `paper_catalog(query="", limit=10)` 或 `paper_catalog(paper_id="<64位ID>")` |
 | 文献主题与署名关系 | `paper_graph(paper_id="")` |
 | 已有实验记录 | `research_experiments(experiment_id="")` |

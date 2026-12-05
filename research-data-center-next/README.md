@@ -15,12 +15,12 @@ python -m unittest discover -s tests -v
 python tools/check_docs.py
 ```
 
-Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-status.md)，再从 `/api/agent/manifest` 发现接口。普通网页和业务 API 使用飞书登录，无成员自助 Agent token；无法访问浏览器时可在首页 Agent 区下载上下文。服务器 Agent 使用[回环统一 MCP](docs/platform-mcp.md)，个人电脑经 SSH 隧道连接十个只读工具。日常读 `/api/platform/library` 和 `/api/workspace-docs`，需要底层证据时读取 `/api/resource-mapping/{registry_id}`。首页复用 `/progress/api/progress-digest` 展示近期团队与全员动态进展，展开后回查来源。旧 MCP 方案见[归档索引](docs/archive/README.md)，不作为部署依据。
+Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-status.md)，再从 `/api/agent/manifest` 发现接口。普通网页和业务 API 使用飞书登录，无成员自助 Agent token；无法访问浏览器时可在首页 Agent 区下载上下文。服务器 Agent 使用[回环统一 MCP](docs/platform-mcp.md)，个人电脑经 SSH 隧道连接十个只读工具。日常读 `/api/platform/library` 和 `/api/workspace-docs`，需要底层证据时读取 `/api/resource-mapping/{registry_id}`。首页团队进度卡复用 `/progress/api/progress-digest` 中已生成的综述，点击可到团队进度查阅。旧 MCP 方案见[归档索引](docs/archive/README.md)，不作为部署依据。
 
 ## 维护入口
 
 - 资料分类和描述见 [data/README.md](data/README.md)。飞书查看权限和增量刷新见[飞书台账刷新](docs/feishu-library-sync.md)。
-- 门户首页的“成果管理”进入[团队成果总览](/progress/#research)。研究方向、项目归属、证据及报告由进度模块按版本维护；旧门户清册仍可按原接口查询。资料原件的接收见[现有入库协议](docs/agent-protocol.md)，审阅版构建方式见[进度模块说明](../research-progress-next/README.md)。
+- 从团队进度进入[团队成果总览](/progress/#research)。研究方向、项目归属、证据及报告由进度模块按版本维护；旧门户清册仍可按原接口查询。资料原件的接收见[现有入库协议](docs/agent-protocol.md)，审阅版构建方式见[进度模块说明](../research-progress-next/README.md)。
 - 成员工作区和成员共享区的普通新文件默认可互读。持续维护与实机测试见[新建文献长期互读](experiments/2026-11-23-new-document-readability.md)。
 - 服务器资源页在 `/#servers`。实时账号表由 `static/gpu-accounts.js` 从逐卡进程快照汇总，`compute_history.py` 生成按服务器和账号统计的周报与月报。采样口径见[算力历史与报表](docs/portal-history.md#算力历史与报表)。
 - 运维读取[部署与恢复](deploy/SHARED-MANAGEMENT-OPERATIONS.md)、[监控细节及历史说明](docs/portal-history.md)。活跃 SQLite 在本机磁盘，服务继续绑定回环地址。

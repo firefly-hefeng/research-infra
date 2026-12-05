@@ -16,6 +16,16 @@ from test_library import pdf_bytes
 
 
 class HTTPTests(unittest.TestCase):
+    def test_home_summary_is_small_and_requires_the_catalog_session(self):
+        self.assertEqual(self.request('/api/home', auth=False)[0], 401)
+        status, body, _ = self.request('/api/home')
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual((payload['mode'], payload['items']), ('recent', []))
+        self.assertRegex(payload['week']['id'], r'^\d{4}-W\d{2}$')
+        self.assertEqual((payload['week']['new_count'], payload['week']['recommended_count']), (0, 0))
+        self.assertNotEqual(self.request('/api/home', method='POST', body={})[0], 200)
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
