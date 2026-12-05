@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 
 BASE = Path(__file__).resolve().parent
+SHARED = Path('/opt/research-workflow')
 
 
 def sha(raw):
@@ -60,9 +61,54 @@ def owned_link(path, store):
     try:
         target = path.resolve()
         relative = target.relative_to(store / 'releases')
-        return (store / 'releases' / relative.parts[0] / '.workflow-install.json').is_file()
+        return bool(relative.parts) and (store / 'releases' / relative.parts[0] / '.workflow-install.json').is_file()
     except (ValueError, OSError):
         return False
+
+
+def shared_links(home, root, names, clients, check=False):
+    """Run as the member, never as root against another user's home."""
+    home, root = Path(home).resolve(), Path(root)
+    store = home / '.local/share/research-workflow'
+    destinations = [(home/('.'+client)/'skills'/name,
+                     root if name=='research-workflow' else root/'stages'/name)
+                    for client in clients for name in names]
+    def preflight():
+        for path, target in destinations:
+            same = path.is_symlink() and os.readlink(path)==str(target)
+            if os.path.lexists(path) and not same and not owned_link(path,store):
+                raise ValueError('已有同名 Skill，保留原文件并停止: '+str(path))
+            parent = path.parent
+            while not os.path.lexists(parent):
+                parent = parent.parent
+            if not parent.is_dir() or not os.access(parent,os.W_OK | os.X_OK):
+                raise ValueError('发现目录不可写: '+str(parent))
+    preflight()
+    if not check:
+        store.mkdir(parents=True,exist_ok=True)
+        with (store/'install.lock').open('a') as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX)
+            preflight()
+            for path, target in destinations:
+                path.parent.mkdir(parents=True,exist_ok=True)
+                if path.is_symlink() and os.readlink(path)==str(target):
+                    continue
+                temp = path.with_name('.'+path.name+'.install-'+str(os.getpid()))
+                temp.symlink_to(target,target_is_directory=True)
+                try:
+                    os.replace(temp,path)
+                finally:
+                    if temp.is_symlink():
+                        temp.unlink()
+    return dict(root=str(root),skills=names,clients=clients,links=len(destinations),
+                mode='shared',checked_only=check,existing_lab_mlflow='untouched')
+
+
+def verify_tree(root, contents):
+    existing = {p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*')
+                if p.is_file() and '__pycache__' not in p.parts}
+    if existing != contents or any(p.is_symlink() for p in root.rglob('*')):
+        raise ValueError('已安装版本被修改，保留原文件并停止')
 
 
 def install(archive, expected, home, clients):
@@ -88,10 +134,7 @@ def install(archive, expected, home, clients):
             if os.path.lexists(path) and not owned_link(path,store):
                 raise ValueError('安装期间出现同名 Skill: '+str(path))
         if release.exists():
-            existing = {p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*')
-                        if p.is_file() and '__pycache__' not in p.parts}
-            if existing != contents or any(p.is_symlink() for p in root.rglob('*')):
-                raise ValueError('已安装版本被修改，保留原文件并停止')
+            verify_tree(root,contents)
         else:
             release.parent.mkdir(parents=True,exist_ok=True)
             temp = Path(tempfile.mkdtemp(prefix='.install-',dir=release.parent))
@@ -139,7 +182,17 @@ def main():
             if relative.is_absolute() or '..' in relative.parts:
                 raise ValueError('发行路径无效')
             archive,expected = BASE/str(relative),release['sha256']
-        result = install(archive,expected,Path.home(),['codex','agents','claude'] if args.client=='all' else [args.client])
+        clients = ['codex','agents','claude'] if args.client=='all' else [args.client]
+        if not args.archive and SHARED.is_symlink():
+            contents,manifest,names = package(archive,expected)
+            marker = json.loads((SHARED.resolve().parent/'.workflow-install.json').read_text())
+            if marker.get('sha256')!=expected:
+                raise ValueError('服务器统一版本与共享发行不一致，请维护者先完成部署')
+            verify_tree(SHARED,contents)
+            result = shared_links(Path.home(),SHARED,names,clients)
+            result.update(version=manifest['version'],sha256=expected)
+        else:
+            result = install(archive,expected,Path.home(),clients)
         print(json.dumps(result,ensure_ascii=False,indent=2))
         print('安装完成。下一轮对话加载 Skill；若当前 Agent 未刷新列表，请重新打开会话。')
     except (OSError,ValueError,KeyError,zipfile.BadZipFile) as exc:

@@ -1,18 +1,28 @@
 # 科研工作流 Skill：安装与使用
 
-在 **101 或 47 服务器上，用自己的 Linux 账号**执行：
+101、47 采用与 `lab-mlflow` 相同的团队安装方式：完整包统一放在 `/opt/research-workflow`，维护者为成员账号配置 Agent 发现入口。**已配置账号可直接在服务器上的 Agent 会话中说：**
+
+> 使用 research-workflow，检查这个项目是否可以启动训练。
+
+总入口和十个阶段都可以单独调用；若当前会话尚未发现，重新打开会话。安装不会自动启动训练或改变成员权限。
+
+需要补装入口、修复本人发现链接，或尚未加入统一部署时，在 **101 或 47 服务器上，用自己的 Linux 账号**执行：
 
 ```sh
 python3 /data/share/tools/research-workflow/install.py
 ```
 
-无需 sudo 或模型密钥。安装器从团队共享目录读取已校验发行，为当前账号安装 `research-workflow` 总入口和 10 个阶段，接入 `~/.codex/skills`、`~/.agents/skills`、`~/.claude/skills`。下一轮对话即可加载；如果当前 Agent 没有刷新列表，重新打开会话。实际模型由 Agent 自身配置决定。
+无需 sudo 或模型密钥。安装器校验团队发行；存在同版中央安装时，只补齐当前账号的 `~/.codex/skills`、`~/.agents/skills`、`~/.claude/skills` 入口，不重复复制包。没有中央安装时使用个人版本目录。实际模型由 Agent 自身配置决定。
 
 只使用一种 Agent 可加 `--client codex`、`--client agents` 或 `--client claude`。其他支持本地 Skill 的 Agent 可直接读取安装结果中 `root/SKILL.md`。
 
 ## 安装位置与更新
 
-完整包在 `~/.local/share/research-workflow/releases/<发行摘要>/research-workflow/`，各 Agent 发现目录中是软链接。再次运行同一命令即可更新到团队当前版本，旧发行保留。同版重复安装不重复复制，已有 `/opt/lab-mlflow` 和个人 `lab-mlflow` 保持不变。
+中央入口 `/opt/research-workflow` 指向 `/opt/research-workflow-releases/<发行摘要>/research-workflow/`。文件由维护者管理，成员可读；各 Agent 目录内是指向中央入口的软链接。维护者更新中央版本后，成员重新加载 Skill 即可使用，旧发行仍保留。
+
+个人离线安装的完整包在 `~/.local/share/research-workflow/releases/<发行摘要>/research-workflow/`。迁入中央部署时保留这些旧版本。已有 `/opt/lab-mlflow` 和各账号的 `lab-mlflow` 入口保持不变。
+
+安装日志若提示中央版本与共享发行不一致，请维护者完成两节点部署，不会悄悄复制另一个版本。新账号如果使用系统 `/etc/skel` 模板创建，会继承入口；通过其他方式创建账号时运行上述命令即可补齐。
 
 已有同名个人 Skill、安装包摘要不匹配或已安装内容被修改时，安装器会停止并说明冲突，不覆盖用户内容。不要编辑发行包；项目配置与报告放在自己的项目下。
 
@@ -26,7 +36,7 @@ python3 /data/share/tools/research-workflow/install.py
 
 模板在安装包的 `assets/project-config.example.json`。填写实际项目目录、项目 ID、成员 ID、Linux 账号、节点、报告位置和业务服务路径。公共数据为 `/data/share/datasets`，模型为 `/data/share/models`，投递区为 `/data/share/incoming`。不要写入密码或模型密钥；训练前还须声明 checkpoint 保存、数量/容量预算、恢复与保留策略。
 
-将下文 `<包目录>` 替换为安装结果中的 `root`：
+团队服务器下文的 `<包目录>` 可直接使用 `/opt/research-workflow`；个人安装则使用安装结果中的 `root`：
 
 ```sh
 python3 <包目录>/scripts/bundle.py validate
