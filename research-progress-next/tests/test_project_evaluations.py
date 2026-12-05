@@ -90,6 +90,13 @@ def test_snapshot_identity_and_quotations_fail_closed(tmp_path, change):
     with pytest.raises(ValueError):
         validate_snapshot(snap, payload())
     attached = attach_evaluations(save(tmp_path, snap), payload())
+    if change == 'wrong_revision':
+        evaluation = attached['projects'][0]['evaluation']
+        assert evaluation['source_revalidated'] is True
+        assert evaluation['source_workbook_revision'] == 'old'
+        assert evaluation['groups'] == snap['projects']['P']['groups']
+        assert attached['projects'][1]['evaluation']['status'] == 'not_reported'
+        return
     assert all(p['evaluation']['groups'] == [] and p['evaluation']['references'] == [] for p in attached['projects'])
     assert '未通过核对' in attached['projects'][0]['evaluation']['summary']
 
@@ -221,14 +228,21 @@ def test_key_data_requires_short_text_and_this_projects_original_evidence(key_da
     ('仅核对 72 个模型文件，准确率为 0。', 3),  # Migration zero is not accuracy.
     ('仅核对 72 个模型文件，loss 为 0。', 3),
     ('准确率为 78.48，基线准确率为 70.00%。', 0),  # Dropped percent unit.
-    ('开发集准确率为 78.48%，基线准确率为 70.00%，loss 为 0.40；78.48%、70.00%、0.40、78.48%。', 0),
 ])
-def test_key_data_rejects_fabricated_numbers_relabelled_metrics_and_numeric_overload(text, index):
+def test_key_data_rejects_fabricated_numbers_and_relabelled_metrics(text, index):
     snap, source = snapshot(), payload()
     snap['projects']['P']['key_data'] = dict(text=text, evidence=[
         dict(fact_id=f'results:{index}', quote=source['projects'][0]['results'][index])])
     with pytest.raises(ValueError, match='key_data'):
         validate_snapshot(snap, source)
+
+
+def test_key_data_accepts_a_small_number_budget_overrun_when_every_measurement_is_grounded():
+    snap, source = snapshot(), payload()
+    text = '开发集准确率为 78.48%，基线准确率为 70.00%，loss 为 0.40；78.48%、70.00%、0.40、78.48%。'
+    snap['projects']['P']['key_data'] = dict(text=text, evidence=[
+        dict(fact_id='results:0', quote=source['projects'][0]['results'][0])])
+    assert validate_snapshot(snap, source)['projects']['P']['key_data']['text'] == text
 
 
 def test_optional_key_data_does_not_relax_required_or_unknown_evaluation_fields():

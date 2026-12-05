@@ -191,7 +191,7 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 `GET /progress/api/team/project-cards` 返回工作簿的 SHA-256 版本及项目清单。图片地址绑定同版工作簿及图片内容。图表使用 SVG，精确值以表格呈现，PNG/JPEG 原图随工作簿保存。已发布旧版工作簿仍支持读取明确归并的题项，运行刷新后即可获得完整卡片。后台读取和更新由 `project_card_inventory.py`、`project_cards.py` 和 `project_card_edition.py` 负责。
 
-目录卡优先显示 `abstract.text`，说明实验为何开展、使用何种数据与方法、同条件基线和量化结果，并保留局限。卡内同时读取节点资源快照，显示各节点已测容量、扫描日期和缺测范围，不跨节点加总共享盘，也不把历史归档包大小当作当前占用。详情 `article.overview` 写项目研究摘要，`progress` 写当前判断与关键限制，`next_step` 写已有依据的下一步验证，后两项合并呈现。主要结果与完整结果页共用 `evaluation.groups` 的原值，代表评测选择不按历史最高分排序。当前材料未提供的数据明确标记缺失，不能补成 0，工程验收与临床效果分别解释。旧版无摘要时兼容原 `reading`。`state/project-card-reading-choices/` 为每个项目保存一份通过校验的中间结果，指纹绑定提示词、模型设置和输入事实。批次中允许明确记录的项目级降级，但网页始终只读完整发布版；缓存读取也重新校验，`--force` 会跳过缓存。新版 `editor_version=11` 要求新生成稿同时包含 `abstract / article`，并以整个项目的研究内容组织介绍，事实输入纳入完整实验条件与已关联的非空指标；数字允许去除末尾零、千分位逗号、百分号空格、明确计数的中阿拉伯数字互换和按显示精度舍入，重复值不重复占用数字篇幅预算，单位、正负号、指标名称和原文依据分别核对，不能把其他测量值改称准确率或 loss。迁移最大误差遗漏引用时可补齐本项目对应结果依据；模型效果指标的引用由 Agent 修正，避免跨实验借数。旧版工作簿新增结果工作表时使用未占用的组件编号，保留已有表格与手工内容。
+目录卡优先显示 `abstract.text`，说明实验为何开展、使用何种数据与方法、同条件基线和量化结果，并保留局限。卡内同时读取节点资源快照，显示各节点已测容量、扫描日期和缺测范围，不跨节点加总共享盘，也不把历史归档包大小当作当前占用。详情 `article.overview` 写项目研究摘要，`progress` 写当前判断与关键限制，`next_step` 写已有依据的下一步验证，后两项合并呈现。主要结果与完整结果页共用 `evaluation.groups` 的原值，代表评测选择不按历史最高分排序。当前材料未提供的数据明确标记缺失，不能补成 0，工程验收与临床效果分别解释。旧版无摘要时兼容原 `reading`。`state/project-card-reading-choices/` 为每个项目保存一份通过校验的中间结果，指纹绑定提示词、模型设置和输入事实。批次中允许明确记录的项目级降级，但网页始终只读完整发布版；缓存读取也重新校验，`--force` 会跳过缓存。新版 `editor_version=12` 要求新生成稿同时包含 `abstract / article`，并以整个项目的研究内容组织介绍，事实输入纳入完整实验条件与已关联的非空指标；数字允许去除末尾零、千分位逗号、百分号空格、明确计数的中阿拉伯数字互换和按显示精度舍入，重复值不重复占用数字篇幅预算，单位、正负号、指标名称和原文依据分别核对，不能把其他测量值改称准确率或 loss。迁移最大误差遗漏引用时可补齐本项目对应结果依据；模型效果指标的引用由 Agent 修正，避免跨实验借数。旧版工作簿新增结果工作表时使用未占用的组件编号，保留已有表格与手工内容。
 
 对新录入的训练或探索实验，在运行目录的 `run-manifest.json` 填写稳定的 `experiment_id`，可补充 `experiment_name`、`experiment_type`（`training` 或 `exploration`）、`run_id` 和 `protocol`。历史记录可通过已有实验登记关联。一个实验多次运行计为一项；只有输出目录时计入扫描范围，实验类型缺乏依据时显示「待核实」。文件修改日期单独用于采集记录。
 
@@ -199,7 +199,7 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 服务器启用 `deploy/research-project-cards.service` 和同名 `.timer`，北京时间 **2026-12-05 04:00** 首次执行，此后严格每三天的 04:00 重新生成项目卡片，后续日期为 12 月 8 日、11 日等，跨月不重置。timer 每天 04:00 唤醒，`deploy/refresh-project-cards-scheduled.py` 按固定起点计算到期日；非到期日直接退出。实际执行使用 `refresh-project-cards --mode api --force`，同时绕过整版、正文和原文选择缓存，即使材料未变化也重新调用服务器模型。
 
-整批模型整理共享 40 分钟预算，接近服务限时会停止新请求并逐项目降级，留出发布时间，避免无限重试。每项目诊断分别写入 `state/project-card-source-diagnostics/` 和 `state/project-card-generation-diagnostics/`，最多记录四次失败，不保存模型思考过程或凭据；整批发布回执在 `state/project-card-generation-status.json`，明确列出新生成数及降级项目。API 的项目 `generation.status` 区分 `generated / cached / previous / source_only`，保留旧稿不代表本轮重新生成。
+整批模型整理共享 40 分钟预算，接近服务限时会停止新请求并逐项目降级，留出发布时间，避免无限重试。每项目诊断分别写入 `state/project-card-source-diagnostics/` 和 `state/project-card-generation-diagnostics/`，最多记录四次失败，不保存模型思考过程或凭据；整批发布回执在 `state/project-card-generation-status.json`，明确列出新生成数及降级项目。工作簿换版后，既有评测索引按同项目原句重新匹配事实编号并逐项目完整校验，数值、单位与条件不改；通过的图表继续展示并标出 `source_revalidated`，失败只隐藏对应项目，原评测文件不覆盖。API 的项目 `generation.status` 区分 `generated / cached / previous / source_only`，保留旧稿不代表本轮重新生成。
 
 调度由服务器 systemd 执行，不依赖个人电脑。允许任务在 04 点内稍晚启动；`Persistent=false`，重启错过后不在白天补跑。可用 `.venv/bin/python deploy/refresh-project-cards-scheduled.py --config config.server.json --status` 只读查询下次实际生成时间。飞书快照仍按上面的导出和安装步骤更新，节点扫盘及快照导入任务保持各自周期。服务读取私有配置和凭据，产物保存在原有进度服务的状态目录。
 

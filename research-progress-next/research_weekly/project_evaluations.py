@@ -357,12 +357,84 @@ def _load(path):
     return json.loads(read_text(path, 8 * 1024 * 1024), object_pairs_hook=unique)
 
 
+def _rebind_evaluation(evaluation, facts):
+    """Only relocate exact quotations inside this project's current source facts."""
+    rebound = deepcopy(evaluation)
+    if not isinstance(rebound, dict) or not isinstance(rebound.get('groups'), list):
+        raise ValueError('evaluation：评估结构无效')
+    containers = list(rebound['groups'])
+    if 'key_data' in rebound:
+        containers.append(rebound['key_data'])
+    for container in containers:
+        if not isinstance(container, dict) or not isinstance(container.get('evidence'), list):
+            raise ValueError('evaluation：事实依据格式无效')
+        seen = set()
+        for item in container['evidence']:
+            if not isinstance(item, dict) or set(item) != {'fact_id', 'quote'}:
+                raise ValueError('evaluation：事实依据格式无效')
+            identity, quote = item['fact_id'], item['quote']
+            if (not isinstance(identity, str) or identity in seen
+                    or not isinstance(quote, str) or len(quote.strip()) < 4):
+                raise ValueError('evaluation：引文格式无效或重复')
+            seen.add(identity)
+            if identity in facts and quote in facts[identity]:
+                continue
+            matches = [key for key, fact in facts.items() if quote in fact]
+            if len(matches) != 1:
+                raise ValueError('evaluation：旧引文在当前项目中缺失或无法唯一定位')
+            item['fact_id'] = matches[0]
+    return rebound
+
+
+def _revalidate_changed_workbook(snapshot, payload):
+    """Read-only migration, with full metric validation separately per project.
+
+    Changing the revision is permitted only for this temporary validation copy.
+    Stored reviewed values, units, conditions and quotations are never rewritten.
+    """
+    if (not isinstance(snapshot, dict) or not isinstance(snapshot.get('projects'), dict)
+            or not isinstance(payload, dict) or not isinstance(payload.get('revision'), str)
+            or not payload['revision']):
+        raise ValueError('evaluation：快照或工作簿格式无效')
+    # Validate the original envelope instead of treating a revision mismatch as
+    # permission to ignore schema/unknown-field errors. Individual entries are
+    # validated below so a stale project's quotation cannot erase every chart.
+    validate_snapshot({**snapshot, 'projects': {}},
+                      {**payload, 'revision': snapshot.get('workbook_revision')})
+    projects = {project['id']: project for project in payload['projects']}
+    if set(snapshot['projects']) - set(projects):
+        raise ValueError('evaluation：项目编号未知')
+    clean = {key: deepcopy(value) for key, value in snapshot.items() if key != 'projects'}
+    clean.update(workbook_revision=payload['revision'], projects={})
+    for pid, evaluation in snapshot['projects'].items():
+        overview, results = _candidates(projects[pid])
+        facts = _reading_facts(projects[pid], overview, results)
+        try:
+            rebound = _rebind_evaluation(evaluation, facts)
+            single = {key: deepcopy(value) for key, value in clean.items() if key != 'projects'}
+            single['projects'] = {pid: rebound}
+            entry = validate_snapshot(single, payload)['projects'][pid]
+        except (ValueError, KeyError, TypeError, OverflowError):
+            entry = dict(schema_version=1, status='not_reported',
+                         summary='该项目的既有评估未通过当前资料复核，暂不展示旧指标与图表。',
+                         groups=[], references=[], source_revalidated=False)
+        else:
+            entry['source_revalidated'] = True
+        entry['source_workbook_revision'] = snapshot['workbook_revision']
+        clean['projects'][pid] = entry
+    return clean
+
+
 def attach_evaluations(cfg, payload):
     """Attach before prose editions so fact IDs retain their raw workbook meaning."""
     result = deepcopy(payload)
     message = '尚未登记可核对的项目级评估，待补充数据集、测试条件与实测指标。'
     try:
-        data = validate_snapshot(_load(child(cfg['roots']['state'], FILENAME)), payload)
+        snapshot = _load(child(cfg['roots']['state'], FILENAME))
+        if isinstance(snapshot, dict) and snapshot.get('workbook_revision') != payload.get('revision'):
+            data = _revalidate_changed_workbook(snapshot, payload)
+        else:
+            data = validate_snapshot(snapshot, payload)
     except FileNotFoundError:
         data = {'projects': {}}
     except (OSError, ValueError, KeyError, TypeError, OverflowError):

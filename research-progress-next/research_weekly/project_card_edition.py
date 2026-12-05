@@ -205,7 +205,7 @@ def _validate_claim_text(text, quotes, label, *, max_numbers):
                          f"新增数字={sorted(added_numbers)}；引文允许数字={sorted(allowed_numbers)}")
     if re.search(r"https?://|/(?:data|home|Users|tmp)/|api[_-]?key", text, re.I):
         raise ValueError(f"{label}：通俗说明包含无关链接或路径")
-    if (re.search(r"语音转写文本|转写模型|转录文本", text)
+    if (re.search(r"转写|转录", text)
             and not re.search(r"转写|转录|\bASR\b", original, re.I)):
         raise ValueError(f"{label}：引用只说明声音特征，未记载转写文本或转写模型；不能由 Whisper 名称推断实验使用转写文本")
     # A missing administrative link/field is not a scientific caveat. Require a
@@ -250,8 +250,11 @@ def _validate_quantitative_claims(text, quotes, label):
         source_values.update(value for _, value in re.findall(comparison, original, re.I))
         if any(not _number_supported(number, source_values) for number in claims):
             raise ValueError(f"{label}：数值与指标名称在引用事实中不匹配，不能把缺失指标或其他测量值写成准确率或 loss")
-    if re.search(r"显著(?:优于|提升|改善|降低)|统计显著", text) and not re.search(r"显著|[pP]\s*[<＝=]", original):
-        raise ValueError(f"{label}：原文未记录显著性检验，不得补写统计显著结论")
+    if not re.search(r"显著|[pP]\s*[<＝=]", original):
+        for match in re.finditer(r"显著(?:优于|提升|改善|降低)|统计显著", text):
+            prefix = re.split(r"[。；，,]", text[:match.start()])[-1][-16:]
+            if not re.search(r"不能|不得|无法|尚不能|未|没有|不支持|不宣称", prefix):
+                raise ValueError(f"{label}：原文未记录显著性检验，不得补写统计显著结论")
 
 
 def _validate_abstract(item, facts):
@@ -686,7 +689,7 @@ def refresh_cards(cfg, *, mode=None, force=False):
         edition_path = _edition_path(cfg, revision)
         cached = json.loads(read_text(edition_path, 8 * 1024 * 1024)) if edition_path.exists() else {}
         # Bump when changing the selector prompt or candidate ordering.
-        identity = {"revision": revision, "mode": mode, "editor_version": 11}
+        identity = {"revision": revision, "mode": mode, "editor_version": 12}
         if mode == "api":
             settings = project_card_settings(cfg)
             identity["provider"] = sha256(json.dumps([settings.get(k) for k in (

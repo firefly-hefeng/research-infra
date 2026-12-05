@@ -114,7 +114,7 @@ def test_repeated_sourced_numbers_count_once_for_readability_budget():
 def test_whisper_name_does_not_prove_transcription_was_used():
     from research_weekly.project_card_edition import _validate_claim_text
     with pytest.raises(ValueError, match='不能由 Whisper'):
-        _validate_claim_text('加入语音转写文本改善分类效果。', ['Whisper + 声学特征改善分类效果。'], 'abstract', max_numbers=12)
+        _validate_claim_text('加入自动转写文字改善分类效果。', ['Whisper + 声学特征改善分类效果。'], 'abstract', max_numbers=12)
     _validate_claim_text('加入语音转写文本改善分类效果。', ['加入语音转写文本改善分类效果。'], 'abstract', max_numbers=12)
 
 
@@ -129,3 +129,11 @@ def test_adjacent_baseline_inherits_explicit_metric_without_relabelling():
 def test_ordinary_chinese_prose_does_not_join_model_version_numbers():
     from research_weekly.project_card_edition import _measured_numbers
     assert '72' not in _measured_numbers('Pengi A7两个编码器组合输出。')
+
+
+def test_denied_significance_is_a_valid_limitation():
+    from research_weekly.project_card_edition import _validate_quantitative_claims
+    source = ['两个方法的数值不同，但缺少差值的配对区间。']
+    _validate_quantitative_claims('不能宣称统计显著。', source, 'article.progress')
+    with pytest.raises(ValueError, match='显著'):
+        _validate_quantitative_claims('不能宣称统计显著，但显著优于基线。', source, 'article.progress')
