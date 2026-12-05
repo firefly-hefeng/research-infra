@@ -51,3 +51,61 @@ def test_brief_clinical_qualification_preserved_without_a_checklist():
 def test_f1_name_is_not_a_source_for_value_one():
     with pytest.raises(ValueError, match="原文以外的数字"):
         validate("训练loss为1。", "Macro-F1为0.691。")
+
+
+def test_chinese_counts_ground_s20_and_bundle_summaries():
+    validate("7条构造输入的最大误差为0。", "七条构造输入的最大误差为0。")
+    validate("6包与5模块通过检查。", "六包与五模块通过检查。")
+    validate("完成12项检查。", "完成十二项检查。")
+    assert publication._measured_numbers("同一批录音和一条验证思路，双编码器Whisper。") == []
+    with pytest.raises(ValueError, match="原文以外的数字"):
+        validate("8条构造输入。", "七条构造输入。")
+
+
+def test_confusion_matrix_counts_need_no_whitespace():
+    source = "TP69/FN79/TN33/FP3；该子集参与校准，不能视为独立外部测试。"
+    validate("漏掉79条阳性录音，该子集参与校准。", source)
+    assert publication._measured_numbers("TP69/FN79/TN33/FP3", signed=True) == ["69", "79", "33", "3"]
+
+
+@pytest.mark.parametrize("separator", ["-", "–", "—", " - "])
+def test_interval_dash_is_not_a_negative_endpoint(separator):
+    validate(f"区间0.11498{separator}0.12551。", "区间[0.11498,0.12551]。")
+    validate("区间[0.11498,0.12551]。", f"区间0.11498{separator}0.12551。")
+
+
+@pytest.mark.parametrize("source", ["增益=-0.0105。", "区间[-0.0105,-0.0205]。", "delta-0.0105。"])
+def test_negative_sign_still_cannot_disappear(source):
+    with pytest.raises(ValueError, match="数值符号"):
+        validate("增益为0.0105。", source)
+
+
+def test_questionnaire_id_is_not_a_negative_count():
+    assert publication._measured_numbers("PHQ-9；增益=-0.2", signed=True) == ["9", "-0.2"]
+
+
+@pytest.mark.parametrize("text,source", [
+    ("共2065条录音。", "共2,065条录音。"),
+    ("共2,065条录音。", "共2065条录音。"),
+    ("总值为12345.67。", "总值为12,345.67。"),
+    ("总值为1234567。", "总值为1,234,567。"),
+    ("差值为-2065。", "差值为-2,065。"),
+])
+def test_thousands_separator_preserves_numeric_value(text, source):
+    validate(text, source)
+
+
+@pytest.mark.parametrize("source,expected", [
+    ("列表1,2,3。", ["1", "2", "3"]),
+    ("区间[0,1]。", ["0", "1"]),
+    ("值[1,234,5]。", ["1", "234", "5"]),
+    ("值12,34。", ["12", "34"]),
+    ("值1234,567。", ["1234", "567"]),
+])
+def test_lists_and_invalid_groups_are_not_thousands(source, expected):
+    assert publication._measured_numbers(source) == expected
+
+
+def test_repeated_sourced_numbers_count_once_for_readability_budget():
+    from research_weekly.project_card_edition import _validate_claim_text
+    _validate_claim_text('结果0.5，复核仍为0.5。', ['结果0.5，复核仍为0.5。'], 'abstract', max_numbers=1)

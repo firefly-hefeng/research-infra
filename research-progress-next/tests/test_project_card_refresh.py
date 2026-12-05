@@ -691,7 +691,7 @@ def test_article_allows_sourced_measurements_and_bounded_context():
     item = {'text': body, 'evidence': [{'fact_id': key, 'quote': value} for key, value in facts.items()]}
     assert publication._validate_article({'progress': item}, facts)['progress'] == item
     with pytest.raises(ValueError, match=r'article.progress.*数字过多'):
-        publication._validate_article({'progress': {**item, 'text': body + '重复第0次。' * 6}}, facts)
+        publication._validate_article({'progress': {**item, 'text': body + '另有11 12 13 14 15 16次。'}}, facts)
     with pytest.raises(ValueError, match=r'article.progress.*原文以外的数字'):
         publication._validate_article({'progress': {**item, 'text': '99次比较尚未完成。'}}, facts)
     facts['results:12'] = '另有一项已登记的核对工作。'
@@ -849,7 +849,7 @@ def test_abstract_supports_sourced_numeric_comparison_and_missing_training_metri
 
 @pytest.mark.parametrize('change,error', [
     ({'text': '字' * 701}, '700'),
-    ({'text': '尚未验证，' + '0 ' * 13}, '数字过多'),
+    ({'text': '尚未验证，' + ' '.join(str(i) for i in range(13))}, '数字过多'),
     ({'evidence': []}, '一到十二条'),
     ({'evidence': [{'fact_id': 'results:0', 'quote': '尚未验证0值。'}] * 2}, '重复'),
     ({'evidence': [{'fact_id': 'results:404', 'quote': '尚未验证0值。'}]}, '引文'),

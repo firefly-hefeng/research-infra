@@ -122,10 +122,43 @@ def _measured_numbers(value, *, signed=False):
     value = re.sub(r"(?<![a-z0-9])(?:(?:macro|micro|weighted)[-_ ]?)?F1(?![a-z0-9])",
                    "Fscore", value, flags=re.I)
     value = value.replace("％", "%").replace("−", "-")
+    # Join only complete thousands groups, never a comma-separated list/range.
+    value = re.sub(r"(?<![\d.,])(?:[1-9]\d{0,2})(?:,\d{3})+(?:\.\d+)?(?![\d,]|\.\d)",
+                   lambda match: match.group().replace(",", ""), value)
+    def chinese_count(match):
+        token = match.group(0)
+        # Bare 一 often belongs to prose (同一/一种/一条思路); only normalize
+        # unambiguous counts and multi-character numerals before count units.
+        if token == "一":
+            return token
+        digits = dict(zip("零一二三四五六七八九", range(10)))
+        digits["两"] = 2
+        total, current = 0, 0
+        for char in token:
+            if char in digits:
+                current = digits[char]
+            else:
+                total += (current or 1) * {"十": 10, "百": 100, "千": 1000}[char]
+                current = 0
+        return str(total + current)
+    value = re.sub(r"[零一二两三四五六七八九十百千]+(?=\s*(?:条|个|包|模块|人|段|项|组|例|次|份|位|轮|种))",
+                   chinese_count, value)
+    # A dash joining two endpoints is not the second endpoint's minus sign.
+    # Comma-separated negative endpoints and leading negative values stay signed.
+    value = re.sub(r"(?<=\d)\s*[-–—]\s*(?=[+]?(?:\d|\.\d))", ",", value)
     pattern = r"(?:\d+(?:\.\d+)?|(?<![\d.])\.\d+)(?:\s*[%‰])?"
     if signed:
-        pattern = r"(?<![A-Za-z0-9_.])[+\-]?" + pattern
-    return [re.sub(r"\s+", "", token).lstrip("+") for token in re.findall(pattern, value)]
+        # FN79/TP69 are real counts even without a separating space. A preceding
+        # letter must not hide them, and a matched token must never start midway.
+        pattern = r"(?<![0-9_.])[+\-]?" + pattern
+    tokens = []
+    for match in re.finditer(pattern, value):
+        token = re.sub(r"\s+", "", match.group()).lstrip("+")
+        # Questionnaire/version IDs such as PHQ-9 are not negative counts.
+        if token.startswith("-") and token[1:].isdigit() and match.start() and value[match.start() - 1].isascii() and value[match.start() - 1].isalpha():
+            token = token[1:]
+        tokens.append(token)
+    return tokens
 
 
 def _number_supported(claim, sources):
@@ -162,7 +195,7 @@ def _number_supported(claim, sources):
 
 def _validate_claim_text(text, quotes, label, *, max_numbers):
     original = " ".join(quotes)
-    if len(_measured_numbers(text)) > max_numbers:
+    if len(set(_measured_numbers(text))) > max_numbers:
         raise ValueError(f"{label}：数字过多；正文最多保留{max_numbers}个必要数值，其他指标留在原始结果中，保留比较条件和限制")
     allowed_numbers = set(_measured_numbers(original))
     added_numbers = {number for number in _measured_numbers(text) if not _number_supported(number, allowed_numbers)}
@@ -334,6 +367,14 @@ def _repair_fact_references(reply, facts):
     reply = deepcopy(reply)
     if not isinstance(reply, dict):
         return reply
+    if "abstract" in reply and "article" in reply:
+        # These selectors only order legacy source excerpts. The generated prose
+        # carries its own mandatory fact_ids, so absent selectors mean no reorder.
+        for key in ("overview", "results"):
+            reply.setdefault(key, [])
+            values = reply[key]
+            if isinstance(values, list) and all(type(v) is int and v >= 0 for v in values):
+                reply[key] = list(dict.fromkeys(values))[:2]
     items = [reply.get("abstract")]
     if isinstance(reply.get("article"), dict):
         items.extend(value for key, value in reply["article"].items() if key != "next_step")

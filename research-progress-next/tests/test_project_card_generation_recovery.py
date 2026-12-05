@@ -152,3 +152,12 @@ def test_configuration_error_never_becomes_a_source_only_success(tmp_path, monke
         publication._choose(config(tmp_path), [project()])
     assert len(calls) == 1
     assert not (tmp_path / "project-card-reading-choices").exists()
+
+
+def test_article_only_response_gets_empty_legacy_selectors():
+    facts = {'overview:0': '比较声音中的风险线索。'}
+    raw = {'abstract': {'text': facts['overview:0'], 'fact_ids': ['overview:0']},
+           'article': {'overview': {'text': facts['overview:0'], 'fact_ids': ['overview:0']}}}
+    fixed = publication._repair_fact_references(raw, facts)
+    assert fixed['overview'] == [] and fixed['results'] == []
+    assert fixed['abstract'] == raw['abstract']
