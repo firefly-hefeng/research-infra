@@ -150,3 +150,29 @@ def test_engineering_only_projects_keep_their_actual_scope():
     data = payload(value)
     selected = {"abstract": {"text": "本项目验证模型迁移前后的判断是否一致。"}, "article": {}}
     publication._validate_project_focus(selected, data["facts"])
+
+
+def test_numeric_fact_reference_feedback_identifies_type_and_real_examples():
+    facts = {"research_context:0": "项目的实际问题。", "training_evidence:0": "真实训练记录。"}
+    with pytest.raises(ValueError) as caught:
+        publication._reading_evidence({"overview": {"text": "正文不应出现在错误消息中。", "fact_ids": [1, 2, 11]}},
+                                      facts, namespace="article", max_refs=12)
+    message = str(caught.value)
+    assert "第1项=1(int)" in message and "数字下标仅用于外层overview/results" in message
+    assert '"research_context:0"' in message and '"training_evidence:0"' in message
+    assert "正文不应出现在错误消息中" not in message
+    assert "项目的实际问题" not in message
+    assert len(message) < 2000
+
+
+def test_unknown_duplicate_and_oversized_reference_feedback_is_bounded():
+    facts = {"research_context:0": "项目的实际问题。"}
+    ids = ["research_context:0", "research_context:0", "wrong:3", "x" * 5000]
+    with pytest.raises(ValueError) as caught:
+        publication._reading_evidence({"overview": {"text": "正文", "fact_ids": ids}}, facts, max_refs=2)
+    message = str(caught.value)
+    assert "收到4项" in message and '重复=["research_context:0"]' in message
+    assert '不存在=["wrong:3"' in message
+    assert len(message) < 2000
+    with pytest.raises(ValueError, match="收到str，必须是列表"):
+        publication._reading_evidence({"overview": {"text": "正文", "fact_ids": "research_context:0"}}, facts)

@@ -1,4 +1,5 @@
 """Numeric presentation may vary; scientific claims may not."""
+import re
 import pytest
 
 from research_weekly import project_card_edition as publication
@@ -124,6 +125,32 @@ def test_adjacent_baseline_inherits_explicit_metric_without_relabelling():
                                  ['可变融合的MAE为3.694，固定融合为3.812。'], 'abstract')
     with pytest.raises(ValueError, match='指标名称'):
         _validate_quantitative_claims('基线准确率为0.3。', ['准确率为0.8，基线loss为0.3。'], 'abstract')
+
+
+@pytest.mark.parametrize('phrase', ['从0.540升至0.607', '由0.540提高到0.607',
+                                   '从0.607降至0.540', '由0.607降低至0.540'])
+def test_metric_transition_keeps_both_sourced_endpoints(phrase):
+    source = f'新独立队列宏AUC{phrase}（Δ+0.067，CI [-0.0105,0.1699]），增益区间跨零。'
+    publication._validate_quantitative_claims('新独立队列宏AUC为0.607，基线AUC为0.540。',
+                                              [source], 'article.overview')
+    publication._validate_quantitative_claims(f'新独立队列宏AUC{phrase}。',
+                                              [source], 'article.overview')
+
+
+@pytest.mark.parametrize('value', ['0.067', '-0.0105', '0.1699'])
+def test_metric_transition_does_not_absorb_delta_or_interval(value):
+    source = '新队列宏AUC从0.540升至0.607（Δ+0.067，CI [-0.0105,0.1699]）。'
+    with pytest.raises(ValueError, match=rf'指标=AUC，未匹配数值=.*{re.escape(value)}'):
+        publication._validate_quantitative_claims(f'新队列宏AUC为{value}。', [source], 'article.overview')
+
+
+def test_metric_transition_does_not_cross_other_metric_and_validates_generated_endpoints():
+    with pytest.raises(ValueError, match='指标=AUC，未匹配数值=.*0.607'):
+        publication._validate_quantitative_claims('AUC为0.607。',
+                                                  ['AUC从0.540变化，loss降至0.607。'], 'article.overview')
+    with pytest.raises(ValueError, match='指标=AUC，未匹配数值=.*0.9'):
+        publication._validate_quantitative_claims('AUC从0.540升至0.9。',
+                                                  ['AUC从0.540升至0.607，loss为0.9。'], 'article.overview')
 
 
 def test_ordinary_chinese_prose_does_not_join_model_version_numbers():

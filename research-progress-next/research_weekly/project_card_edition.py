@@ -242,15 +242,15 @@ def _validate_quantitative_claims(text, quotes, label):
     # A number occurring in a file-count or migration check is not evidence for
     # accuracy/loss. Check numeric metric claims separately from the number list.
     metric_groups = (
-        r"(?<!平衡)准确率|accuracy|(?<![a-z])acc(?![a-z])",
-        r"损失(?:值)?|loss", r"(?<![a-z])AUC(?![a-z])",
-        r"(?<![a-z])MAE(?![a-z])|平均绝对误差|平均绝对偏差",
-        r"(?<![a-z])RMSE(?![a-z])|均方根误差",
-        r"平衡准确率|(?<![a-z])BA(?![a-z])",
-        r"敏感度|敏感性|sensitivity|召回率?|recall",
-        r"特异度|特异性|specificity", r"(?<![a-z])F1(?![a-z])",
+        ("准确率", r"(?<!平衡)准确率|accuracy|(?<![a-z])acc(?![a-z])"),
+        ("loss", r"损失(?:值)?|loss"), ("AUC", r"(?<![a-z])AUC(?![a-z])"),
+        ("MAE", r"(?<![a-z])MAE(?![a-z])|平均绝对误差|平均绝对偏差"),
+        ("RMSE", r"(?<![a-z])RMSE(?![a-z])|均方根误差"),
+        ("平衡准确率", r"平衡准确率|(?<![a-z])BA(?![a-z])"),
+        ("敏感度/召回率", r"敏感度|敏感性|sensitivity|召回率?|recall"),
+        ("特异度", r"特异度|特异性|specificity"), ("F1", r"(?<![a-z])F1(?![a-z])"),
     )
-    for pattern in metric_groups:
+    for metric, pattern in metric_groups:
         # Missing-value statements without a numeric value are intentionally legal.
         numeric_claim = rf"(?:{pattern})[\s:=：为是达到了约（）()]*(?:[+]?)([\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)"
         claims = set(re.findall(numeric_claim, text, re.I))
@@ -261,8 +261,18 @@ def _validate_quantitative_claims(text, quotes, label):
         comparison = (numeric_claim + r"[，,]\s*(?:固定融合|可变融合|基线(?:模型|方法)?|对照(?:模型|方法)?|baseline)"
                       r"\s*(?:为|是|[:=：])\s*([\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)")
         source_values.update(value for _, value in re.findall(comparison, original, re.I))
-        if any(not _number_supported(number, source_values) for number in claims):
-            raise ValueError(f"{label}：数值与指标名称在引用事实中不匹配，不能把缺失指标或其他测量值写成准确率或 loss")
+        # "AUC 从 X 升至 Y" gives two values of AUC. Match only the
+        # adjacent endpoints, never a following delta, CI or another metric.
+        endpoint = r"([+\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*[%％‰])?)"
+        transition = (rf"(?:{pattern})[\s:=：]*(?:从|由)\s*" + endpoint
+                      + r"\s*(?:升至|降至|增至|减至|提高到|提高至|降低到|降低至|上升到|下降到|变为|变成|到|至)\s*"
+                      + endpoint)
+        source_values.update(value for pair in re.findall(transition, original, re.I) for value in pair)
+        claims.update(value for pair in re.findall(transition, text, re.I) for value in pair)
+        unmatched = sorted(number for number in claims if not _number_supported(number, source_values))
+        if unmatched:
+            raise ValueError(f"{label}：数值与指标名称在引用事实中不匹配：指标={metric}，未匹配数值={unmatched}；"
+                             "不能把缺失指标或其他测量值写成准确率或 loss")
     if not re.search(r"显著|[pP]\s*[<＝=]", original):
         for match in re.finditer(r"显著(?:优于|提升|改善|降低)|统计显著", text):
             prefix = re.split(r"[。；，,]", text[:match.start()])[-1][-16:]
@@ -355,7 +365,29 @@ def _reading_evidence(reading, facts, *, namespace="reading", max_refs=2):
         if (not isinstance(identities, list) or not 1 <= len(identities) <= max_refs
                 or any(not isinstance(identity, str) or identity not in facts for identity in identities)
                 or len(set(identities)) != len(identities)):
-            raise ValueError(f"{namespace}.{field}：fact_ids 须为1至{max_refs}个已存在且不重复的事实编号")
+            problems = []
+            if not isinstance(identities, list):
+                problems.append(f"收到{type(identities).__name__}，必须是列表")
+            else:
+                if not 1 <= len(identities) <= max_refs:
+                    problems.append(f"收到{len(identities)}项")
+                wrong_types = [f"第{i + 1}项={value!r}({type(value).__name__})"
+                               if isinstance(value, (int, float, bool)) else f"第{i + 1}项类型={type(value).__name__}"
+                               for i, value in enumerate(identities) if not isinstance(value, str)]
+                if wrong_types:
+                    problems.append("类型错误：" + "、".join(wrong_types[:8]))
+                strings = [value for value in identities if isinstance(value, str)]
+                missing = list(dict.fromkeys(value for value in strings if value not in facts))
+                duplicates = list(dict.fromkeys(value for i, value in enumerate(strings) if value in strings[:i]))
+                for label, values in (("不存在", missing), ("重复", duplicates)):
+                    if values:
+                        problems.append(label + "=" + json.dumps([value[:80] for value in values[:6]], ensure_ascii=False))
+            examples = [key for key in facts if isinstance(key, str)][:3]
+            detail = "；".join(problems)
+            detail += "；数字下标仅用于外层overview/results，fact_ids必须逐字使用facts对象的字符串键"
+            if examples:
+                detail += "；本次有效示例=" + json.dumps([key[:100] for key in examples], ensure_ascii=False)
+            raise ValueError((f"{namespace}.{field}：fact_ids 须为1至{max_refs}个已存在且不重复的事实编号；" + detail)[:1900])
         clean[field] = {"text": item["text"], "evidence": [
             {"fact_id": identity, "quote": facts[identity]} for identity in identities]}
     return clean
