@@ -13,11 +13,11 @@
 
 ## 一句话配置自己的 Agent
 
-服务器上可以说：“在这台实验室服务器上安装共享目录的 sounex-skill，连接 Sounex MCP，读一次平台概览，并列出我关注的方向可以复用哪些 Bench。”服务器安装入口为 `python3 /data/share/tools/sounex-skill/install.py`，MCP 地址为 `http://127.0.0.1:8772/mcp`。
+> 配置 data/share/tools/sounex-skill
 
-在个人电脑上可以说：“用我已经能登录的 SSH 别名 lab101，按共享盘上的 sounex-skill 配置我的 Agent，并验证平台概览和数据检索。”请把 lab101 换成自己的别名。个人端通过 SSH 连接，训练仍使用实验室节点。首次核对服务器身份并使用自己的账户，凭据保存在本机。安装器和远端接入说明与 Skill 同版。
+在 101、47 或自己的电脑上，对 Agent 说上面这一句。个人电脑使用本人已有的实验室 SSH 连接，训练在获准的服务器上执行。配置成功后，Agent 会列出当前工具并查询平台概览。
 
-MCP 用于读取共享信息，Skill 告诉 Agent 如何选择工具、核对证据及按成员权限执行动作。先用 `platform_overview` 发现接口；`asset_catalog` 查三类资产；`project_context` 查项目背景、关键结果和来源；`member_reports` 按成员和周次取报告；`literature_digest` 查团队精选或方向近作。训练的 MLflow 接入由 Skill 中的训练说明提供。成员可要求 Agent 给出 Run ID、原始指标入口和恢复命令。
+配置完成后，直接说你要找什么。例如「有哪些可用于认知语音评测的 Bench？」「这个项目本周有哪些有出处的结果？」「找我方向近期发表的论文」。Agent 按需查询相关中心。资源详情会区分已核实的路径、版本和仍需核对的信息。要追踪训练时，再按所在项目和本机账号专项接入 MLflow，凭 Run ID 回查真实指标和实验本。 查完整清单时，Agent 在每个库从 offset=0 开始，每页最多 50 项，跟随 next_offset 到末页，核对 total 和 revision。查单项详情只需要资源 ID。
 
 ## 将资料放入实验室共享库
 

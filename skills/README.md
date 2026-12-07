@@ -1,6 +1,6 @@
 # Sounex 科研平台 Skill
 
-`sounex-skill/` 是成员的统一入口，负责查询和意图路由。MCP 运行在服务器上，成员可选择 Codex、Claude 或其他支持 MCP 的 Agent。实验与论文接入分别复用已有 lab-mlflow 和 paper-curator。实验本、报告及文献刷新由各中心的后台任务负责。
+`sounex-skill/` 是成员的统一入口，负责查询和意图路由。MCP 运行在服务器上，成员可选择 Codex、Claude 或其他支持 MCP 的 Agent。发行包完整收录 lab-mlflow 和 paper-curator 依赖。项目证据、实验本和文献由各中心定期刷新。个人日报、周报由成员在提交页点击自动撰写、核对后提交。
 
 | 位置 | 用途 |
 | --- | --- |
@@ -10,8 +10,8 @@
 | configure.py、mcp_stdio.py | 个人设备配置与 SSH stdio 接入，仅向平台回环只读 MCP 转发。 |
 | sounex-skill/tests/ | 打包、冲突保护、重复安装、服务端隔离演练。 |
 
-服务器上的成员可以直接告诉 Agent “按 sounex-skill 查我的项目进度”。新建环境可执行 `python3 /data/share/tools/sounex-skill/install.py`。个人设备用已有 SSH 身份连接，见 [连接说明](sounex-skill/references/connect.md)。
+成员在已连接到实验室服务器的 Agent 中输入 **配置 data/share/tools/sounex-skill**。共享根目录的 SKILL.md 提供当前客户端的配置步骤。配置完成由实际 MCP 调用、三库查询和包内训练组件校验确认。个人电脑上的 Agent 使用已经建立的 SSH 连接或受支持的共享挂载与连接组合，服务器上的 Agent 使用本机入口。
 
-维护者在仓库运行 `python skills/sounex-skill/scripts/bundle.py validate`，然后 `build --output <新发行.zip>`。通过 Linux 测试并在两节点核对中央链接后发布同版发行描述。成员运行规则来自 [统一规范](../docs/guides/research-workflow.md)，三库入库规则来自门户 docs/intake/，随包分发。
+维护者在仓库运行 `python skills/sounex-skill/scripts/bundle.py validate`，然后 `build --output <新发行.zip>`。用经过校验的 ZIP 和同版四个发布脚本在两节点运行 deploy-team.py，先预检再应用；脚本同步共享发行描述、根目录导航、成员发现入口和新账号模板。历史版本可由归档及哈希定位。成员运行规则来自 [统一规范](../docs/guides/research-workflow.md)，三库入库规则来自门户 docs/intake/，随包分发。
 
-发行包中的 MLflow 包装器随附两节点使用的同版项目权限检查模块。成员在训练节点调用已安装的 `lab-mlflow`；远端个人 Agent 通过成员 SSH 会话核验项目与运行。
+发行包包含 MLflow 包装器、训练跟踪器和项目权限检查模块。成员在训练节点调用已安装的 `lab-mlflow`；远端个人 Agent 通过成员 SSH 会话核验项目与运行。

@@ -52,6 +52,7 @@ class PortablePackageTests(unittest.TestCase):
             source_files = {p.relative_to(src): p.read_bytes() for p in bundle.files_in(src)}
             if key == 'lab_mlflow':
                 source_files[Path('scripts/team_access.py')] = Path(source['training_access']).read_bytes()
+                source_files[Path('scripts/tracking.py')] = Path(source['training_tracker']).read_bytes()
             target_files = {p.relative_to(dst): p.read_bytes() for p in bundle.files_in(dst)}
             self.assertEqual(source_files, target_files)
         guide = Path(packaged['ingestion_protocol'])

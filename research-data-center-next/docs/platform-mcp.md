@@ -6,6 +6,7 @@
 | --- | --- |
 | `platform_overview()` | 三类资产计数、规范地址及中心工具名。 |
 | `asset_catalog(kind="bench", query="ADBench")` | 团队公开资源摘要；用返回的 asset_id 单独查详情。 |
+| `asset_catalog(kind="dataset", limit=50, offset=0)` | 查看完整清单时按同一 `revision` 逐页跟随 `next_offset`，到空值结束并与 `total` 对账；版本变化时重读该库。详情只传 `asset_id`。 |
 | `project_context(project_id="AD-S20", offset=0, limit=20)` | 已有项目背景、关键结果、证据和观测缺口。省略编号时用 query 按方向或名称检索项目。 |
 | `member_reports(week="2026-W50")` | 对应周的团队成员日报与周报；可按 member 编号过滤。 |
 | `literature_digest(direction="audio_llm")` | 方向近期论文；省略方向取团队精选。 |
@@ -14,15 +15,13 @@
 
 统一 MCP 地址：`http://127.0.0.1:8772/mcp`。它向服务器上的成员和 Agent 提供十五个只读工具，不需要 OAuth、token、飞书授权页或 stdio 配置。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
 
-## 接入
+## 成员接入
 
-在服务器上运行的 Agent 直接添加该 Streamable HTTP 地址即可。需要从自己的电脑使用时，先建立 SSH 隧道：
+在服务器或个人电脑上对 Agent 说：
 
-```sh
-ssh -N -L 18772:127.0.0.1:8772 成员账号@101.132.97.146
-```
+> 配置 data/share/tools/sounex-skill
 
-随后客户端使用 `http://127.0.0.1:18772/mcp`。不得把 8772 通过公网 Nginx、反向 SSH 或非回环监听开放。
+服务器 Agent 使用回环服务，个人电脑由配置器通过成员已有的 SSH 连接访问。接口与部署细节见[回环设计](mcp-loopback-design.md)。
 
 ## 工具速查
 

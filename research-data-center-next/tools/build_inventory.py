@@ -532,7 +532,7 @@ def make_index(mapping):
     summary = mapping['summary']
     by_id = {item['asset_id']: item for item in mapping['items']}
     body = '<nav><a href="/">数据中心</a> / 公共区资源清册</nav><header><p class="eyebrow">现有资料 · 证据整理与身份映射</p><h1>公共区资源清册</h1><p>为每条现有记录保留持久登记 ID、可读说明和待确认事项，迁移不改变登记身份。导航分组不自动合并资源。</p></header>'
-    body += '<aside class="notice">本页为生成时清册，路径与访问情况并非实时；CPFS 当前阶段见<a href="/#storage-status">首页存储状态</a>，使用方法见<a href="/docs/cpfs-team-guide.html">团队指南</a>。未核验目标不能当作可用位置。</aside>'
+    body += '<aside class="notice">本页为生成时清册，路径与访问情况并非实时；CPFS 当前阶段见<a href="/#storage-status">首页存储状态</a>，使用方法见<a href="/docs/data-guide.html">团队指南</a>。未核验目标不能当作可用位置。</aside>'
     body += '<div class="metrics">' + ''.join('<article><strong>' + str(count) + '</strong><span>' + label + '</span></article>' for count, label in (
         (summary['records'], '登记记录'), (summary['unique_paths'], '唯一位置'), (summary['known_weights'], '有权重存在证据'), (summary['directory_collections'], '浅层发现集合'))) + '</div>'
     body += '<section><h2>四个概念分别登记</h2><div class="concepts"><article><h3>记录</h3><p>现有资产条目，一对一保留 asset_id 与登记 ID。</p></article><article><h3>资源</h3><p>逻辑身份待确认；同位置或同名不自动合并。</p></article><article><h3>版本</h3><p>命名日期和 revision 是线索，尚无确认的冻结发布版本。</p></article><article><h3>位置</h3><p>当前位置、历史登记与旧路径兼容分别记录，迁移完成须有明确核验证据。</p></article></div></section>'

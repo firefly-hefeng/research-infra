@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {
+      "node": "101",
+      "hostnames": [
+        "iZuf6jc6bqdgxmhcci4k3wZ"
+      ]
+    },
+    {
+      "node": "47",
+      "hostnames": [
+        "iZuf6hoqxac6cp0ymyoqkbZ"
+      ]
+    }
+  ],
+  "lab_mlflow": {
+    "config": "/etc/lab-mlflow.json",
+    "skill": "/opt/lab-mlflow/SKILL.md",
+    "cli": "/usr/local/bin/lab-mlflow",
+    "tracking_uri": "http://127.0.0.1:5050",
+    "reference_python": "/opt/lab-mlflow/runtime/bin/python"
+  }
+}

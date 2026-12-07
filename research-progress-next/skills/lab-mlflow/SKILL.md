@@ -22,9 +22,15 @@ lab-mlflow run -- train.py --seed 17
 lab-mlflow run --root /path/to/project -- -m package.train --seed 17
 ```
 
-这里的路径、入口和参数换成项目实际值。在原训练环境检查 `import mlflow`。团队当前兼容 `mlflow==3.18.0`。如需修改项目依赖或持久改造训练入口，先确认成员要求了该项接入。目录或成员归属无法确认、SDK 或 Tracking 不可用时，包装器提示原因并让原训练执行一次。报告运行的真实退出状态及记录缺口，避免重跑长任务。
+把示例入口和参数换成实际值。先激活成员原训练环境，用 `python -c 'import sys, mlflow; print(sys.executable, sys.version.split()[0], mlflow.__version__)'` 核对解释器和 SDK。团队版 `mlflow==3.18.0` 要求 Python 3.10 或更高版本。训练子命令使用当前环境的 `python`。若平时用解释器绝对路径启动，直接执行 `/实际训练环境/bin/python /opt/lab-mlflow/scripts/lab_mlflow.py run -- train.py 原参数`。通过远端 Agent 操作时在训练节点完成这项检查。
+
+101 和 47 为新项目和成员选用的短测试提供参考解释器 `/opt/lab-mlflow/runtime/bin/python`（Python 3.13.18、MLflow 3.18.0）。选用该环境后，可用 `/opt/lab-mlflow/runtime/bin/python /opt/lab-mlflow/scripts/lab_mlflow.py run -- train.py` 执行。已有项目继续使用自己的解释器和 SDK；安装统一 Skill 后可直接核对节点配置。
+
+统一包的 `dependencies/lab-mlflow/scripts/` 包含 `lab_mlflow.py`、`tracking.py` 和 `team_access.py`。在已配置过的节点可以用原训练解释器执行包内的 `lab_mlflow.py`。它读取该节点的 `/etc/lab-mlflow.json`、项目清册和本机 Tracking 连接。归属无法确认、SDK 或跟踪服务不可用时，原命令将执行一次，并打印本次记录的缺口。报告原程序的退出码。成员要求接入时才改项目依赖或持久改造入口。
 
 `torchrun` 或 SLURM 保留原调度参数，各进程调用包装器，由全局主进程创建运行。沿用项目已有参数、autolog 和实际产生的指标。数据版本、划分和评价条件按真实来源填写。框架无法观察的自定义指标需要项目本身在计算处记录。聚合图表和许可的日志可作为产物，未观测的值留空。遵守项目对受限数据的权限要求。
+
+**核对训练日志。** 保留原有标准输出、标准错误和退出状态。对自定义循环，在算出数值的同一步调用 `mlflow.log_metric("train_loss", float(loss), step=step)`；已有 MLflow 上下文时复用当前运行。比较训练日志与同一个 Run ID 的指标名、步号、数值。原始控制台日志沿用项目自己的保存和访问范围，上传时仅选已获准的产物。若启动命令使用 `tee`，在 Bash 中先设置 `set -o pipefail`，避免训练失败被误报为记录成功。
 
 ## 持久接入与核对
 

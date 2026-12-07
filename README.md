@@ -8,11 +8,15 @@
 
 ## 使用平台
 
-成员可直接告诉 Agent “依照 sounex-skill 查询 AD-S20 本周结果及可用 Bench”。在共享盘 `/data/share/tools/sounex-skill/` 安装，服务器与远端个人设备的 MCP 配置见[成员安装指南](research-data-center-next/docs/skill-install.md)。
+在服务器或个人电脑，向自己的 Agent 说：
+
+> 配置 data/share/tools/sounex-skill
+
+配置后可直接问「AD-S20 本周有哪些可核实的结果？可用哪些 Bench？」[成员指南](research-data-center-next/docs/skill-install.md)
 
 数据、模型、基准分别放入 `/data/share/datasets/`、`/data/share/models/`、`/data/share/bench/`。各根目录 README 说明直接入库方式，Agent 根据来源、许可、固定版本和可核验的清单准备资产。已迁移的历史入口保留软链，特殊项留在原授权范围。
 
-平台从已授权团队项目与实际运行生成项目上下文、电子实验本、日报和周报。站内文献按研究方向展示近作与全员精选。成员可查[飞书成员指南](https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0)、[统一 Skill](skills/sounex-skill/SKILL.md)、[成员运行与资源规范](docs/guides/run-management.md)。
+平台从已授权团队项目与实际运行整理项目上下文和电子实验本。成员在日报或周报页点击「自动撰写」生成可编辑草稿，核对后提交。站内文献按研究方向展示近作与全员精选。成员可查[飞书成员指南](https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0)、[统一 Skill](skills/sounex-skill/SKILL.md)、[成员运行与资源规范](docs/guides/run-management.md)。
 
 ## 当前系统部署与代码边界
 

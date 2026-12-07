@@ -1,5 +1,7 @@
 """The read-only research-platform MCP tools; transport lives in platform_mcp_http."""
 import datetime as dt
+import hashlib
+import json
 import re
 from urllib.parse import urlencode
 
@@ -144,20 +146,27 @@ class PlatformTools:
         })
         return snapshot
 
-    def asset_catalog(self, kind="", query="", asset_id="", limit=12):
+    def asset_catalog(self, kind="", query="", asset_id="", limit=12, offset=0):
         if kind not in ("", "dataset", "model", "bench"):
             raise ValueError("kind 仅允许 dataset、model 或 bench。")
         query = _query(query)
         limit = _limit(limit)
+        if type(offset) is not int or offset < 0:
+            raise ValueError("offset 须为非负整数。")
         if asset_id:
-            if not REGISTRY_ID.fullmatch(asset_id) or query or kind:
+            if not REGISTRY_ID.fullmatch(asset_id) or query or kind or offset:
                 raise ValueError("详情只需目录返回的 asset_id。")
             return self._single("asset", asset_id, missing=True)
         params = {k: v for k, v in (("kind", kind), ("q", query)) if v}
         raw, origin = self.source.get("library", query=params or None)
         rows = _rows(raw, "items")
         keys = ("id", "kind", "title", "summary", "version", "updated_at")
-        return envelope({"total": len(rows), "items": [{k: r[k] for k in keys if k in r} for r in rows[:limit]]}, [origin])
+        end = offset + limit
+        ids = [row.get("id", row.get("registry_id")) for row in rows]
+        revision = hashlib.sha256(json.dumps(ids, ensure_ascii=False).encode()).hexdigest()
+        return envelope({"total": len(rows), "offset": offset, "next_offset": end if end < len(rows) else None,
+                         "revision": revision,
+                         "items": [{k: r[k] for k in keys if k in r} for r in rows[offset:end]]}, [origin])
 
     def project_context(self, project_id="", offset=0, limit=20, query=""):
         query = _query(query)
@@ -323,9 +332,9 @@ def create_server(source=None, **transport_settings):
         return await to_thread.run_sync(api.platform_overview)
 
     @server.tool(annotations=readonly)
-    async def asset_catalog(kind: str = "", query: str = "", asset_id: str = "", limit: int = 12) -> dict[str, object]:
-        """按 dataset/model/bench 和关键词查目录；用返回的 asset_id 单独读取详情。"""
-        return await to_thread.run_sync(api.asset_catalog, kind, query, asset_id, limit)
+    async def asset_catalog(kind: str = "", query: str = "", asset_id: str = "", limit: int = 12, offset: int = 0) -> dict[str, object]:
+        """按类型、关键词分页查三库。按 next_offset 续查，revision 变化时重读。传一个 asset_id 查详情。"""
+        return await to_thread.run_sync(api.asset_catalog, kind, query, asset_id, limit, offset)
 
     @server.tool(annotations=readonly)
     async def project_context(project_id: str = "", offset: int = 0, limit: int = 20, query: str = "") -> dict[str, object]:

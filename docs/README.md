@@ -16,7 +16,7 @@
 
 | 要解决的问题 | 现行入口 | 维护约定 |
 | --- | --- | --- |
-| 如何向 Agent 查询团队资产、跟踪项目或接入训练 | [成员科研流程与 Skill 使用规范](guides/research-workflow.md)、[总 Skill 包](../skills/README.md) | 规范与阶段同版发布；成员通过统一入口查询，平台持续归集团队证据并自动撰写报告。 |
+| 如何向 Agent 查询团队资产、跟踪项目或接入训练 | [成员科研流程与 Skill 使用规范](guides/research-workflow.md)、[总 Skill 包](../skills/README.md) | 配置指令为 `配置 data/share/tools/sounex-skill`。平台持续归集团队证据，日报和周报在成员点击「自动撰写」后生成草稿。 |
 | 算法项目怎样留下可查证的结果，数据与模型怎样入库复用 | [科研算法管理与数据、模型入库手册](guides/research-asset-workflow.md) | 项目负责人核实实验依据，资料维护人核实资产版本、许可和正式卡，管理员核对指定内容的发布回执。 |
 | 成员如何运行与移交代码 | [现行运行与资源管理规范](guides/run-management.md) | 含训练、停止、恢复和 checkpoint／备份保留。历史材料见 [12 月 3 日修订稿](guides/run-management-v2.md)及[当次检查记录](guides/run-management-v2-server-check-20261203.md)。 |
 | 如何启动服务、修改页面、运行检查 | [本地开发](../dev/README.md)、[门户](../research-data-center-next/README.md)、[进度](../research-progress-next/README.md)、[文献](../paper-library-next/README.md) | 模块维护人保留实际命令、配置入口和兼容方式。 |

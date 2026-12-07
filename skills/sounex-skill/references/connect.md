@@ -1,15 +1,56 @@
-# 服务器和远程 Agent 连接
+# 成员接入
 
-服务器上的 Codex 可执行 `codex mcp add sounex --url http://127.0.0.1:8772/mcp`，其他支持 Streamable HTTP 的客户端使用同一回环 URL。三种资源在 platform_overview 返回标准链接，正式目录的 README 可在已获准的服务器上读取。
+可以直接告诉自己的 Agent：
 
-个人设备使用已有并验证过主机密钥的 SSH 别名。Codex 可运行 `codex mcp add sounex -- ssh -T -o BatchMode=yes <服务器别名> python3 /data/share/tools/sounex-skill/mcp_stdio.py`。同一个 stdio 命令可交给其他 MCP 客户端。个人设备无需挂载共享盘或保存平台口令。成员可告诉 Agent “使用我的 SSH 别名 lab101，配置 Sounex 科研平台并查询这周的项目进展”。若客户端支持独立回环端口，也可建立本机 SSH 隧道后配置 HTTP URL。
+> 配置 data/share/tools/sounex-skill
 
-服务器 Skill 发行的安装器位于 `/data/share/tools/sounex-skill/install.py`。远程个人设备从同一目录的 release.json 取得发行 ZIP 相对路径及 SHA-256，按成员自己的 SSH 权限下载，通过完整性核验后将包中的 sounex-skill 放入当前 Agent 的 skills 目录。保留任何现有个人技能和设置。安装完成先做 MCP 初始化、列工具及 platform_overview，按需用 asset_catalog、project_context、member_reports 或 literature_digest 查询。
+这是对 Agent 的请求。Agent 在**成员启动客户端的设备**执行下面适用的一条流程。已有明确 SSH 别名时沿用该别名及成员平时使用的 OpenSSH 程序；若对话里已指定目标节点，也可沿用该节点的既有连接。缺少连接信息时请成员给出实验室 SSH 别名或其已授权的入口。
 
-训练环境仍在训练节点。按 bundle.py context 返回的 lab_mlflow 说明处理训练入口，查验 Run ID 和实验本，避免重复创建记录。
+## 个人电脑经 SSH 接入
 
-个人设备从受信任主机的上述共享目录下载 configure.py 和 install.py 至同一文件夹，再运行 `python configure.py --host <SSH别名>`，可一并完成个人 Skill 安装和 Codex MCP 配置。其他客户端用 `--client generic` 获取命令参数。
+1. 用该 SSH 连接从共享盘取 `/data/share/tools/sounex-skill/configure.py` 和 `install.py` 到个人电脑的同一临时目录。服务器不需要 SFTP。通过命令行下载时应按字节保存，Windows PowerShell 可使用下面的 Python 示例。
+2. 在个人电脑、当前 Agent 的环境中运行 `python configure.py --host lab101`。示例中的 `lab101` 代表成员已有的别名。原来使用独立 SSH 配置的成员追加 `--ssh-config 配置路径`；使用 Git OpenSSH 的 Windows 成员可追加 `--ssh-client "C:/Program Files/Git/usr/bin/ssh.exe"`。
+3. 成员的 SSH 需要已有图形密码助手时追加 `--allow-ssh-prompt`，并从原先可用的客户端环境启动。安装器仅为这条 MCP 连接传入已有的 `SSH_ASKPASS`、`SSH_ASKPASS_REQUIRE`、`DISPLAY`。密码或私钥仍由 SSH 自己处理。密钥、SSH agent 或既有复用连接使用默认的批处理模式。
 
-使用既有 SSH 配置文件可加 `--ssh-config <配置路径>`。需要通过已配置的 SSH 凭据窗口登录时可加 `--allow-ssh-prompt`。
+以下 Python 脚本演示 Agent 怎样在成员设备完成整个流程。只替换已知的别名与 SSH 配置。Python 需为 3.9 或以上。
 
-多个 OpenSSH 客户端共存时可用 `--ssh-client <可执行文件>` 选用平时能稳定连接实验室的那个。Windows 与 WSL 的身份和网络配置可能不同，验证时应使用实际启动 Agent 的环境。
+```python
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+host = "lab101"
+ssh = "ssh"
+profile = []                     # 已有独立配置时设为 ["-F", 配置文件路径]
+prompt = bool(os.environ.get("SSH_ASKPASS"))
+options = ["-T", "-o", "StrictHostKeyChecking=yes", "-o",
+           "BatchMode=no" if prompt else "BatchMode=yes", *profile]
+with tempfile.TemporaryDirectory() as folder:
+    for filename in ("configure.py", "install.py"):
+        with (Path(folder) / filename).open("wb") as output:
+            subprocess.run([ssh, *options, host, "cat",
+                            "/data/share/tools/sounex-skill/" + filename],
+                           stdout=output, stdin=subprocess.DEVNULL, check=True)
+    command = [sys.executable, str(Path(folder) / "configure.py"), "--host", host, "--ssh-client", ssh]
+    if profile:
+        command.extend(["--ssh-config", profile[1]])
+    if prompt:
+        command.append("--allow-ssh-prompt")
+    subprocess.run(command, check=True)
+```
+
+## 服务器或已有回环隧道
+
+| 成员在哪启动 Agent | 在同一设备执行 |
+| --- | --- |
+| 实验室 101、47 | `/data/services/miniforge3/bin/python3 /data/share/tools/sounex-skill/configure.py --local`。两机均使用本机 MCP `http://127.0.0.1:8772/mcp`。 |
+| 个人电脑已有 SSH 转发，或已获准的 HTTPS MCP 入口 | 将已取得的完整发行目录提供给配置器，运行 `python configure.py --release-dir <含release.json及包的目录> --url <已授权的MCP地址>`。入口要求环境变量令牌时追加 `--bearer-token-env-var <变量名>`。实验室普通网页使用飞书登录，浏览器会话与 MCP 入口分别核验。 |
+| 其他支持 MCP 的客户端 | 在相同命令后追加 `--client generic --skills-dir <该客户端的技能目录>`。读取输出 `mcp` 的 command/args/env 或 url，将它写入当前客户端的 MCP 连接设置，并从该客户端读一次概览。 |
+
+Codex 默认使用当前 `CODEX_HOME` 或个人 `.codex` 下的技能目录，配置的 MCP 名为 `sounex`。若指定其他服务入口时发现同名连接已存在，先向成员核对要使用的连接。已设置的工具访问限制、其他 MCP 和个人修改过的同名技能均应保留。服务器上已有的受管链接只需核对内容。个人电脑上由旧安装器生成且内容完整的历史版本会在新连接验收后移出技能发现目录，归档位置见输出的 `prior_skills`。有个人修改的旧版本继续保留。
+
+## 完成判定
+
+安装器核对发行包 SHA-256 和逐文件清单，实际执行初始化、列工具、读取概览，输出版本、工具数与三库实时条数。再由当前 Agent 调用 `platform_overview`；找某一方向的资源或项目时，接着调用 `asset_catalog`、`project_context`、`member_reports` 或 `literature_digest`。当前客户端尚未刷新技能和 MCP 清单时，在同一台设备新开一次会话后复查。训练任务仍在选定的服务器按其本机 MLflow 说明执行。

@@ -4,8 +4,8 @@ import argparse
 from contextlib import contextmanager
 try:
     import fcntl
-except ImportError:  # Personal Windows clients use configure.py and only the ZIP validator.
-    fcntl = None
+except ImportError:
+    fcntl = None  # Personal Windows clients use the package verifier via configure.py.
 import hashlib
 import json
 import os
@@ -16,7 +16,7 @@ import tempfile
 import zipfile
 
 BASE = Path(__file__).resolve().parent
-SHARED = Path('/opt/sounex-skill')
+SHARED = Path('/data/share/tools/sounex-skill/current')
 
 
 def sha(raw):
@@ -28,14 +28,19 @@ def package(archive, expected):
     if len(expected) != 64 or sha(raw) != expected:
         raise ValueError('安装包 SHA-256 不匹配，未安装')
     contents = {}
+    product = None
     with zipfile.ZipFile(archive) as z:
         if sum(i.file_size for i in z.infolist()) > 16 * 1024 * 1024:
             raise ValueError('安装包异常过大')
         for item in z.infolist():
             p = PurePosixPath(item.filename)
-            if (any(c in item.filename for c in ('\\', ':', '\x00')) or p.is_absolute() or '..' in p.parts or len(p.parts)<2 or p.parts[0]!='sounex-skill'
+            if (any(c in item.filename for c in ('\\', ':', '\x00')) or p.is_absolute() or '..' in p.parts or len(p.parts)<2
+                    or p.parts[0] not in ('research-workflow','sounex-skill','sonics-gunskill','sonics-skill','soincs-skill')
                     or str(p)!=item.filename or item.is_dir() or stat.S_ISLNK(item.external_attr >> 16)):
                 raise ValueError('安装包路径或文件类型无效')
+            product = product or p.parts[0]
+            if product != p.parts[0]:
+                raise ValueError('安装包包含多个产品目录')
             name = str(PurePosixPath(*p.parts[1:]))
             if name in contents:
                 raise ValueError('安装包包含重复文件')
@@ -45,14 +50,14 @@ def package(archive, expected):
     if set(contents) - {'source-info.json'} != set(hashes) or any(sha(contents[p])!=h for p,h in hashes.items()):
         raise ValueError('安装包文件清单或摘要无效')
     manifest = json.loads(contents['manifest.json'])
-    if manifest['name']!='sounex-skill' or manifest['schema_version']!=1:
+    if manifest['name']!=product or manifest['schema_version']!=1:
         raise ValueError('不支持的 Skill 包')
-    names = ['sounex-skill'] + [s['skill'] for s in manifest['stages']]
+    names = [product] + [s['skill'] for s in manifest['stages']]
     import re
     if len(names)!=11 or len(set(names))!=11 or any(not re.fullmatch('[a-z][a-z0-9-]+',n) for n in names):
         raise ValueError('阶段名称或数量无效')
     for name in names:
-        key = 'SKILL.md' if name=='sounex-skill' else 'stages/'+name+'/SKILL.md'
+        key = 'SKILL.md' if name==product else 'stages/'+name+'/SKILL.md'
         if key not in contents:
             raise ValueError('缺少阶段 Skill: '+name)
     return contents, manifest, names
@@ -69,22 +74,39 @@ def owned_link(path, store):
         return False
 
 
-def shared_links(home, root, names, clients, check=False):
+def shared_links(home, root, names, clients, check=False,
+                 legacy_bases=('/opt/research-workflow-releases','/opt/sounex-skill-releases',
+                               '/data/share/tools/sonics-gunskill/releases', '/data/share/tools/sonics-skill/releases', '/data/share/tools/soincs-skill/releases',
+                               '/data/share/tools/sounex-skill/releases')):
     """Run as the member, never as root against another user's home."""
     home, root = Path(home).resolve(), Path(root)
-    store = home / '.local/share/sounex-skill'
+    product = names[0]
+    store = home / '.local/share' / product
     destinations = [(home/('.'+client)/'skills'/name,
-                     root if name=='sounex-skill' else root/'stages'/name)
+                     root if name==product else root/'stages'/name)
                     for client in clients for name in names]
+    def prior(path):
+        if not path.is_symlink(): return False
+        for old in ['research-workflow','sounex-skill','sonics-gunskill','sonics-skill','soincs-skill',product]:
+            if owned_link(path,home/'.local/share'/old): return True
+        resolved = path.resolve()
+        for base in legacy_bases:
+            try: rel = resolved.relative_to(base)
+            except ValueError: continue
+            # Only the exact managed stage slot, or the old product's own entry.
+            parts = rel.parts
+            if len(parts)<2: continue
+            old = parts[1]
+            if old not in ['research-workflow','sounex-skill','sonics-gunskill','sonics-skill','soincs-skill']: continue
+            suffix = () if path.name==old else ('stages',path.name)
+            marker = Path(base)/parts[0]/'.workflow-install.json'
+            if tuple(parts[2:])==suffix and marker.is_file() and marker.stat().st_uid==0:
+                return True
+        return False
     def preflight():
         for path, target in destinations:
             same = path.is_symlink() and os.readlink(path)==str(target)
-            # Accept precisely the former centrally managed stage link for this slot.
-            legacy = Path('/opt/research-workflow')
-            prior = (root == Path('/opt/sounex-skill') and path.is_symlink()
-                     and target != root and os.readlink(path) == str(legacy/'stages'/path.name)
-                     and legacy.is_symlink() and legacy.resolve().parent.parent == Path('/opt/research-workflow-releases'))
-            if os.path.lexists(path) and not same and not prior and not owned_link(path,store):
+            if os.path.lexists(path) and not same and not prior(path):
                 raise ValueError('已有同名 Skill，保留原文件并停止: '+str(path))
             parent = path.parent
             while not os.path.lexists(parent):
@@ -108,11 +130,12 @@ def shared_links(home, root, names, clients, check=False):
                 finally:
                     if temp.is_symlink():
                         temp.unlink()
-            if root == Path('/opt/sounex-skill'):
+            if product == 'sounex-skill':
                 for client in clients:
-                    legacy = home/('.'+client)/'skills/research-workflow'
-                    if legacy.is_symlink() and os.readlink(legacy) == '/opt/research-workflow':
-                        legacy.unlink()
+                    for old in ['research-workflow','sounex-skill','sonics-gunskill','sonics-skill','soincs-skill']:
+                        if old==product: continue
+                        path=home/('.'+client)/'skills'/old
+                        if prior(path): path.unlink()  # Only the replaced managed discovery alias.
     return dict(root=str(root),skills=names,clients=clients,links=len(destinations),
                 mode='shared',checked_only=check,existing_lab_mlflow='untouched')
 
@@ -127,14 +150,15 @@ def verify_tree(root, contents):
 def install(archive, expected, home, clients):
     contents, manifest, names = package(Path(archive), expected)
     home = Path(home).resolve()
-    store = home / '.local/share/sounex-skill'
+    product = manifest['name']
+    store = home / '.local/share' / product
     release = store / 'releases' / expected[:20]
-    root = release / 'sounex-skill'
+    root = release / product
     destinations = []
     for client in clients:
         directory = home / ('.'+client) / 'skills'
         for name in names:
-            target = root if name=='sounex-skill' else root/'stages'/name
+            target = root if name==product else root/'stages'/name
             destinations.append((directory/name, target))
     # Check every conflict before writing any package or client entry.
     for path, target in destinations:
@@ -153,7 +177,7 @@ def install(archive, expected, home, clients):
             temp = Path(tempfile.mkdtemp(prefix='.install-',dir=release.parent))
             try:
                 for name, raw in contents.items():
-                    path = temp/'sounex-skill'/name
+                    path = temp/product/name
                     path.parent.mkdir(parents=True,exist_ok=True)
                     path.write_bytes(raw)
                 (temp/'.workflow-install.json').write_text(json.dumps(dict(sha256=expected,version=manifest['version']))+'\n')
@@ -196,13 +220,14 @@ def main():
                 raise ValueError('发行路径无效')
             archive,expected = BASE/str(relative),release['sha256']
         clients = ['codex','agents','claude'] if args.client=='all' else [args.client]
-        if not args.archive and SHARED.is_symlink():
-            contents,manifest,names = package(archive,expected)
-            marker = json.loads((SHARED.resolve().parent/'.workflow-install.json').read_text())
+        contents,manifest,names = package(archive,expected)
+        shared = SHARED
+        if not args.archive and shared.is_symlink():
+            marker = json.loads((shared.resolve().parent/'.workflow-install.json').read_text())
             if marker.get('sha256')!=expected:
                 raise ValueError('服务器统一版本与共享发行不一致，请维护者先完成部署')
-            verify_tree(SHARED,contents)
-            result = shared_links(Path.home(),SHARED,names,clients)
+            verify_tree(shared,contents)
+            result = shared_links(Path.home(),shared,names,clients)
             result.update(version=manifest['version'],sha256=expected)
         else:
             result = install(archive,expected,Path.home(),clients)

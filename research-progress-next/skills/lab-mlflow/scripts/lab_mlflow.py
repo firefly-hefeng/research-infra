@@ -125,13 +125,17 @@ def nearest(root, spec, directory):
     return None,set(),[]
 
 
+def runtime_file(name):
+    code = Path(__file__).resolve()
+    target = code.with_name(name)
+    if not target.is_file() and code.parents[2].name == "skills":
+        target = code.parents[3] / "research_weekly" / name
+    return target
+
+
 @lru_cache(maxsize=1)
 def access_policy():
-    code = Path(__file__).resolve()
-    policy = code.with_name("team_access.py")
-    if not policy.is_file():
-        policy = code.parents[3] / "research_weekly" / "team_access.py"
-    return runpy.run_path(str(policy))
+    return runpy.run_path(str(runtime_file("team_access.py")))
 
 
 def check_location(path, spec, directory, *, expected=None, filename=None):
@@ -266,6 +270,9 @@ def main(argv=None):
                               (command[0]!="-m" or len(command)<2))):
         raise ValueError("在 -- 后给出训练脚本或 -m 模块。")
     try:
+        if opts.action == "run" and sys.version_info < (3, 10):
+            raise ValueError("当前训练解释器为 Python " + sys.version.split()[0] +
+                             "；团队 MLflow 3.18.0 需要 Python 3.10 或更高版本。")
         spec = json.loads(CONFIG.read_text())
         directory = json.loads(Path(spec["directory"]).read_bytes())
         if directory.get("version") != 1:
@@ -286,6 +293,10 @@ def main(argv=None):
         identity = Path(user.pw_dir)/".config"/"lab-mlflow"/"member.json"
         pid,uid = resolve(root,spec,directory,user.pw_name,identity,opts.project,opts.member,linux_uid=user.pw_uid)
         bound = (root/BINDING).is_file()
+        if opts.action == "run":
+            launcher = runtime_file("tracking.py")
+            if not launcher.is_file():
+                raise ValueError("当前安装缺少训练跟踪器 tracking.py。")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if opts.action != "run":
             raise
@@ -316,8 +327,7 @@ def main(argv=None):
     elif opts.action == "run":
         os.environ.update(MLFLOW_TRACKING_URI=uri, LAB_MLFLOW_INTEGRATION="lab-mlflow/v1",
                           LAB_MLFLOW_WRAPPED_PID=str(os.getpid()))
-        launcher = str(Path(__file__).resolve().with_name("tracking.py"))
-        os.execv(sys.executable, [sys.executable,launcher,"--project",pid,"--member",uid,"--repository",str(root),"--",*command])
+        os.execv(sys.executable, [sys.executable,str(launcher),"--project",pid,"--member",uid,"--repository",str(root),"--",*command])
     else:
         rid = opts.run_id or ""
         if not re.fullmatch("[a-f0-9]{32}", rid):

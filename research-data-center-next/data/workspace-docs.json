@@ -687,10 +687,10 @@
     },
     {
       "id": "research-workflow-install",
-      "title": "Sounex 科研平台 Skill 安装与使用",
+      "title": "sounex-skill 配置与使用",
       "category": "平台指南",
       "url": "/docs/skill-install.md",
-      "summary": "服务器与个人设备的配置、团队项目上下文、三库和文献查询。",
+      "summary": "对自己的 Agent 说「配置 data/share/tools/sounex-skill」。配置完成后按需查询三库、项目、文献、运行规范或跟踪实验。",
       "shelf": "centers"
     },
     {

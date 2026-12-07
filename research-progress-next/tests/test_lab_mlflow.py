@@ -80,6 +80,48 @@ def test_roles_and_immutable_project_binding(tmp_path):
     assert guide.startswith(original) and guide.count("<!-- lab-mlflow:v1 -->")==1
 
 
+def test_legacy_python_preserves_original_interpreter_and_arguments(monkeypatch, capsys):
+    monkeypatch.setattr(cli.sys, "version_info", (3, 6, 8))
+    command = ["-m", "training.entry", "--label", "test value"]
+    calls = []
+    monkeypatch.setattr(cli.os, "execv", lambda program, argv: calls.append((program, argv)))
+    assert cli.main(["run", "--", *command]) == 0
+    assert calls == [(cli.sys.executable, [cli.sys.executable, *command])]
+    assert "Python 3.10" in capsys.readouterr().err
+
+
+def test_source_and_installed_runtime_resolution(tmp_path, monkeypatch):
+    assert cli.runtime_file("tracking.py").resolve() == SKILL.parents[3]/"research_weekly"/"tracking.py"
+    installed = tmp_path/"sounex-skill"/"dependencies"/"lab-mlflow"/"scripts"
+    installed.mkdir(parents=True)
+    monkeypatch.setattr(cli, "__file__", str(installed/"lab_mlflow.py"))
+    assert cli.runtime_file("tracking.py") == installed/"tracking.py"
+
+
+def test_incomplete_package_runs_the_original_program_once(tmp_path, monkeypatch, capsys):
+    user = pwd.getpwuid(os.getuid())
+    project = tmp_path/"team-project"
+    project.mkdir(mode=0o755)
+    script = project/"train.py"
+    script.write_text("pass\n")
+    catalog = {"version": 1, "accounts": {user.pw_name: ["member"]},
+               "roots": [{"node": "test", "project_id": "project", "path": str(project)}],
+               "projects": [{"id": "project", "name": "Project", "members": [{"id": "member", "name": "Member"}]}]}
+    (tmp_path/"directory").write_text(json.dumps(catalog))
+    cfg = tmp_path/"config"
+    cfg.write_text(json.dumps({"node": "test", "directory": str(tmp_path/"directory")}))
+    monkeypatch.setattr(cli, "CONFIG", cfg)
+    real_runtime = cli.runtime_file
+    monkeypatch.setattr(cli, "runtime_file", lambda name: tmp_path/"missing" if name=="tracking.py" else real_runtime(name))
+    calls = []
+    monkeypatch.setattr(cli.os, "execv", lambda program, argv: calls.append((program, argv)))
+    monkeypatch.chdir(project)
+    command = [str(script), "--seed", "17"]
+    assert cli.main(["run", "--member", "member", "--", *command]) == 0
+    assert calls == [(cli.sys.executable, [cli.sys.executable, *command])]
+    assert "tracking.py" in capsys.readouterr().err
+
+
 def candidate_directory(root, user, *, node="101"):
     key = hashlib.sha256((node+"\0"+str(root)).encode()).hexdigest()
     pid = "auto-"+key[:22]

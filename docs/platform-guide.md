@@ -16,9 +16,9 @@
 
 ## Agent 如何接手
 
-用自己的飞书成员会话进入工作台的 [Agent 入口](https://rmp.wuwangwo.top/#agent)。先用团队进展或思路对应的目录找稳定 ID，再展开原报告、方法对照、数据版本和论文。把来源、日期和实验口径一起保留。
+对自己的 Agent 说 `配置 data/share/tools/sounex-skill`。用自己的飞书成员会话进入工作台的 [Agent 入口](https://rmp.wuwangwo.top/#agent)。先用团队进展或思路对应的目录找稳定 ID，再展开原报告、方法对照、数据版本和论文。把来源、日期和实验口径一起保留。
 
-仓库当前提供[服务器回环统一 MCP](../research-data-center-next/docs/platform-mcp.md)。服务器 Agent 直接连接 `http://127.0.0.1:8772/mcp`，个人电脑先建立 SSH 隧道；十个只读工具覆盖进度、方法、数据、算力、文档、文献和已有实验记录。普通网页与业务 API 仍使用飞书登录，已有成员导出也可离线读取，日期和缺失材料以导出结果为准。旧公网授权和本机启动方案仅从[归档索引](../research-data-center-next/docs/archive/README.md)追溯。
+仓库当前提供[服务器回环统一 MCP](../research-data-center-next/docs/platform-mcp.md)。服务器 Agent 直接连接 `http://127.0.0.1:8772/mcp`，个人电脑通过本人已配置的 SSH 连接访问。只读工具覆盖进度、方法、数据、算力、文档、文献和已有实验记录。普通网页与业务 API 仍使用飞书登录，已有成员导出也可离线读取，日期和缺失材料以导出结果为准。旧公网授权和本机启动方案仅从[归档索引](../research-data-center-next/docs/archive/README.md)追溯。
 
 方向文档保留研究问题、联系人、最近证据和下一步。研究报告写清完成事项、结果与证据、问题与阻塞和下一步。实验记录放在对应项目，至少保存输入版本和划分、代码或配置、评估方法、产物链接与局限。整理成果时沿用已登记 ID，标明成员原话与自动生成建议的来源。
 

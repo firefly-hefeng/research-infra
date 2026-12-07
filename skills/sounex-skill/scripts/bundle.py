@@ -4,7 +4,7 @@ import argparse
 from datetime import datetime
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import zipfile
@@ -63,6 +63,8 @@ def context(root=ROOT):
         result[name.replace('-', '_')] = str(directory / 'SKILL.md')
     result['training_access'] = str(root / 'dependencies/lab-mlflow/scripts/team_access.py' if bundled
                                     else inside(repo, manifest['training_access_source']))
+    result['training_tracker'] = str(root / 'dependencies/lab-mlflow/scripts/tracking.py' if bundled
+                                     else inside(repo, manifest['training_tracker_source']))
     return result
 
 
@@ -83,7 +85,7 @@ def validate(root=ROOT):
             raise ValueError('Skill name mismatch: ' + str(p))
         if not re.search(r'^description: \S.+$', text, re.M):
             raise ValueError('Missing skill description: ' + str(p))
-    for p in [info['policy'], info['ingestion_protocol'], info['training_access'], root / 'references/execution.md',
+    for p in [info['policy'], info['ingestion_protocol'], info['training_access'], info['training_tracker'], root / 'agents/openai.yaml', root / 'references/execution.md',
               root / 'assets/project-config.example.json', root / 'assets/stage-report.md', root / 'assets/receipt.example.json']:
         if not Path(p).is_file():
             raise ValueError('Missing required resource: ' + str(p))
@@ -121,7 +123,7 @@ def build(output, root=ROOT):
     contents = {}
     for name in ['SKILL.md', 'manifest.json']:
         contents[name] = (root / name).read_bytes()
-    for name in ['stages', 'scripts', 'assets', 'references']:
+    for name in ['stages', 'scripts', 'assets', 'references', 'agents']:
         for p in files_in(root / name):
             contents[p.relative_to(root).as_posix()] = p.read_bytes()
     contents['references/member-policy.md'] = Path(info['policy']).read_bytes()
@@ -135,9 +137,10 @@ def build(output, root=ROOT):
         for p in files_in(dependency):
             contents['dependencies/' + name + '/' + p.relative_to(dependency).as_posix()] = p.read_bytes()
     contents['dependencies/lab-mlflow/scripts/team_access.py'] = Path(info['training_access']).read_bytes()
+    contents['dependencies/lab-mlflow/scripts/tracking.py'] = Path(info['training_tracker']).read_bytes()
     try:
-        revision = subprocess.check_output(['git', '-C', str(root.parents[1]), 'rev-parse', 'HEAD'], text=True, stderr=subprocess.DEVNULL).strip()
-        dirty = bool(subprocess.check_output(['git', '-C', str(root.parents[1]), 'status', '--porcelain'], text=True))
+        revision = subprocess.check_output(['git', '-C', str(root.parents[1]), 'rev-parse', 'HEAD'], universal_newlines=True, stderr=subprocess.DEVNULL).strip()
+        dirty = bool(subprocess.check_output(['git', '-C', str(root.parents[1]), 'status', '--porcelain'], universal_newlines=True))
     except (OSError, subprocess.CalledProcessError):
         revision, dirty = None, None
     receipt = dict(schema_version=1, version=m['version'], policy_revision=m['policy_revision'],
@@ -148,7 +151,7 @@ def build(output, root=ROOT):
     with zipfile.ZipFile(output, 'x', compression=zipfile.ZIP_DEFLATED) as archive:
         for name, raw in sorted(contents.items()):
             # Use the policy release date so identical inputs produce identical ZIP bytes.
-            date = datetime.fromisoformat(m['policy_revision'])
+            date = datetime.strptime(m['policy_revision'], '%Y-%m-%d')
             item = zipfile.ZipInfo('sounex-skill/' + name, (date.year, date.month, date.day, 0, 0, 0))
             item.create_system = 3
             item.external_attr = 0o100644 << 16
@@ -170,14 +173,14 @@ def check_config(value, training=False):
     for key in ['project_root', 'project_id', 'member_id', 'linux_user', 'node', 'report_dir']:
         if not nonempty(value.get(key)):
             raise ValueError('Missing project configuration: ' + key)
-    if not Path(value['project_root']).is_absolute():
+    if not (Path(value['project_root']).is_absolute() or PurePosixPath(value['project_root']).is_absolute()):
         raise ValueError('project_root must be absolute')
     paths = value.get('paths')
     if not isinstance(paths, dict):
         raise ValueError('Configuration paths must be an object')
     for key in ['datasets', 'models', 'bench']:
         path = paths.get(key)
-        if not nonempty(path) or not Path(path).is_absolute():
+        if not nonempty(path) or not (Path(path).is_absolute() or PurePosixPath(path).is_absolute()):
             raise ValueError('Missing absolute deployment path: ' + key)
     if training:
         policy = value.get('checkpoint_policy') or {}
@@ -195,6 +198,20 @@ def check_config(value, training=False):
     return dict(valid=True, validation='structure_only', training_checks=training)
 
 
+def iso_time(value):
+    if hasattr(datetime, 'fromisoformat'):
+        return datetime.fromisoformat(value.replace('Z', '+00:00'))
+    # The nodes still supply Python 3.6 as /usr/bin/python3.
+    value = re.sub(r'([+-]\d\d):(\d\d)$', r'\1\2', value.replace('Z', '+0000'))
+    for layout in ('%Y-%m-%dT%H:%M:%S.%f%z', '%Y-%m-%dT%H:%M:%S%z',
+                   '%Y-%m-%dT%H:%M:%S', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(value, layout)
+        except ValueError:
+            continue
+    raise ValueError('Invalid ISO date/time')
+
+
 def check_receipt(value, root=ROOT):
     m = read(root / 'manifest.json')
     if value.get('schema_version') != 1 or value.get('policy_revision') != m['policy_revision']:
@@ -204,7 +221,7 @@ def check_receipt(value, root=ROOT):
     for key in ['project_id', 'member_id', 'observed_at']:
         if not nonempty(value.get(key)):
             raise ValueError('Missing receipt field: ' + key)
-    when = datetime.fromisoformat(value['observed_at'].replace('Z', '+00:00'))
+    when = iso_time(value['observed_at'])
     if when.tzinfo is None or when.utcoffset() is None:
         raise ValueError('Receipt time needs a timezone')
     status = value.get('status')
@@ -223,7 +240,7 @@ def check_receipt(value, root=ROOT):
     for item in value['findings']:
         if not isinstance(item, dict) or item.get('severity') not in {'blocking', 'followup'} or not all(nonempty(item.get(k)) for k in ['description', 'owner', 'review_date']):
             raise ValueError('Findings require severity, description, owner and review date')
-        datetime.fromisoformat(item['review_date'])
+        iso_time(item['review_date'])
     if not all(nonempty(x) for x in value['outputs']):
         raise ValueError('Output references must be nonempty strings')
     if status == 'complete':
@@ -236,7 +253,8 @@ def check_receipt(value, root=ROOT):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest='command', required=True)
+    sub = parser.add_subparsers(dest='command')
+    sub.required = True
     sub.add_parser('context')
     sub.add_parser('validate')
     p = sub.add_parser('build'); p.add_argument('--output', type=Path, required=True)

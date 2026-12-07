@@ -14,6 +14,10 @@
 
 希望持续保留原启动方式时，告诉自己的 Agent **“请把这个训练入口持久接入 lab-mlflow。”** 它会按项目习惯接入并保留运行说明。可直接读取服务器的 `/opt/lab-mlflow/SKILL.md`。
 
+开始前在实际训练环境用 `python -c 'import sys, mlflow; print(sys.executable, sys.version.split()[0], mlflow.__version__)'` 核对解释器。团队版 MLflow 3.18.0 需要 Python 3.10 或更高版本。原来用指定解释器执行脚本的项目，可用同一解释器执行 `/opt/lab-mlflow/scripts/lab_mlflow.py run --` 并接原脚本及参数。自定义指标在计算处记录；保留原控制台日志和退出码，按相同的 Run ID 核对指标名、步号与数值。
+
+新项目或短测试如需现成环境，101 和 47 均提供 `/opt/lab-mlflow/runtime/bin/python`，内含 Python 3.13.18 和 MLflow 3.18.0。既有项目按原环境运行。
+
 两台机器的团队 Tracking 地址都是 `http://127.0.0.1:5050`。47 的本机端口通过受限连接通往 101。完成接入后照常训练，主进程会打印 Run ID，并写入项目的 `.lab-mlflow/notebooks/`；项目无法写入时使用个人状态目录。管理系统根据真实运行生成完整实验本，并将终态记录回存至该次运行的 `lab-eln/record.ipynb`。用 `lab-mlflow verify RUN_ID --save` 核对归档并取回完整版本。自定义训练循环须在产生数值的位置记录关键指标。
 
 打开自己的成员记录本，进入「接入训练」，可下载 `tracking.py`，并复制已填入项目和成员编号的启动命令。101 服务器上的训练使用下面的地址。训练在其他节点时，将环境变量设为该节点能够访问的团队 Tracking 地址或 SSH 转发地址。

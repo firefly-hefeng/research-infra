@@ -141,6 +141,19 @@ class PlatformToolsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api.project_context("AD-S20", query="AD")
 
+    def test_asset_directory_pagination(self):
+        rows = [{"id": "asset-" + str(i), "kind": "dataset"} for i in range(52)]
+        self.source.responses["library"] = {"items": rows}
+        head = self.api.asset_catalog(limit=50)["data"]
+        tail = self.api.asset_catalog(limit=50, offset=head["next_offset"])["data"]
+        self.assertEqual(head["total"], 52)
+        self.assertEqual(head["items"] + tail["items"], rows)
+        self.assertEqual(head["revision"], tail["revision"])
+        self.assertIsNone(tail["next_offset"])
+        self.assertEqual(self.api.asset_catalog(offset=60)["data"]["items"], [])
+        with self.assertRaises(ValueError):
+            self.api.asset_catalog(offset=-1)
+
     def test_every_tool_uses_the_envelope_and_preserves_public_expansions(self):
         results = {
             "platform_overview": self.api.platform_overview(), "asset_catalog": self.api.asset_catalog(kind="bench"),

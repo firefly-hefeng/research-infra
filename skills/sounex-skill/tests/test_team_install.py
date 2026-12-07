@@ -33,7 +33,7 @@ class TeamInstallTests(unittest.TestCase):
         # The test runs as a normal developer; privileged path checks are tested separately.
         self.admin=patch.object(team,'safe_admin_path');self.admin.start();self.addCleanup(self.admin.stop)
         self.target=team.materialize(self.opt,self.contents,self.manifest,self.digest)
-        team.activate(self.opt,self.target);self.root=self.opt/'sounex-skill'
+        team.activate(self.opt,self.target);self.root=self.opt/'current'
 
     def attach(self,check=False):
         return install.shared_links(self.home,self.root,self.names,team.CLIENTS,check)
@@ -74,6 +74,16 @@ class TeamInstallTests(unittest.TestCase):
         (new/'SKILL.md').write_text('tampered')
         with self.assertRaisesRegex(ValueError,'被修改'):
             team.materialize(self.opt,changed,self.manifest,'f'*64)
+
+    def test_directory_itself_is_configurable_and_complete(self):
+        for _ in range(2):
+            team.publish_distribution(self.opt,self.archive,self.digest,self.manifest,self.contents)
+        descriptor = json.loads((self.opt/'release.json').read_text())
+        contents, manifest, _ = install.package(self.opt/descriptor['archive'], descriptor['sha256'])
+        self.assertEqual(manifest['name'], 'sounex-skill')
+        self.assertEqual((self.opt/'SKILL.md').read_bytes(), contents['SKILL.md'])
+        self.assertTrue((self.opt/'dependencies/lab-mlflow/scripts/tracking.py').is_file())
+        self.assertTrue((self.opt/'configure.py').is_file())
 
     def test_unmanaged_central_pointer_is_not_replaced(self):
         self.root.unlink();self.root.mkdir();(self.root/'personal').write_text('keep')

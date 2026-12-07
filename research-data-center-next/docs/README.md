@@ -16,6 +16,6 @@
 
 工作台首页汇总近期数据、团队进展、推荐阅读和 GPU 采样；下方三个入口分别通往勿忘我百科、科研中心与 Skill 配置、使用规范。
 
-Agent 从统一手册开始，再读 `/api/agent/manifest`。普通网页和业务 API 使用飞书会话，没有成员自助 token；目录管理员 Bearer 仅适用于单独启用的目录服务。服务器 Agent 使用[回环统一 MCP](platform-mcp.md)的十个只读工具，个人电脑通过 SSH 隧道接入。浏览器不可用时，由已登录成员从首页 Agent 区下载研究上下文，Agent 按文件路径读取快照。旧 MCP 方案只从[归档索引](archive/README.md)追溯。
+Agent 从统一手册开始，再读 `/api/agent/manifest`。普通网页和业务 API 使用飞书会话，没有成员自助 token；目录管理员 Bearer 仅适用于单独启用的目录服务。服务器 Agent 使用[回环统一 MCP](platform-mcp.md)的团队只读工具，个人电脑通过自己的 SSH 连接接入。浏览器不可用时，由已登录成员从首页 Agent 区下载研究上下文，Agent 按文件路径读取快照。旧 MCP 方案只从[归档索引](archive/README.md)追溯。
 
-成员安装科研工作流见 [Skill 安装与使用](skill-install.md)：固定服务器路径、一键安装命令与十个阶段的调用方式。
+在服务器或个人电脑上，对自己的 Agent 说 `配置 data/share/tools/sounex-skill`。[如何配置并按需查询](skill-install.md)

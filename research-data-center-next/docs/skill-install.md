@@ -1,15 +1,21 @@
-# Sounex 科研平台 Skill 安装
+# 配置 sounex-skill
 
-实验室两台服务器的总入口是 `/opt/sounex-skill/SKILL.md`。成员可以直接告诉 Agent “按照 sounex-skill，查出 AD-S20 本周成果、可用 Bench 和已确认的结果”。Agent 从回环 MCP 获取现况，训练和发布使用成员本人的服务器权限。
+在 101、47 或个人电脑上，向自己的 Agent 说：
 
-- 在 101 或 47 上配置 Codex 的只读服务，运行 `codex mcp add sounex --url http://127.0.0.1:8772/mcp`。需要修复技能发现入口时，运行 `python3 /data/share/tools/sounex-skill/install.py`。
-- 在个人电脑上，使用已有的 SSH 别名，从服务器共享的 `/data/share/tools/sounex-skill/` 取得 configure.py 与 install.py，保存到同一目录，执行 `python configure.py --host lab101`（以实际别名替换 lab101）。配置器校验发行内容，安装成员 Skill，并将当前账号的 Codex MCP 指向该服务器的只读服务。其他 MCP 客户端可选 `--client generic`，取得启动参数。
-- 配置后列出工具并运行 `platform_overview()` 和一次按项目或 bench 的查询。成员私人目录、原件权限与实验运行权分别由业务系统管理。
+> 配置 data/share/tools/sounex-skill
 
-跨平台程序、正式版本及安装帮助位于 `/data/share/tools/sounex-skill/`。MLflow 在真实训练环境接入；以运行 ID 及电子实验本回读确认。
+服务器上的 Agent 从共享盘读取发行包。个人电脑沿用本人已有的实验室 SSH 连接，第一次连接时核对服务器身份。配置完成后，Agent 用平台概览和一次实际查询验证连接。
 
-个人客户端若使用专用 SSH 配置可传 `--ssh-config <路径>`。支持无交互身份时默认使用该方式；使用已有图形凭据提示或登录流程时加 `--allow-ssh-prompt`。
+## 配好之后怎样用
 
-可用 `--ssh-client <可执行文件>` 明确指定已有的 OpenSSH 客户端。
+| 想做什么 | 可以直接问 Agent |
+| --- | --- |
+| 查三库 | 「Coswara 怎么申请？Qwen3-ASR 用哪个固定版本？ADBench 有哪几个版本？」 |
+| 查项目 | 「AD-S20 这周有哪些有出处的结果？标出还欠哪些证据。」 |
+| 查文献 | 「找近一个月认知语音方向的论文，并列出馆藏原文的可读状态。」 |
+| 上传资料 | 「把我指定的这份已授权数据整理到实验室共享数据集库，并查回资料卡。」模型和 Bench 分别进入自己的库。 |
+| 安排训练 | 「检查这个项目的训练代码、可用资源和 MLflow 记录情况。」实际训练在获准节点执行。 |
 
-在 MCP 中调用 `workspace_documents(document_id="sounex-run-policy")` 可读取成员运行规范。
+数据、模型、Bench 分别按库根 README 发布固定版本。返回结果缺少经核实的存储位置或使用依据时，Agent 指出缺口和团队资料卡入口。训练完成、指标已记录、实验本已发布分别查验，使用真实 Run ID 复核。需要帮助可联系何锋、严梓诚。
+
+[三库入库说明](incoming-guide.md) · [运行与计算资源规范](member-run-policy.md) · [MCP 工具与查询](platform-mcp.md)

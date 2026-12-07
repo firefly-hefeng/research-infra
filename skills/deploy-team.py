@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import shutil
+import socket
 import subprocess
 import tempfile
 
@@ -44,17 +45,18 @@ def safe_admin_path(path):
                 raise ValueError('管理路径属主或权限不安全: '+str(parent))
 
 
-def check_pointer(base):
-    root=base/'sounex-skill'
+def check_pointer(base, product='sounex-skill'):
+    root=base/'current'
+    releases=base/'releases'
     if os.path.lexists(root):
         if not root.is_symlink():
             raise ValueError('已有非托管中央目录: '+str(root))
         resolved=root.resolve()
         try:
-            relative=resolved.relative_to(base/'sounex-skill-releases')
+            relative=resolved.relative_to(releases)
         except ValueError as exc:
             raise ValueError('已有非托管中央链接') from exc
-        if len(relative.parts)!=2 or relative.parts[-1]!='sounex-skill':
+        if len(relative.parts)!=2 or relative.parts[-1]!=product:
             raise ValueError('中央链接路径无效')
         marker=resolved.parent/'.workflow-install.json'
         safe_admin_path(marker)
@@ -64,9 +66,10 @@ def check_pointer(base):
 
 
 def materialize(base, contents, manifest, expected):
-    release=base/'sounex-skill-releases'/expected[:20]
+    product=manifest['name']
+    release=base/'releases'/expected[:20]
     safe_admin_path(release)
-    root=release/'sounex-skill'
+    root=release/product
     if release.exists():
         install.verify_tree(root,contents)
         for p in [release]+list(release.rglob('*')):
@@ -79,7 +82,7 @@ def materialize(base, contents, manifest, expected):
         temp=Path(tempfile.mkdtemp(prefix='.install-',dir=release.parent))
         try:
             for name,raw in contents.items():
-                path=temp/'sounex-skill'/name
+                path=temp/product/name
                 path.parent.mkdir(parents=True,exist_ok=True)
                 path.write_bytes(raw)
             (temp/'.workflow-install.json').write_text(json.dumps(dict(sha256=expected,version=manifest['version']))+'\n')
@@ -92,9 +95,9 @@ def materialize(base, contents, manifest, expected):
     return root
 
 
-def activate(base, target):
-    root=check_pointer(base)
-    temp=base/('.sounex-skill-'+str(os.getpid()))
+def activate(base, target, product='sounex-skill'):
+    root=check_pointer(base,product)
+    temp=base/('.'+product+'-'+str(os.getpid()))
     temp.symlink_to(target,target_is_directory=True)
     try:
         os.replace(temp,root)
@@ -102,17 +105,66 @@ def activate(base, target):
         if temp.is_symlink():temp.unlink()
 
 
+def write_release_file(path, raw):
+    """Change a root-owned public bootstrap file atomically."""
+    safe_admin_path(path)
+    if path.is_file() and path.read_bytes() == raw:
+        return
+    fd, temp = tempfile.mkstemp(prefix='.release-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as output:
+            output.write(raw)
+            output.flush()
+            os.fsync(output.fileno())
+            os.fchmod(output.fileno(), 0o644)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def publish_distribution(base, archive, expected, manifest, contents):
+    # The stable directory itself is usable as a skill or as a configuration source.
+    helpers = Path(__file__).resolve().parent
+    public = sorted({name.split('/')[0] for name in contents})
+    for name in public:
+        path = base/name
+        if os.path.lexists(path) and not (path.is_symlink() and os.readlink(path) == 'current/'+name):
+            raise ValueError('统一入口存在非托管资源：'+str(path))
+    packages = base/'packages'
+    safe_admin_path(packages)
+    packages.mkdir(mode=0o755, exist_ok=True)
+    payload = Path(archive).read_bytes()
+    if install.sha(payload) != expected:
+        raise ValueError('待发布 ZIP 与验证版本不符')
+    archive_name = 'packages/'+expected+'.zip'
+    write_release_file(base/archive_name, payload)
+    for name in ('configure.py', 'install.py', 'mcp_stdio.py', 'deploy-team.py'):
+        write_release_file(base/name, (helpers/name).read_bytes())
+    for name in public:
+        path = base/name
+        if not os.path.lexists(path):
+            path.symlink_to('current/'+name, target_is_directory=any(k.startswith(name+'/') for k in contents))
+    descriptor = {'version': manifest['version'], 'sha256': expected, 'archive': archive_name,
+                  'source_commit': json.loads(contents['source-info.json'])['source_commit']}
+    write_release_file(base/'release.json', (json.dumps(descriptor, indent=2)+'\n').encode())
+
+
 def deploy(archive, expected, apply=False):
     if os.geteuid()!=0:
         raise ValueError('团队部署须由维护者以 root 执行；成员使用 install.py')
     contents,manifest,names=install.package(archive,expected)
-    base=Path('/opt');skel=Path('/etc/skel')
+    product=manifest['name']
+    if product != 'sounex-skill':
+        raise ValueError('旧版包已归档，正式发布必须使用 sounex-skill')
+    base=Path('/data/share/tools')/product
+    skel=Path('/etc/skel')
     safe_admin_path(base);safe_admin_path(skel)
     # Do not follow template symlinks while root creates future-account entries.
     for client in CLIENTS:
         safe_admin_path(skel/('.'+client)/'skills')
-    safe_admin_path(skel/'.local/share/sounex-skill/install.lock')
-    root=check_pointer(base)
+    safe_admin_path(skel/'.local/share'/product/'install.lock')
+    root=check_pointer(base,product)
     users=members()
     for user in users:
         member_links(user,root,names,True)
@@ -121,14 +173,15 @@ def deploy(archive, expected, apply=False):
                 accounts=[u.pw_name for u in users],clients=CLIENTS,skills=names,
                 links_per_account=33,skel=True,applied=apply)
     if not apply:return result
-    lock=base/'.sounex-skill-deploy.lock'
+    base.mkdir(mode=0o755,parents=True,exist_ok=True)
+    lock=base/('.'+product+'-deploy.lock')
     safe_admin_path(lock)
     with lock.open('a') as guard:
         fcntl.flock(guard,fcntl.LOCK_EX)
         target=materialize(base,contents,manifest,expected)
         # Recheck account conflicts immediately before activating the stable pointer.
         for user in users:member_links(user,root,names,True)
-        activate(base,target)
+        activate(base,target,product)
         completed=[]
         try:
             for user in users:
@@ -137,7 +190,8 @@ def deploy(archive, expected, apply=False):
             install.shared_links(skel,root,names,CLIENTS)
         except Exception as exc:
             raise RuntimeError('已链接账号 '+str(completed)+'；其余未完成，修复冲突后可重复部署') from exc
-        receipt=base/'sounex-skill-deployment.json'
+        publish_distribution(base,archive,expected,manifest,contents)
+        receipt=base/(product+'-deployment-'+socket.gethostname()+'.json')
         safe_admin_path(receipt)
         receipt.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
         receipt.chmod(0o644)
