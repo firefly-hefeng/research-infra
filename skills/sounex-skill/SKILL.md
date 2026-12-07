@@ -13,7 +13,7 @@ description: 配置成员电脑或服务器上的 Sounex 科研平台连接，�
 
 查询资料、进展或论文时，按 [平台查询与资料流程](references/platform.md) 处理。保持现有 MCP 连接和来源权限；这些查询不需要改训练代码。
 
-在 101、47 上按成员 Codex 配置目录和当前团队项目根的 `AGENTS.md` 工作。维护受管规则段时使用[服务器成员和项目规则](references/connect.md#服务器成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
+Codex 配置时将科研指引写入成员设备的全局 `AGENTS.md`，并在选定项目的规则文件维护项目段。新项目会话会继承全局指引。研究起步时使用[新项目与交接](stages/lab-project-init/SKILL.md)；规则范围和安装结果见[成员和项目规则](references/connect.md#成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
 
 ## 上传数据、模型与检查代码
 

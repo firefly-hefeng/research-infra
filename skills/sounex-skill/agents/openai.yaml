@@ -1,6 +1,6 @@
 interface:
   display_name: "Sounex Skill"
-  short_description: "按规范上传共享数据与模型，检查训练代码并接入本机实验记录"
+  short_description: "为新项目查询数据、模型、Bench 与团队进展，依规范入库并追踪实验"
   default_prompt: "配置 data/share/tools/sounex-skill"
 policy:
   allow_implicit_invocation: true

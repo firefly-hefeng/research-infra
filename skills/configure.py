@@ -66,6 +66,8 @@ def install_skill(contents, expected, location):
         if actual != hashes:
             raise ValueError("现有 Skill 有个人修改，保留现有内容")
         if previous["sha256"] == expected:
+            if actual != {name: hashlib.sha256(raw).hexdigest() for name, raw in contents.items()}:
+                raise ValueError("现有 Skill 与已核对的发行包不符，保留现有内容")
             return
     with tempfile.TemporaryDirectory(prefix=".sounex-release-", dir=location.parent) as tmp:
         stage = Path(tmp) / "package"
@@ -340,6 +342,27 @@ def check_existing(old, command, url, token_name):
         raise ValueError("已有同名 MCP 使用另一连接，已保留；请指定原连接或由成员选择调整")
 
 
+def configure_rules(location, home, cwd, *, project_root, excluded_roots, local):
+    """Apply the installed release's rules using the workspace of the invoking client."""
+    helper = location / "scripts" / "agent_rules.py"
+    unavailable = {"state": "rules_unsupported_by_release", "targets": []}
+    if not helper.is_file():
+        return unavailable
+    try:
+        rules = runpy.run_path(str(helper))
+    except ModuleNotFoundError as exc:
+        # The first server-only releases imported these POSIX modules unconditionally.
+        if os.name == "nt" and exc.name in {"fcntl", "grp", "pwd"}:
+            return unavailable
+        raise
+    if "after_configuration" in rules:
+        return rules["after_configuration"](home, cwd, project_root=project_root,
+                                            excluded_roots=excluded_roots, local=local)
+    if local and sys.platform.startswith("linux") and os.geteuid() != 0 and project_root is None:
+        return rules["after_local_configuration"](home, cwd)
+    return unavailable
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -351,9 +374,14 @@ def main():
     parser.add_argument("--ssh-client", default="ssh", help="成员自己使用的 OpenSSH 客户端")
     parser.add_argument("--ssh-config", type=Path, help="成员已有的 SSH 配置文件")
     parser.add_argument("--skills-dir", type=Path, help="当前 Agent 的个人技能目录")
+    parser.add_argument("--project-root", type=Path, help="成员选择的本机项目根绝对路径")
     parser.add_argument("--allow-ssh-prompt", action="store_true", help="使用成员已配置的图形 SSH 认证")
     parser.add_argument("--bearer-token-env-var", help="已有 HTTPS 服务的令牌变量名")
     args = parser.parse_args()
+    cwd = Path.cwd()
+    project_root = args.project_root.expanduser() if args.project_root is not None else None
+    if project_root is not None and not project_root.is_absolute():
+        parser.error("--project-root 需提供成员工作区的绝对路径")
     url = None if args.host else (args.url or LOOPBACK)
     if args.bearer_token_env_var and not args.url:
         parser.error("仅显式的 --url 接受令牌变量")
@@ -377,9 +405,11 @@ def main():
     if args.client == "codex" and not client:
         parser.error("未找到 Codex 命令，可选择 --client generic")
     home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex") if client else Path.home()/".agents"
+    home = home.absolute()
     old = codex_record(client) if client and home.exists() else None
     check_existing(old,command,url,args.bearer_token_env_var)
     with tempfile.TemporaryDirectory(prefix="sounex-release-") as temp:
+        excluded_roots = [Path(__file__).absolute().parent, Path(temp)]
         if args.host and not args.release_dir:
             desc, archive = Path(temp)/"release.json", Path(temp)/"release.zip"
             fetch(binary,args.host,"release.json",desc,options)
@@ -387,6 +417,7 @@ def main():
             fetch(binary,args.host,release["archive"],archive,options)
         else:
             base = (args.release_dir or Path(__file__).resolve().parent).expanduser().resolve(strict=True)
+            excluded_roots.append(base)
             release = json.loads((base/"release.json").read_text(encoding="utf-8"))
             archive = (base/release_path(release["archive"])).resolve(strict=True)
             archive.relative_to(base)
@@ -414,11 +445,9 @@ def main():
             legacy = retire_old_skills(location.parent)
             if legacy:
                 result["prior_skills"] = legacy
-            if args.local and sys.platform.startswith("linux") and os.geteuid()!=0:
-                helper = location/"scripts"/"agent_rules.py"
-                if helper.is_file():
-                    rules = runpy.run_path(str(helper))["after_local_configuration"]
-                    result["agent_rules"] = rules(home if client else None, Path.cwd())
+            result["agent_rules"] = configure_rules(
+                location, home if client else None, cwd, project_root=project_root,
+                excluded_roots=(*excluded_roots, location.absolute()), local=args.local)
     if not client and command:
         result["mcp"] = {"command":command[0],"args":command[1:],"env":ssh_env}
     elif not client:

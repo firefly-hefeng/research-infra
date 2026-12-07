@@ -9,18 +9,19 @@ import os
 from pathlib import Path
 import stat
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 SOURCE=Path(__file__).resolve().parents[1]/'scripts/agent_rules.py'
-if os.name=='posix':
-    spec=importlib.util.spec_from_file_location('sounex_agent_rules_test',SOURCE)
-    rules=importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(rules)
+spec=importlib.util.spec_from_file_location('sounex_agent_rules_test',SOURCE)
+rules=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rules)
 
 
-@unittest.skipUnless(os.name=='posix','Server rules use Linux directory descriptors and POSIX ACLs')
+@unittest.skipUnless(sys.platform.startswith('linux'),'Linux lab-server ownership and ACL tests')
 class AgentRulesTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
@@ -201,27 +202,175 @@ class AgentRulesTests(unittest.TestCase):
 
     def test_automatic_project_still_requires_current_access_after_approval(self):
         user = rules.pwd.getpwuid(os.geteuid())
-        inventory = self.root/'references/project-rule-scope.json'
-        inventory.parent.mkdir()
+        project = self.root/'approved'
+        home = self.root/'codex-home'
+        installed = self.root/'skill'
+        project.mkdir()
+        home.mkdir()
+        inventory = installed/'references/project-rule-scope.json'
+        inventory.parent.mkdir(parents=True)
         inventory.write_text(json.dumps({'schema_version':1, 'targets':[{
-            'scope':'101','path_sha256':hashlib.sha256(self.root.as_posix().encode()).hexdigest(),
+            'scope':'101','path_sha256':hashlib.sha256(project.as_posix().encode()).hexdigest(),
             'uid':user.pw_uid}]}))
         ctx = ({'node':'101'}, {})
         for failing_check in ('check_location','resolve'):
-            ml = {'nearest':Mock(return_value=(self.root,set(),[])), 'check_location':Mock(), 'resolve':Mock()}
+            ml = {'nearest':Mock(return_value=(project,set(),[])), 'check_location':Mock(), 'resolve':Mock()}
             ml[failing_check].side_effect = PermissionError('no longer authorized')
-            with (patch.object(rules, 'ROOT', self.root), patch.object(rules, 'server_context', return_value=ctx),
+            with (patch.object(rules, 'ROOT', installed), patch.object(rules, 'server_context', return_value=ctx),
                   patch.object(rules, 'confirmed_member', return_value=True), patch.object(rules.runpy,'run_path',return_value=ml),
                   patch.object(rules, 'member_global', return_value=True), patch.object(rules, 'safe_result') as maintain):
                 maintain.return_value = {'scope':'global','status':'unchanged'}
-                result = rules.after_local_configuration(self.root, self.root)
+                result = rules.after_local_configuration(home, project)
                 self.assertEqual(result['state'], 'checked')
                 self.assertEqual(result['targets'][0], {'scope':'global','status':'unchanged'})
                 self.assertEqual(result['targets'][1], {'scope':'project','status':'skipped',
                                                         'reason':'project_access_unverified','applied':False})
                 ml[failing_check].assert_called_once()
-                maintain.assert_called_once_with(self.root,'global',True)
-        self.assertFalse(self.path.exists())
+                maintain.assert_called_once_with(home,'global',True)
+        self.assertFalse((project / rules.CANONICAL).exists())
+
+    def test_explicit_server_new_project_and_current_prohibitions(self):
+        user = rules.pwd.getpwuid(os.geteuid())
+        home = self.root / user.pw_name
+        projects = home / 'projects'
+        projects.mkdir(parents=True)
+        fresh = projects / 'new-study'
+        fresh.mkdir()
+        existing = projects / 'upstream'
+        existing.mkdir()
+        (existing / 'README.md').touch()
+        elsewhere = home / 'other'
+        elsewhere.mkdir()
+        with patch.object(rules, 'MEMBER_WORKSPACES', self.root), patch.object(rules, 'project_root', return_value=None):
+            def explicit(path):
+                return rules.selected_server_project(path, user, {'node':'101'}, {})
+            self.assertEqual(explicit(fresh)['status'], 'created')
+            (fresh / 'train.py').touch()
+            self.assertEqual(explicit(fresh)['status'], 'unchanged')
+            self.assertEqual(explicit(existing)['reason'], 'unregistered_existing_directory')
+            self.assertEqual(explicit(elsewhere)['reason'], 'project_outside_rule_scope')
+            with patch.object(rules, 'project_root', side_effect=ValueError('withheld')):
+                self.assertEqual(explicit(fresh)['reason'], 'project_access_unverified')
+            with patch.object(rules, 'project_root', return_value=existing), patch.object(
+                    rules, 'automatic_project_rules', return_value=rules.skipped('project_outside_rule_scope')) as reviewed:
+                self.assertEqual(explicit(existing)['reason'], 'project_outside_rule_scope')
+                reviewed.assert_called_once()
+        self.assertFalse((existing / rules.CANONICAL).exists())
+        self.assertFalse((elsewhere / rules.CANONICAL).exists())
+
+class MemberClientRulesTests(unittest.TestCase):
+    def setUp(self):
+        fixture = tempfile.TemporaryDirectory()
+        self.addCleanup(fixture.cleanup)
+        self.base = Path(fixture.name).resolve()
+        self.home = self.base / 'client'
+        self.project = self.base / 'study'
+        self.home.mkdir()
+        self.project.mkdir()
+        patched = patch.object(rules, 'server_context', return_value=None)
+        patched.start()
+        self.addCleanup(patched.stop)
+        if os.name == 'posix' and os.geteuid() == 0:
+            opened = patch.object(rules, 'open_directory', lambda p: os.open(p, rules.DIRECTORY))
+            opened.start()
+            self.addCleanup(opened.stop)
+
+    def configure(self, **kw):
+        return rules.after_configuration(self.home, self.project, **kw)['targets']
+
+    def test_member_global_and_explicit_new_workspace_preserve_original(self):
+        existing = self.project / rules.CANONICAL
+        prefix = b'\xef\xbb\xbf# Member\r\nKeep my notes.\r\n'
+        existing.write_bytes(prefix)
+        states = self.configure(project_root=self.project)
+        self.assertEqual([r['status'] for r in states], ['created','updated'])
+        out = existing.read_bytes()
+        self.assertTrue(out.startswith(prefix))
+        self.assertNotIn(b'\n', out.replace(b'\r\n',b''))
+        stamps = [(p / rules.CANONICAL).stat().st_mtime_ns for p in (self.home,self.project)]
+        self.assertEqual([r['status'] for r in self.configure(project_root=self.project)], ['unchanged']*2)
+        self.assertEqual(stamps, [(p / rules.CANONICAL).stat().st_mtime_ns for p in (self.home,self.project)])
+        self.assertEqual(existing.read_bytes(), out)
+
+    def test_only_explicit_or_codex_trusted_root_and_never_release(self):
+        self.assertEqual(self.configure()[1]['status'],'skipped')
+        self.assertFalse((self.project / rules.CANONICAL).exists())
+        (self.home / 'config.toml').write_text('[projects.' + json.dumps(str(self.project)) +
+                                               ']\ntrust_level = "trusted"\n', encoding='utf-8')
+        child = self.project / 'src'
+        child.mkdir()
+        found = rules.after_configuration(self.home, child)['targets']
+        self.assertEqual(found[1]['directory'], str(self.project))
+        self.assertEqual(found[1]['status'],'created')
+        self.assertFalse((child / rules.CANONICAL).exists())
+        denied = rules.after_configuration(self.home, child, excluded_roots=[self.project])['targets']
+        self.assertEqual(denied[1]['reason'],'excluded_project_directory')
+        release_dir = self.base / 'download'
+        release_dir.mkdir()
+        for f in ('release.json','configure.py'): (release_dir / f).touch()
+        self.assertEqual(self.configure(project_root=release_dir)[1]['reason'],'excluded_project_directory')
+        generic = self.base / 'empty'
+        generic.mkdir()
+        result = rules.after_configuration(None, release_dir, project_root=generic)['targets']
+        self.assertEqual([(t['scope'],t['status']) for t in result], [('project','created')])
+        self.assertFalse((release_dir / rules.CANONICAL).exists())
+
+    def test_conflicting_instructions_or_concurrent_publish(self):
+        f = self.project / rules.CANONICAL
+        f.write_bytes(b'<!-- sounex-skill:project:begin -->\n')
+        self.assertEqual(self.configure(project_root=self.project)[1]['reason'],'ambiguous_managed_markers')
+        self.assertEqual(f.read_bytes(), b'<!-- sounex-skill:project:begin -->\n')
+        f.unlink()
+        override = self.project / 'AGENTS.override.md'
+        override.touch()
+        self.assertEqual(self.configure(project_root=self.project)[1]['reason'],'override_present')
+        override.unlink()
+        def publish(_):
+            return rules.maintain(self.project, 'project', b'new guidance', True)['status']
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            states = list(pool.map(publish, range(12)))
+        self.assertEqual(sorted(states), ['created']+['unchanged']*11)
+        self.assertEqual(f.read_bytes().count(rules.MARK), 2)
+        self.assertEqual(list(self.project.iterdir()), [f])
+
+    @unittest.skipUnless(os.name == 'nt', 'NTFS identity, access control and alternate streams')
+    def test_windows_retains_dacl_and_alternate_stream_rejects_junction(self):
+        f = self.project / rules.CANONICAL
+        f.write_bytes(b'Keep me\r\n')
+        stream = Path(str(f) + ':sounex-test')
+        stream.write_bytes(b'member metadata')
+        subprocess.run(['icacls.exe',str(f),'/inheritance:d'], check=True, stdout=subprocess.DEVNULL)
+        def acl():
+            return subprocess.check_output(['icacls.exe', str(f)])
+        before = acl()
+        self.assertEqual(self.configure(project_root=self.project)[1]['status'],'updated')
+        self.assertEqual(acl(), before)
+        self.assertEqual(stream.read_bytes(), b'member metadata')
+        other = self.base / 'elsewhere'
+        other.mkdir()
+        alias = self.base / 'alias'
+        # PowerShell's native junction creation works without symlink privileges.
+        env = dict(os.environ, SOUNEX_TEST_ALIAS=str(alias), SOUNEX_TEST_OTHER=str(other))
+        subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',
+                        '$null = New-Item -ItemType Junction -Path $env:SOUNEX_TEST_ALIAS -Target $env:SOUNEX_TEST_OTHER'],
+                       env=env,check=True)
+        self.assertEqual(self.configure(project_root=alias)[1]['status'], 'conflict')
+        self.assertFalse((other / rules.CANONICAL).exists())
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Native macOS extended ACLs and xattrs')
+    def test_darwin_retains_native_acl_and_extended_attributes(self):
+        f = self.project / rules.CANONICAL
+        f.write_bytes(b'Member note\n')
+        subprocess.run(['/bin/chmod','+a','everyone allow readattr,readextattr,readsecurity',str(f)],check=True)
+        subprocess.run(['/usr/bin/xattr','-w','org.sounex.test','member-data',str(f)],check=True)
+        def access():
+            return subprocess.check_output(['/bin/ls','-le',str(f)]).splitlines()[1:]
+        acl = access()
+        self.assertTrue(acl)
+        self.assertEqual(self.configure(project_root=self.project)[1]['status'],'updated')
+        self.assertEqual(access(),acl)
+        self.assertEqual(subprocess.check_output(['/usr/bin/xattr','-p','org.sounex.test',str(f)]).strip(),b'member-data')
+
 
 if __name__=='__main__':
     unittest.main()

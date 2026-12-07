@@ -1,7 +1,8 @@
 ## Sounex 实验室科研任务
 
-在 101 或 47 上处理实验室任务时，按 `/data/share/tools/sounex-skill/SKILL.md` 选择所需流程。检查公开数据、模型、Bench 或项目进展时，用成员自己的平台连接查询资料卡和项目上下文。Bench 的收录根目录为 `/data/share/bench/`。
+开始实验室研究或数据分析时，主动读取本机安装的 `sounex-skill`。在任何新项目中均可通过成员已配置的 `sounex` MCP 获取研究基础。先用 `platform_overview` 看当前资源，再按研究问题查询。
 
-执行训练时，先用技能确认当前节点、项目归属和本机 MLflow 入口，再按原训练命令启动，记录真实 Run ID、指标和可恢复的 checkpoint。项目实验结论引用可核实的原始记录。
-
-日报、周报由成员在相应提交页点击「自动撰写」，核对、编辑后自行提交。Agent 可用 `member_reports` 查询已归档的报告。
+- 数据、模型和 Bench 用 `asset_catalog(kind=..., query=...)` 搜索，再用 `asset_catalog(asset_id=...)` 读卡。按卡核实固定版本、许可及原件位置，在实际运行节点用成员身份试读。只登记来源的资料须标明尚无可用原件。
+- 用 `project_context(query=...)` 查同方向团队项目，选定实际项目 ID 后再读关键结果、指标与证据。新项目可以先复用已有研究基础，待归属核实后再绑定跟踪。
+- Bench 只收录 `/data/share/bench/`。用卡片和现行规范（`workspace_documents(document_id="sounex-intake-bench")`）核对任务、固定划分、指标方向、评测命令及版本。训练前按 Skill 检查节点与项目归属，用本机 `lab-mlflow` 保留原启动命令，在项目实验本记录真实 Run ID、输入版本和关键结果。
+- 日报、周报由成员在提交页点击「自动撰写」，审阅后提交。已归档报告可用 `member_reports` 查询。

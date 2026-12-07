@@ -1,9 +1,12 @@
-"""The member installer only changes the selected connection and ordinary managed skills."""
+"""Member installation, connection verification, and routing to the local client's rule handler."""
+import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import threading
@@ -15,6 +18,76 @@ import configure
 
 
 class ConnectionTests(unittest.TestCase):
+    def test_configuration_modes_pass_member_workspace_and_exclude_distribution(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            workspace, bootstrap, release, codex_home = (root/name for name in
+                                                         ('workspace','bootstrap','distribution','codex-home'))
+            for directory in (workspace, bootstrap, release):
+                directory.mkdir()
+            (release/'release.zip').write_bytes(b'fixture')
+            (release/'release.json').write_text(json.dumps({'version':'test','sha256':'a'*64,'archive':'release.zip'}))
+            helper = b"""def after_configuration(home, cwd, *, project_root, excluded_roots, local):
+    return {'home': str(home) if home else None, 'cwd': str(cwd), 'root': str(project_root) if project_root else None,
+            'excluded': list(map(str, excluded_roots)), 'local': local}
+"""
+            contents = {'SKILL.md':b'fixture', 'scripts/agent_rules.py':helper}
+            endpoint = 'http://127.0.0.1:8772/mcp'
+            manifest = {'name':'sounex-skill','version':'test'}
+            args = [
+                (['--host','lab101'], True, False, None),
+                (['--url',endpoint,'--release-dir',str(release),'--project-root',str(workspace)], True, False, workspace),
+                (['--local','--release-dir',str(release)], True, True, None),
+                (['--url',endpoint,'--release-dir',str(release),'--client','generic','--skills-dir',str(root/'generic'),
+                  '--project-root',str(workspace)], False, False, workspace),
+            ]
+            def fetch(client, host, filename, target, options):
+                self.assertEqual(host, 'lab101')
+                shutil.copyfile(release/filename, target)
+            with contextlib.ExitStack() as stack:
+                original = Path.cwd()
+                stack.callback(os.chdir, original)
+                os.chdir(workspace)
+                stack.enter_context(patch.dict(os.environ, {'CODEX_HOME':str(codex_home)}))
+                stack.enter_context(patch.object(configure, '__file__', str(bootstrap/'configure.py')))
+                stack.enter_context(patch.object(configure.shutil, 'which', side_effect=lambda name:name))
+                stack.enter_context(patch.object(configure, 'fetch', side_effect=fetch))
+                stack.enter_context(patch.object(configure, 'package', return_value=(contents,manifest,[])))
+                stack.enter_context(patch.object(configure, 'verify_connection', return_value={'tools':15}))
+                stack.enter_context(patch.object(configure, 'codex_record', return_value=None))
+                stack.enter_context(patch.object(configure, 'configure_codex', return_value='added'))
+                for argv, is_codex, local, chosen in args:
+                    with self.subTest(argv=argv), patch.object(sys,'argv',['configure.py',*argv]):
+                        out = io.StringIO()
+                        with contextlib.redirect_stdout(out):
+                            configure.main()
+                        record = json.loads(out.getvalue())
+                        rules = record['agent_rules']
+                        self.assertEqual(rules['cwd'], str(workspace))
+                        self.assertEqual(rules['home'], str(codex_home) if is_codex else None)
+                        self.assertEqual(rules['root'], str(chosen) if chosen else None)
+                        self.assertEqual(rules['local'], local)
+                        self.assertIn(str(bootstrap), rules['excluded'])
+                        self.assertIn(record['skill'], rules['excluded'])
+                        if '--release-dir' in argv:
+                            self.assertIn(str(release), rules['excluded'])
+                        self.assertTrue(any(Path(p).name.startswith('sounex-release-') for p in rules['excluded']))
+
+    def test_cannot_run_cached_helper_when_local_receipt_disagrees_with_release(self):
+        with tempfile.TemporaryDirectory() as raw:
+            dest = Path(raw)/'skills'/'sounex-skill'
+            contents = {'SKILL.md':b'fixture', 'scripts/agent_rules.py':b'# released'}
+            configure.install_skill(contents, 'a'*64, dest)
+            helper = dest/'scripts/agent_rules.py'
+            helper.write_bytes(b'# different')
+            receipt = dest/'.sounex-install.json'
+            changed = json.loads(receipt.read_bytes())
+            changed['files']['scripts/agent_rules.py'] = hashlib.sha256(helper.read_bytes()).hexdigest()
+            receipt.write_text(json.dumps(changed))
+            with self.assertRaisesRegex(ValueError,'发行包'):
+                configure.install_skill(contents, 'a'*64, dest)
+            self.assertEqual(helper.read_bytes(), b'# different')
+
     def test_authorized_http_verifies_session_and_live_read(self):
         requests = []
 

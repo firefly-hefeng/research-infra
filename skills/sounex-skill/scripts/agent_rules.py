@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Maintain one scoped Sounex block in a lab server's Codex or project instructions."""
+"""Maintain scoped Sounex instructions on a member's computer or a registered lab node."""
 import argparse
 import errno
-import fcntl
-import grp
 import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import runpy
 import secrets
@@ -16,9 +13,15 @@ import stat
 import sys
 import time
 
+if os.name == 'posix':
+    import fcntl
+    import grp
+    import pwd
+
 ROOT = Path(__file__).resolve().parents[1]
+MEMBER_WORKSPACES = Path('/data/users')
 CANONICAL = 'AGENTS.md'
-DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+DIRECTORY = (os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW) if os.name == 'posix' else None
 MARK = b'<!-- sounex-skill:'
 SCOPES = ('global', 'project')
 
@@ -105,6 +108,18 @@ def attrs(fd):
 
 def copy_permissions(original_fd, original, temp_fd):
     # Preserve the exact mode and ACL/security labels, including named-user restrictions.
+    if sys.platform == 'darwin':
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        # Darwin fcopyfile(COPYFILE_METADATA) includes extended ACLs and xattrs.
+        if libc.fcopyfile(original_fd, temp_fd, None, 7) != 0:
+            err = ctypes.get_errno()
+            raise OSError(err, os.strerror(err))
+        info = os.fstat(temp_fd)
+        if (info.st_uid, info.st_gid, info.st_mode) != (original.st_uid, original.st_gid, original.st_mode):
+            raise Conflict('could_not_preserve_permissions')
+        os.utime(temp_fd, None)
+        return
     info = os.fstat(temp_fd)
     if (original.st_uid,original.st_gid)!=(info.st_uid,info.st_gid):
         os.fchown(temp_fd,original.st_uid,original.st_gid)
@@ -218,6 +233,9 @@ def change(directory, path, template, scope, apply):
 
 def maintain(path, scope, template, apply):
     path=Path(path)
+    if os.name == 'nt':
+        windows = runpy.run_path(str(Path(__file__).with_name('agent_rules_windows.py')))
+        return windows['maintain'](path, scope, template, apply, merge, check_names)
     directory=open_directory(path)
     try:
         for _ in range(5):
@@ -236,6 +254,9 @@ def server_context():
     machine=runpy.run_path(str(ROOT/'scripts/machine.py'))
     detected=machine['identify'](profiles)
     if detected['state']!='matched':
+        if any(detected['hostname'].casefold() in {h.casefold() for h in node['hostnames']}
+               for node in profiles['nodes']):
+            raise Conflict('server_registry_unavailable')
         return None
     spec=json.loads(Path(profiles['lab_mlflow']['config']).read_text(encoding='utf8'))
     directory=json.loads(Path(spec['directory']).read_text(encoding='utf8'))
@@ -250,7 +271,7 @@ def workspace_member(user):
         group=grp.getgrnam('ml-readers')
         if user.pw_gid!=group.gr_gid and user.pw_name not in group.gr_mem:
             return False
-        target=Path('/data/users')/user.pw_name
+        target=MEMBER_WORKSPACES/user.pw_name
         work=open_directory(target)
         try:
             return os.fstat(work).st_uid==user.pw_uid
@@ -323,21 +344,148 @@ def automatic_project_rules(cwd, user, spec, directory):
     return {**skipped, 'reason': 'project_outside_rule_scope'}
 
 
-def after_local_configuration(codex_home,cwd):
+def skipped(reason):
+    return {'scope': 'project', 'status': 'skipped', 'reason': reason, 'applied': False}
+
+
+def selected_directory(path, codex_home, excluded_roots):
+    if (not path.is_absolute() or '..' in path.parts or path == path.parent or
+            path == Path.home() or (path.parent == Path.home() and
+                                    path.name.casefold() in ('downloads', 'desktop', 'documents'))):
+        return False
+    excluded = [ROOT, *excluded_roots]
+    if codex_home is not None:
+        excluded.append(codex_home)
+    if any(path == Path(base) or Path(base) in path.parents for base in excluded):
+        return False
+    reserved = {'.git', '.codex', '.agents', '.venv', '.cache', 'node_modules',
+                'site-packages', '__pycache__'}
+    if any(part.casefold() in reserved for part in path.parts):
+        return False
+    # A downloaded or unpacked release can be present away from the installer.
+    for folder in (path, *path.parents):
+        if ((folder / 'release.json').is_file() and (folder / 'configure.py').is_file() or
+                (folder / 'SKILL.md').is_file() and (folder / 'scripts/agent_rules.py').is_file()):
+            return False
+    return path.is_dir()
+
+
+def trusted_workspace(home, cwd):
+    if home is None or not cwd.is_absolute():
+        return None
     try:
-        ctx=server_context()
-    except (KeyError,OSError,ValueError):
-        return {'state':'server_registry_unavailable'}
-    if ctx is None:return {'state':'not_a_lab_server'}
-    user=pwd.getpwuid(os.geteuid());spec,directory=ctx
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+        with (Path(home) / 'config.toml').open('rb') as config:
+            projects = tomllib.load(config).get('projects', {})
+        for folder in (cwd, *cwd.parents):
+            # Match Codex's explicit decision, including an untrusted nested workspace.
+            for raw_path, settings in projects.items():
+                if os.name == 'nt':
+                    raw_path = raw_path.replace('\\\\?\\UNC\\', '\\\\', 1) if raw_path.startswith('\\\\?\\UNC\\') else raw_path
+                    if raw_path.startswith('\\\\?\\'):
+                        raw_path = raw_path[4:]
+                if Path(raw_path) == folder:
+                    return folder if settings.get('trust_level') == 'trusted' else None
+            if (folder / '.git').exists():
+                return None
+    except (ImportError, OSError, ValueError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def selected_server_project(path, user, spec, directory):
+    try:
+        known = project_root(path, user, spec, directory)
+        if known is not None:
+            if known != path:
+                return skipped('project_outside_rule_scope')
+            return automatic_project_rules(path, user, spec, directory)
+        # A new, explicitly selected project must be an immediate child of the
+        # member's own projects container. Withheld ancestors already failed nearest().
+        container = MEMBER_WORKSPACES / user.pw_name / 'projects'
+        if (path.parent != container or path.name.startswith('.') or
+                re.search(r'(?:^|[-_. ])(?:privat[e]?|restricted|sensitive|delivery|deliverables?|releases?|vendor)(?:$|[-_. ])'
+                          r'|私人|受限|交付|保密', path.name, re.I)):
+            return skipped('project_outside_rule_scope')
+        for target in (container.parent, container, path):
+            fd = open_directory(target)
+            try:
+                if os.fstat(fd).st_uid != user.pw_uid:
+                    return skipped('project_owner_mismatch')
+            finally:
+                os.close(fd)
+        # A new repository may already have been initialized. Once members add code
+        # their existing complete project block remains maintainable in the same scope.
+        prior = path / CANONICAL
+        if any(item.name not in {CANONICAL, '.git'} for item in path.iterdir()):
+            fd = open_directory(path)
+            try:
+                if not prior.exists():
+                    return skipped('unregistered_existing_directory')
+                existing_fd = os.open(CANONICAL, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                with os.fdopen(existing_fd, 'rb') as f:
+                    info = os.fstat(f.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_uid != user.pw_uid or info.st_nlink != 1:
+                        return skipped('project_access_unverified')
+                    if MARK + b'project:begin -->' not in f.read().splitlines():
+                        return skipped('unregistered_existing_directory')
+            finally:
+                os.close(fd)
+        return safe_result(path, 'project', True)
+    except (KeyError, OSError, ValueError):
+        return skipped('project_access_unverified')
+
+
+def server_rules(codex_home, cwd, ctx, selected=None, excluded=False):
+    user=pwd.getpwuid(os.geteuid()); spec,directory=ctx
     if not confirmed_member(user,spec,directory):
         return {'state':'unconfirmed_member'}
     results=[]
     if codex_home is not None:
         path=Path(codex_home)
         if member_global(user,path):results.append(safe_result(path,'global',True))
-    results.append(automatic_project_rules(cwd, user, spec, directory))
+    if excluded:
+        results.append(skipped('excluded_project_directory'))
+    elif selected is not None:
+        results.append(selected_server_project(selected, user, spec, directory))
+    else:
+        results.append(automatic_project_rules(cwd, user, spec, directory))
     return {'state':'checked','targets':results}
+
+
+def after_configuration(codex_home, cwd, *, project_root=None, excluded_roots=(), local=False):
+    """Install agent guidance for the selected client and, when known, its workspace."""
+    cwd = Path(cwd)
+    home = Path(codex_home) if codex_home is not None else None
+    selected = (cwd / Path(project_root).expanduser()) if project_root is not None else None
+    try:
+        ctx = server_context()
+    except (KeyError, OSError, ValueError):
+        return {'state': 'server_registry_unavailable'}
+    if ctx is None and local:
+        return {'state': 'not_a_lab_server'}
+    candidate = selected if selected is not None else (cwd if ctx is not None else trusted_workspace(home, cwd))
+    excluded = candidate is not None and not selected_directory(candidate, home, excluded_roots)
+    if ctx is not None:
+        return server_rules(home, cwd, ctx, selected, excluded)
+    targets = [safe_result(home, 'global', True)] if home else []
+    if candidate is None:
+        project = skipped('no_selected_or_trusted_project')
+    elif excluded:
+        project = skipped('excluded_project_directory')
+    elif os.name == 'posix' and (candidate == Path('/data') or any(
+            base == candidate or base in candidate.parents for base in map(Path, ('/data/share','/data/share_cold','/data/users')))):
+        project = skipped('server_project_requires_local_verification')
+    else:
+        project = safe_result(candidate, 'project', True)
+    return {'state':'checked', 'targets':targets + [project]}
+
+
+def after_local_configuration(codex_home,cwd):
+    return after_configuration(codex_home, cwd, local=True)
 
 
 def main(argv=None):
