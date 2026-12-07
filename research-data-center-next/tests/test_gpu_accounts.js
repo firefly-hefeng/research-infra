@@ -62,6 +62,9 @@ assert.equal(cluster.capacity, 300);
 console.log("GPU accounts and cluster summary: coverage, unique processes, observed capacity and idle classification passed.");
 
 const contradictory = {...idle, utilization_percent:100};
-assert.equal(context.window.GPUAccounts.gpuActivity(contradictory), "unknown");
+for (const coverage of [{}, {processes:null, processes_omitted:null}, {processes:[], processes_omitted:undefined}]) {
+  assert.equal(context.window.GPUAccounts.gpuActivity({...contradictory, ...coverage}), "unknown");
+}
+assert.equal(context.window.GPUAccounts.gpuActivity({...contradictory,processes_omitted:1}), "busy");
 assert.equal(context.window.GPUAccounts.gpuActivity({...contradictory,processes:[task("a",101,0)]}), "busy");
 assert.equal(clusterSummary([host("A",[contradictory])]).unknown, 1);

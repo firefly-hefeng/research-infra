@@ -13,9 +13,9 @@
 
   function gpuActivity(gpu) {
     // A high engine counter without any compute memory or process is inconclusive.
-    if (gpu.utilization_percent >= 90 && gpu.memory_used_bytes === 0
-        && Array.isArray(gpu.processes) && gpu.processes.length === 0 && gpu.processes_omitted === 0) return "unknown";
-    if (gpu.processes?.length || gpu.processes_omitted > 0 || gpu.memory_used_bytes > 0 || gpu.utilization_percent > 0) return "busy";
+    const hasProcess = Boolean(gpu.processes?.length) || gpu.processes_omitted > 0;
+    if (gpu.utilization_percent >= 90 && gpu.memory_used_bytes === 0 && !hasProcess) return "unknown";
+    if (hasProcess || gpu.memory_used_bytes > 0 || gpu.utilization_percent > 0) return "busy";
     if (Array.isArray(gpu.processes) && gpu.processes_omitted === 0 && gpu.memory_used_bytes === 0 && gpu.utilization_percent === 0) return "idle";
     return "unknown";
   }
