@@ -309,6 +309,12 @@ class MemberClientRulesTests(unittest.TestCase):
         release_dir.mkdir()
         for f in ('release.json','configure.py'): (release_dir / f).touch()
         self.assertEqual(self.configure(project_root=release_dir)[1]['reason'],'excluded_project_directory')
+        misplaced = rules.after_configuration(release_dir, self.project)['targets']
+        self.assertEqual(misplaced[0]['reason'],'excluded_global_directory')
+        self.assertFalse((release_dir / rules.CANONICAL).exists())
+        with patch.object(Path, 'home', return_value=self.base):
+            selected = self.configure(project_root=self.project, excluded_roots=[self.base])
+        self.assertEqual([t['status'] for t in selected], ['unchanged','unchanged'])
         generic = self.base / 'empty'
         generic.mkdir()
         result = rules.after_configuration(None, release_dir, project_root=generic)['targets']

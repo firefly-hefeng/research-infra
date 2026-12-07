@@ -11,6 +11,7 @@ import runpy
 import secrets
 import stat
 import sys
+import tempfile
 import time
 
 if os.name == 'posix':
@@ -348,25 +349,34 @@ def skipped(reason):
     return {'scope': 'project', 'status': 'skipped', 'reason': reason, 'applied': False}
 
 
+def release_directory(path, excluded_roots):
+    # A standalone bootstrap saved in the home or system temp directory does not
+    # turn every unrelated project below it into a release artifact.
+    containers = {Path.home(), Path(tempfile.gettempdir()), Path(path.anchor)}
+    for base in [ROOT, *map(Path, excluded_roots)]:
+        if path == base or (base not in containers and base in path.parents):
+            return True
+    # A downloaded or unpacked release can be present away from the installer.
+    for folder in (path, *path.parents):
+        if ((folder / 'release.json').is_file() and (folder / 'configure.py').is_file() or
+                (folder / 'SKILL.md').is_file() and (folder / 'scripts/agent_rules.py').is_file()):
+            return True
+    return False
+
+
 def selected_directory(path, codex_home, excluded_roots):
     if (not path.is_absolute() or '..' in path.parts or path == path.parent or
             path == Path.home() or (path.parent == Path.home() and
                                     path.name.casefold() in ('downloads', 'desktop', 'documents'))):
         return False
-    excluded = [ROOT, *excluded_roots]
-    if codex_home is not None:
-        excluded.append(codex_home)
-    if any(path == Path(base) or Path(base) in path.parents for base in excluded):
+    if release_directory(path, excluded_roots):
+        return False
+    if codex_home is not None and (codex_home == path or codex_home in path.parents):
         return False
     reserved = {'.git', '.codex', '.agents', '.venv', '.cache', 'node_modules',
                 'site-packages', '__pycache__'}
     if any(part.casefold() in reserved for part in path.parts):
         return False
-    # A downloaded or unpacked release can be present away from the installer.
-    for folder in (path, *path.parents):
-        if ((folder / 'release.json').is_file() and (folder / 'configure.py').is_file() or
-                (folder / 'SKILL.md').is_file() and (folder / 'scripts/agent_rules.py').is_file()):
-            return False
     return path.is_dir()
 
 
@@ -378,7 +388,10 @@ def trusted_workspace(home, cwd):
             import tomllib
         except ImportError:
             import tomli as tomllib
-        with (Path(home) / 'config.toml').open('rb') as config:
+        filename = Path(home) / 'config.toml'
+        if filename.resolve(strict=True) != filename or not stat.S_ISREG(filename.lstat().st_mode):
+            return None
+        with filename.open('rb') as config:
             projects = tomllib.load(config).get('projects', {})
         for folder in (cwd, *cwd.parents):
             # Match Codex's explicit decision, including an untrusted nested workspace.
@@ -471,7 +484,13 @@ def after_configuration(codex_home, cwd, *, project_root=None, excluded_roots=()
     excluded = candidate is not None and not selected_directory(candidate, home, excluded_roots)
     if ctx is not None:
         return server_rules(home, cwd, ctx, selected, excluded)
-    targets = [safe_result(home, 'global', True)] if home else []
+    targets = []
+    if home is not None:
+        if release_directory(home, excluded_roots):
+            targets.append(dict(directory=str(home), scope='global', status='conflict',
+                                reason='excluded_global_directory', applied=False))
+        else:
+            targets.append(safe_result(home, 'global', True))
     if candidate is None:
         project = skipped('no_selected_or_trusted_project')
     elif excluded:
