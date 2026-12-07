@@ -117,6 +117,43 @@ class ConnectionTests(unittest.TestCase):
             self.assertEqual((result["state"],result["scope"],result["project"]), ("verified","team","team-id"))
         self.assertEqual(self.read_project_status({**record,"scope":"unrecognized"})["state"], "unavailable")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux server member bin")
+    def test_nonlogin_codex_is_owned_by_the_effective_member(self):
+        import pwd
+        from types import SimpleNamespace
+        uid = os.getuid() or 65117
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            home = base/"member"
+            bindir = home/".local/bin"
+            bindir.mkdir(parents=True)
+            binary = home/"tool"
+            binary.write_text("#!/bin/sh\\nexit 0\\n")
+            binary.chmod(0o700)
+            launcher = bindir/"codex"
+            launcher.symlink_to(binary)
+            if os.getuid() == 0:
+                for f in (home, home/".local", bindir, binary, launcher):
+                    os.chown(f, uid, os.getgid(), follow_symlinks=False)
+            user = SimpleNamespace(pw_uid=uid, pw_gid=os.getgid(), pw_dir=str(home), pw_name="fixture")
+            with patch.object(configure.shutil, "which",return_value=None), \
+                    patch.object(pwd,"getpwuid",return_value=user), \
+                    patch.object(os,"getuid", return_value=uid), patch.object(os,"geteuid",return_value=uid), \
+                    patch.dict(os.environ, {"HOME":str(base/"unrelated")}):
+                self.assertEqual(configure.find_codex(), str(launcher))
+                with patch.object(os,"geteuid",return_value=uid+1):
+                    self.assertIsNone(configure.find_codex())
+                binary.chmod(0o600)
+                self.assertIsNone(configure.find_codex())
+                binary.chmod(0o777)
+                self.assertIsNone(configure.find_codex())
+                other = base/"other"
+                other.write_text("unrelated")
+                other.chmod(0o755)
+                launcher.unlink()
+                launcher.symlink_to(other)
+                self.assertIsNone(configure.find_codex())
+
     def test_cannot_run_cached_helper_when_local_receipt_disagrees_with_release(self):
         with tempfile.TemporaryDirectory() as raw:
             dest = Path(raw)/'skills'/'sounex-skill'

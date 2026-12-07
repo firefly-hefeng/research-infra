@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -190,6 +191,48 @@ def verify_connection():
     return {"protocol":initialized["protocolVersion"], "tools":len(names), "overview":value["data"]["counts"]}
 
 
+def find_codex():
+    client = shutil.which("codex")
+    if client or not sys.platform.startswith("linux"):
+        return client
+    import grp
+    import pwd
+
+    uid = os.getuid()
+    if uid == 0 or uid != os.geteuid():
+        return None
+    user = pwd.getpwuid(uid)
+    home = Path(user.pw_dir)
+    launcher = home / ".local/bin/codex"
+    try:
+        # Non-login SSH commands often omit the member's normal bin directory.
+        # Use the system account record; HOME and other accounts are not lookup sources.
+        if launcher.lstat().st_uid not in (uid, 0) or not os.access(launcher, os.X_OK):
+            return None
+        resolved = launcher.resolve(strict=True)
+        roots = (home, Path("/data/users") / user.pw_name)
+        root = next((base for base in roots if base in resolved.parents), None)
+        if root is None or not stat.S_ISREG(resolved.stat().st_mode):
+            return None
+        parents = (home, launcher.parent.parent, launcher.parent,
+                   root, *[p for p in resolved.parents if root in p.parents])
+        for path in (resolved, *set(parents)):
+            info = path.lstat()
+            if (info.st_uid not in (uid, 0) or info.st_mode & 0o002 or
+                    (path != resolved and not stat.S_ISDIR(info.st_mode))):
+                return None
+            if info.st_mode & 0o020:
+                # Some member workspaces use a writable private primary group.
+                group = grp.getgrgid(info.st_gid)
+                if (group.gr_name != user.pw_name or info.st_gid != user.pw_gid or
+                        set(group.gr_mem) - {user.pw_name} or
+                        any(u.pw_gid == info.st_gid and u.pw_uid != uid for u in pwd.getpwall())):
+                    return None
+        return str(launcher)
+    except (OSError, RuntimeError, KeyError):
+        return None
+
+
 def codex_record(client):
     check = subprocess.run([client,"mcp","get",SERVER,"--json"], capture_output=True, encoding="utf-8")
     if check.returncode == 0:
@@ -240,7 +283,7 @@ def main():
     project_root = args.project_root.expanduser() if args.project_root is not None else None
     if project_root is not None and not project_root.is_absolute():
         parser.error("--project-root 需提供成员工作区的绝对路径")
-    client = shutil.which("codex") if args.client == "codex" else None
+    client = find_codex() if args.client == "codex" else None
     if args.client == "codex" and not client:
         parser.error("未找到 Codex 命令，可选择 --client generic")
     home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex") if client else Path.home()/".agents"
