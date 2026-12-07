@@ -109,6 +109,17 @@ def test_discovered_project_requires_local_identity_visible_root_and_valid_pair(
         resolve(project=pid,member="M")
 
 
+def test_approved_directory_checks_current_numeric_uid(tmp_path):
+    user = pwd.getpwuid(os.getuid())
+    catalog, _ = candidate_directory(tmp_path,user)
+    catalog["auto_bindings"][0].update(basis="registered_root",project_id="formal")
+    catalog["accounts"][user.pw_name] = ["M"]
+    assert cli.resolve(tmp_path,{"node":"101"},catalog,user.pw_name,tmp_path/"id",
+                       linux_uid=user.pw_uid)==("formal","M")
+    with pytest.raises(ValueError,match="UID"):
+        cli.resolve(tmp_path,{"node":"101"},catalog,user.pw_name,tmp_path/"id",linux_uid=user.pw_uid+1)
+
+
 def test_run_without_binding_uses_real_script_and_falls_back_once(tmp_path,monkeypatch,capsys):
     root = tmp_path/"checkout"
     script = root/"src"/"train.py"

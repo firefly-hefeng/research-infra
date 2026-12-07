@@ -144,15 +144,18 @@ def resolve(root, spec, directory, user, identity_file, project=None, member=Non
     if previous and project and previous != project:
         raise ValueError("此项目目录已绑定 " + previous + "。请核对所选目录。")
     ids = set(directory["accounts"].get(user, []))
+    shared = user in spec.get("shared_accounts", [])
     discovered = [row for row in observed if row["basis"] != "registered_root"]
+    local = [r for r in (discovered or observed) if r["account"] == user and r["uid"] == linux_uid]
     if discovered:
-        local = [r for r in discovered if r["account"] == user and r["uid"] == linux_uid]
         if (not local or matched_root.stat().st_uid != linux_uid
                 or not check_visibility(matched_root,local[0]["scope"]=="shared")):
             raise ValueError("当前 Linux 身份、目录归属或共享声明与已发布的项目依据不符。")
+    if observed and not shared and not local:
+        raise ValueError("当前 Linux 登录名和 UID 与该目录的已发布归属不符。")
+    if local:
         ids.update(r["member_id"] for r in local)
     # A human may use a shared login. Keep explicit identity per agent/session in that case.
-    shared = user in spec.get("shared_accounts", [])
     if not ids and not shared:
         raise ValueError("本 Linux 账号尚无可核对的团队成员归属。")
     remembered = None
@@ -176,7 +179,8 @@ def resolve(root, spec, directory, user, identity_file, project=None, member=Non
     roster = {m["id"]:m["name"] for m in projects[chosen]["members"]}
     if not member or member not in roster:
         raise ValueError("请按实际身份核对 --member；项目成员：" + json.dumps(roster, ensure_ascii=False))
-    if discovered and not any((row["project_id"],row["member_id"]) == (chosen,member) for row in local):
+    if (discovered or observed and not shared) and not any(
+            (row["project_id"],row["member_id"]) == (chosen,member) for row in local):
         raise ValueError("最近的目录未发布所选项目与成员的共同归属。")
     return chosen, member
 
