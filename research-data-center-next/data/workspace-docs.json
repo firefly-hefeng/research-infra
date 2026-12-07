@@ -690,7 +690,7 @@
       "title": "sounex-skill 配置与使用",
       "category": "平台指南",
       "url": "/docs/skill-install.md",
-      "summary": "对自己的 Agent 说「配置 data/share/tools/sounex-skill」。配置完成后按需查询三库、项目、文献、运行规范或跟踪实验。",
+      "summary": "在 101 或 47 的成员会话中对服务器上的 Agent 说「配置 data/share/tools/sounex-skill」。个人电脑只需用本人已有的 SSH 登录目标服务器。配置后可查询三库、项目、文献、运行规范或跟踪实验。",
       "shelf": "centers"
     },
     {

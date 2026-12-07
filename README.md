@@ -8,7 +8,7 @@
 
 ## 使用平台
 
-在服务器或个人电脑，向自己的 Agent 说：
+用本人账号登录 101 或 47，在服务器的 Agent 会话中输入下面这句话。个人电脑可以沿用已有的 SSH 连接。
 
 > 配置 data/share/tools/sounex-skill
 
@@ -27,7 +27,7 @@
 | [团队进度](https://rmp.wuwangwo.top/progress/#team) | [独立进度服务](research-progress-next/README.md)将飞书人工主表、盘点工作簿、成员报告及实验本关联。 | 归并项目 ID、成员、数据与模型版本、源文件和运行 ID。 |
 | [计算资源](https://rmp.wuwangwo.top/#servers) | [资源门户与历史采样](docs/design/compute/README.md)提供机器与账号观察、周报和月报。 | 节点、物理 GPU、时间槽、挂载源及覆盖范围。 |
 
-101 提供门户、飞书认证网关、文献和进度服务。101、47 是当前核查的训练节点；47 的团队 MLflow 本机入口转发到 101。双站独立存储属于[实验本目标设计](research-progress-next/docs/eln-design.md)。生产状态随服务变动，带日期的验收记录可用于回查当时的观测。
+101 提供门户、飞书认证网关、文献和进度服务。101、47 是当前核查的训练节点；47 的团队 MLflow 本机入口转发到 101。归属待确认的运行保存在执行节点的数据盘 UID 专区，成员可凭 Run ID 在原账号回查。团队实验库的双站独立部署属于[实验本目标设计](research-progress-next/docs/eln-design.md)。生产状态随服务变动，带日期的验收记录可用于回查当时的观测。
 
 ## 开发、使用和排查
 
