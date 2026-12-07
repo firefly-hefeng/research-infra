@@ -10,6 +10,6 @@
 
 Agent 从 `/progress/api/progress-digest` 读取同一份总览、来源和整理状态；从 `/progress/api/directions/{id}` 读方向原文、`/progress/api/team/activity?week=…` 查个人时间表与报告正文。查询某成员日报加 `member=…&date=…`，查询周报加 `member=…&report=weekly`。摘要及原文保留各自时间、比较对象和评估范围。原件使用接口返回的受登录保护链接。
 
-登录与调用示例见[统一 Agent 手册](../agent-guide.md)和[模块速查](../agent-modules.md)。姓名和成员 ID 用于归档，不代替身份验证。日报不会自动生成个人周报，研究全景也不替代原始实验记录。
+登录与调用示例见[统一 Agent 手册](../agent-guide.md)和[模块速查](../agent-modules.md)。姓名和成员 ID 用于归档，不代替身份验证。成员在日报或周报提交页点击“自动撰写”后检查草稿，再单独提交。周报可引用本周已提交日报，研究全景保留通往原始实验记录的入口。
 
 阶段复盘可进一步从实验室和研究问题展开到成员及逐字摘录。已部署新版进度模块并发布阶段版本时，研究全景返回 `has_lab_review: true`，完整报告在 `GET /progress/api/lab-review`。报告在页末列出实际读取范围，包括项目盘覆盖及排除情况。

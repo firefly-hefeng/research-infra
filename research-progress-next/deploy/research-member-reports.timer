@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh daily and weekly reports after node activity scans
+Description=Refresh project evidence after node activity scans
 
 [Timer]
 OnCalendar=*-*-* *:25:00 Asia/Shanghai

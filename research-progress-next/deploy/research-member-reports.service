@@ -1,5 +1,5 @@
 [Unit]
-Description=Write daily and weekly member reports from both nodes
+Description=Refresh member project evidence and notebook indexes from both nodes
 After=network-online.target
 RequiresMountsFor=/data/rmp/research-progress /data/share/public/rmp/.notebook-observations
 
@@ -8,7 +8,7 @@ Type=oneshot
 User=rmp
 Group=rmp
 WorkingDirectory=/data/rmp/research-progress
-ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.period_reports publish --config config.server.json --snapshots /data/share/public/rmp/.notebook-observations
+ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.period_reports refresh --config config.server.json --snapshots /data/share/public/rmp/.notebook-observations
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

@@ -340,7 +340,10 @@ def context_index():
         project = projects.setdefault(pid, {**{k:entry[k] for k in ('id','name','members','as_of','pending_merge')},
                                             'basis': 'discovered_project'})
         project['contributors'] = entry.get('contributors', [])
-    items = [p for p in projects.values() if not query or query in ' '.join(
+    from .members import registered_members
+    roster = {m['id'].casefold(): m['name'] for m in registered_members(current_app.config['RESEARCH'])}
+    selected_name = roster.get(query)
+    items = [p for p in projects.values() if not query or selected_name in p.get('members', []) or query in ' '.join(
         [p['id'], p['name'], p.get('section', ''), *p.get('members', []),
          *(m['id'] for m in p.get('contributors', []))]).casefold()]
     version = sha256(json.dumps([payload['revision'], list(projects.values())], ensure_ascii=False,

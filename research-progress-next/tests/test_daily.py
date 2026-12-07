@@ -324,7 +324,8 @@ def test_calendar_date_timezone_and_browser_contract(env,monkeypatch):
     html=c.get('/').text;IDs().feed(html)
     assert len(ids)==len(set(ids))
     assert {'daily-form','daily-member','daily-date','daily-submit','registration-form'} <= set(ids)
-    assert 'type="date"' in html and '不会自动生成周报' in html
+    assert 'type="date"' in html and {'daily-draft','weekly-draft'} <= set(ids)
+    assert html.count('>自动撰写</button>') == 2
     js=c.get('/assets/app.js').text
     assert "api('/api/daily/uploads',options)" in js
     assert "api('/api/members'" in js and "path.replace(/^\\//, '')" in js

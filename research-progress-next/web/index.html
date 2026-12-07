@@ -203,16 +203,28 @@
 
     <section id="view-upload" class="view" aria-labelledby="upload-heading" hidden>
       <header class="page-heading">
-        <div><h1 id="upload-heading">提交周报</h1><p>选择成员和周次，提交 Word、PDF、Markdown 等现有文件。</p></div>
+        <div><h1 id="upload-heading">提交周报</h1><p>选择成员和周次，在线填写或上传已有周报。</p></div>
         <a href="#team" class="secondary">查看团队进度</a>
       </header>
       <div class="form-workspace">
         <section class="panel report-panel" aria-labelledby="weekly-file-heading">
-          <div class="panel-heading"><h2 id="weekly-file-heading">周报文件</h2><button type="button" id="download-template" class="text-link">下载模板 ↓</button></div>
+          <div class="panel-heading"><h2 id="weekly-file-heading">周报内容</h2><button type="button" id="download-template" class="text-link">下载模板 ↓</button></div>
           <form id="report-form">
             <div class="intake-identity">
               <label>报告所属成员<select id="member" required><option value="">加载中…</option></select></label>
               <label>报告周次<input type="week" id="week" required></label>
+            </div>
+            <div class="entry-tabs" role="group" aria-label="周报提交方式">
+              <button type="button" id="weekly-mode-form" class="secondary" aria-pressed="false">在线填写</button>
+              <button type="button" id="weekly-mode-file" class="secondary active" aria-pressed="true">上传周报文件</button>
+            </div>
+            <button type="button" id="weekly-draft" class="secondary" disabled>自动撰写</button>
+            <p id="weekly-draft-status" class="muted" role="status"></p>
+            <div id="weekly-fields-panel" hidden>
+              <div class="editor-section"><label for="weekly-field-done">本周完成</label><textarea id="weekly-field-done" rows="4" maxlength="12000" required disabled></textarea></div>
+              <div class="editor-section"><label for="weekly-field-results">结果与证据</label><textarea id="weekly-field-results" rows="3" maxlength="12000" required disabled></textarea></div>
+              <div class="editor-section"><label for="weekly-field-blockers">问题与阻塞</label><textarea id="weekly-field-blockers" rows="2" maxlength="12000" required disabled></textarea></div>
+              <div class="editor-section"><label for="weekly-field-next">下周计划</label><textarea id="weekly-field-next" rows="2" maxlength="12000" required disabled></textarea></div>
             </div>
             <div class="upload-zone" id="file-panel">
               <label for="report-file">选择周报文件</label>
@@ -244,6 +256,8 @@
               <button type="button" id="daily-mode-form" class="secondary active" aria-pressed="true">在线填写</button>
               <button type="button" id="daily-mode-file" class="secondary" aria-pressed="false">上传日报文件</button>
             </div>
+            <button type="button" id="daily-draft" class="secondary" disabled>自动撰写</button>
+            <p id="daily-draft-status" class="muted" role="status"></p>
             <div id="daily-fields-panel">
               <div class="editor-section"><label for="daily-field-done">今日完成</label><textarea id="daily-field-done" rows="4" maxlength="12000" placeholder="今天实际做了什么？" required></textarea></div>
               <div class="editor-section"><label for="daily-field-results">结果与证据</label><textarea id="daily-field-results" rows="3" maxlength="12000" placeholder="写下已观察到的结果或证据出处。" required></textarea></div>
@@ -266,7 +280,7 @@
             <div class="editor-footer"><button type="submit" class="primary" id="daily-submit" disabled>保存日报</button></div>
           </form>
         </section>
-        <aside class="form-note"><h2>日报与周报</h2><p>信息暂缺时可写「未说明」。团队进度按周查看每位成员提交的日报和周报。日报不会自动生成周报，请继续单独提交每周总结。</p><p class="agent-note">Agent 接口 <code id="daily-upload-endpoint">POST api/daily/uploads</code></p></aside>
+        <aside class="form-note"><h2>日报与周报</h2><p>团队进度会按项目记录汇集当日与当周进展。需要补充或更正时，核对草稿后提交个人报告。信息暂缺时可写「未说明」。</p><p class="agent-note">Agent 接口 <code id="daily-upload-endpoint">POST api/daily/uploads</code></p></aside>
       </div>
     </section>
 

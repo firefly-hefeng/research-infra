@@ -142,6 +142,28 @@ def create_app(config_path=None):
             abort(409, str(exc))
         return jsonify(ok=True, member=m), 201
 
+    @app.post('/api/report-draft')
+    def report_draft():
+        from . import period_reports
+        from .members import name_key
+        from .results_management import member_identity
+        identity = member_identity()
+        if not identity:
+            abort(401, '请先登录科研平台，再起草自己的报告')
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'member_id', 'kind', 'period'}:
+            abort(400, '请指定成员、报告类型和日期或周次')
+        m = eligible(body['member_id'])
+        if not identity.get('name') or name_key(identity['name']) != name_key(m['name']):
+            abort(403, '请选择与当前飞书登录姓名对应的成员')
+        snapshots = Path(cfg.get('report_snapshot_dir', '/data/share/public/rmp/.notebook-observations'))
+        paths = {n: snapshots / f'activity-{n}.json' for n in ('101', '47')}
+        try:
+            data = period_reports.draft(cfg, paths, m, body['kind'], body['period'], now(cfg).date())
+        except (FileNotFoundError, period_reports.EvidenceUnavailable):
+            abort(503, '项目证据暂不可用，请稍后再试或手动填写')
+        return jsonify(data)
+
     @app.get('/api/daily-template')
     def daily_template():
         m = eligible(request.args.get('member_id'))

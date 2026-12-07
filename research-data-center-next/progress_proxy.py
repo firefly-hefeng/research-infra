@@ -21,11 +21,11 @@ def proxy_progress(handler):
     path=parsed.path[len('/progress'):]
     if not path.startswith('/') or path.startswith('//') or '\\' in path:
         return handler._json({'error':'无效路径'},400)
-    if handler.command not in ('GET','HEAD','POST') or (handler.command=='POST' and path not in {'/api/uploads','/api/daily/uploads','/api/members','/api/research-experiments','/api/research-results/management'} and not NOTEBOOK_ENTRIES.fullmatch(path)):
+    if handler.command not in ('GET','HEAD','POST') or (handler.command=='POST' and path not in {'/api/report-draft','/api/uploads','/api/daily/uploads','/api/members','/api/research-experiments','/api/research-results/management'} and not NOTEBOOK_ENTRIES.fullmatch(path)):
         return handler._json({'error':'该路径不接受此操作'},405)
     body=None
     headers={}
-    if path == '/api/research-results/management' and handler.headers.get('Cookie'):
+    if (path == '/api/research-results/management' or (path == '/api/report-draft' and handler.command == 'POST')) and handler.headers.get('Cookie'):
         headers['Cookie'] = handler.headers['Cookie']
     if handler.command=='POST':
         if handler.headers.get('Transfer-Encoding') or len(handler.headers.get_all('Content-Length',[]))!=1:

@@ -7,6 +7,14 @@ let selectedMember;
 let teamWeeks = [];
 let uploadStatusEpoch = 0, uploadStatusTimer;
 let submittedDailySnapshot, submittedWeeklySnapshot;
+let weeklyMode = 'file';
+const editors = {
+  daily: {member:'daily-member', period:'daily-date', files:['daily-file','daily-attachments']},
+  weekly: {member:'member', period:'week', files:['report-file']}
+};
+for (const editor of Object.values(editors)) {
+  editor.saved = new Map();
+}
 let sessionRecoveryBusy = false;
 const sessionExpiredMessage = '飞书登录已过期。请在新标签中重新登录，然后返回这里继续。';
 function updateSessionLogin() {
@@ -31,7 +39,8 @@ function sameSnapshot(current, saved) {
   return saved && current.length === saved.length && current.every((value, index) => value === saved[index]);
 }
 function weeklySnapshot() {
-  return [$('member').value, $('week').value, $('report-file').files[0] || null];
+  return [weeklyMode, $('member').value, $('week').value, ...keys.map(k => $('weekly-field-' + k).value),
+    $('report-file').files[0] || null];
 }
 function dailySnapshot() {
   return [dailyMode, $('daily-member').value, $('daily-date').value,
@@ -167,16 +176,146 @@ function selection() {
   if (!$('member').value || !$('week').value) throw new Error('请先选择成员与报告周次');
   return {member_id:$('member').value, week:$('week').value};
 }
+function editorKey(editor) {
+  return JSON.stringify([$(editor.member).value, $(editor.period).value]);
+}
+function cancelDraft(kind) {
+  const editor = editors[kind];
+  editor.pending?.abort();
+  editor.pending = null;
+  $(kind+'-draft-status').textContent = '';
+}
+function editorDirty(kind) {
+  const snapshot = kind === 'daily' ? submittedDailySnapshot : submittedWeeklySnapshot;
+  if (snapshot) return !sameSnapshot(kind === 'daily' ? dailySnapshot() : weeklySnapshot(), snapshot);
+  return keys.some(k => $(kind+'-field-'+k).value.trim()) || editors[kind].files.some(id => $(id).files.length);
+}
+function changeEditor(kind) {
+  const editor = editors[kind], key = editorKey(editor);
+  if (editor.key === key) return;
+  cancelDraft(kind);
+  if (editor.key !== undefined) {
+    const [oldMember, oldPeriod] = JSON.parse(editor.key);
+    const [member, period] = JSON.parse(key);
+    // A file or text may be chosen before its first member or period.
+    if ((!oldMember || !oldPeriod) && (!oldMember || oldMember === member) &&
+        (!oldPeriod || oldPeriod === period) && !editor.saved.has(key)) {
+      editor.key = key;
+      return;
+    }
+    const values = keys.map(k => $(kind+'-field-'+k).value);
+    const files = editor.files.map(id => Array.from($(id).files));
+    const submitted = kind === 'daily' ? submittedDailySnapshot : submittedWeeklySnapshot;
+    // The selection controls already show the new period. Compare the saved
+    // submission with the previous period and member before parking the form.
+    const snapshot = kind === 'daily' ? dailySnapshot() : weeklySnapshot();
+    [snapshot[1], snapshot[2]] = JSON.parse(editor.key);
+    const dirty = submitted ? !sameSnapshot(snapshot, submitted) : values.some(Boolean) || files.some(f => f.length);
+    if (dirty || submitted) editor.saved.set(editor.key, {values, files, submitted, dirty, mode:snapshot[0]});
+    else editor.saved.delete(editor.key);
+    const restored = editor.saved.get(key);
+    keys.forEach((k, i) => { $(kind+'-field-'+k).value = restored?.values[i] || ''; });
+    editor.files.forEach((id, i) => {
+      if (restored?.files[i]?.length) {
+        const transfer = new DataTransfer();
+        restored.files[i].forEach(file => transfer.items.add(file));
+        $(id).files = transfer.files;
+      } else $(id).value = '';
+    });
+    if (kind === 'daily') {
+      submittedDailySnapshot = restored?.submitted;
+      setDailyMode(restored?.mode || dailyMode);
+      $('daily-file').onchange();
+      $('daily-attachments').onchange();
+    } else {
+      submittedWeeklySnapshot = restored?.submitted;
+      setWeeklyMode(restored?.mode || weeklyMode);
+    }
+    editor.saved.delete(key);
+  }
+  editor.key = key;
+}
+function draftReady(kind, submitting) {
+  const editor = editors[kind];
+  $(kind+'-draft').disabled = submitting || Boolean(editor.pending) || !config ||
+    !$(editor.member).value || !$(editor.period).value;
+}
+function setWeeklyMode(mode) {
+  if (busy) return;
+  cancelDraft('weekly');
+  weeklyMode = mode;
+  const online = mode === 'form';
+  $('weekly-fields-panel').hidden = !online;
+  $('file-panel').hidden = online;
+  $('report-file').required = !online;
+  keys.forEach(k => { $('weekly-field-'+k).disabled = !online; });
+  for (const value of ['form','file']) {
+    const button = $('weekly-mode-'+value);
+    button.classList.toggle('active', value === mode);
+    button.setAttribute('aria-pressed', String(value === mode));
+  }
+  $('submit-report').textContent = online ? '保存周报' : '上传周报';
+  stopUploadStatus(); feedback(''); updateReady();
+}
+async function draftReport(kind) {
+  const editor = editors[kind], button = $(kind+'-draft'), status = $(kind+'-draft-status');
+  if (button.disabled) return;
+  const member = $(editor.member).value, period = $(editor.period).value;
+  const controller = new AbortController();
+  editor.pending = controller;
+  button.disabled = true;
+  status.textContent = '正在读取所选周期的项目记录…';
+  const touched = new Set();
+  const onEdit = event => touched.add(event.target.id);
+  const form = button.form;
+  form.addEventListener('input', onEdit);
+  try {
+    const data = await api('/api/report-draft', {
+      method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'ResearchWeekly'},
+      body:JSON.stringify({kind,member_id:member,period}), signal:controller.signal
+    });
+    if (editor.pending !== controller || member !== $(editor.member).value || period !== $(editor.period).value) return;
+    if (data.fields === null) {
+      status.textContent = '这个周期没有可核实的项目记录，可以手动填写。';
+      return;
+    }
+    if (!data.fields || !keys.every(k => typeof data.fields[k] === 'string' && data.fields[k].length <= 12000))
+      throw new Error('草稿格式异常，请稍后重试。');
+    const targets = keys.filter(k => {
+      const field = $(kind+'-field-'+k);
+      return !field.value && !touched.has(field.id) && data.fields[k].trim();
+    });
+    if (!targets.length) {
+      status.textContent = '没有可补入的空栏，已保留当前内容。';
+      return;
+    }
+    if (kind === 'daily') setDailyMode('form');
+    else setWeeklyMode('form');
+    for (const k of targets) $(kind+'-field-'+k).value = data.fields[k];
+    status.textContent = `已补入 ${targets.length} 个空栏，请核对后提交。`;
+  } catch (error) {
+    if (editor.pending === controller) status.textContent = error.message;
+  } finally {
+    form.removeEventListener('input', onEdit);
+    if (editor.pending === controller) editor.pending = null;
+    draftReady(kind, kind === 'daily' ? dailyBusy : busy);
+  }
+}
+$('daily-draft').onclick = () => draftReport('daily');
+$('weekly-draft').onclick = () => draftReport('weekly');
+$('weekly-mode-form').onclick = () => setWeeklyMode('form');
+$('weekly-mode-file').onclick = () => setWeeklyMode('file');
 function updateReady() {
   $('submit-report').disabled = busy || !config || !$('member').value || !$('week').value;
+  draftReady('weekly', busy);
 }
-['member','week'].forEach(id => $(id).addEventListener('change', () => {stopUploadStatus(); feedback(''); updateReady();}));
+['member','week'].forEach(id => $(id).addEventListener('change', () => {changeEditor('weekly');stopUploadStatus(); feedback(''); updateReady();}));
 $('download-template').onclick = async () => {
   try {const s=selection(); const t = await api('/api/report-template?'+new URLSearchParams(s)); download(t.filename, t.markdown);}
   catch(e) {feedback(e.message,true);}
 };
 $('report-file').onchange = () => {
-  stopUploadStatus(); feedback('');
+  cancelDraft('weekly'); updateReady(); stopUploadStatus(); feedback('');
   const file = $('report-file').files[0]; if (!file) return;
   if (config && file.size > config.max_upload_bytes) {
     $('report-file').value=''; feedback('文件超出上传大小限制', true); return;
@@ -187,17 +326,24 @@ $('report-form').onsubmit = async event => {
   event.preventDefault(); if(busy) return;
   try {
     const s=selection();
-    const file=$('report-file').files[0]; if(!file) throw new Error('请选择周报文件');
-    const form=new FormData(); form.append('member_id',s.member_id); form.append('week',s.week); form.append('file',file);
-    const options={method:'POST',headers:{'X-Requested-With':'ResearchWeekly'},body:form};
+    const options={method:'POST',headers:{'X-Requested-With':'ResearchWeekly'}};
+    if (weeklyMode === 'form') {
+      options.headers['Content-Type']='application/json';
+      options.body=JSON.stringify({...s, fields:Object.fromEntries(keys.map(k=>[k,$('weekly-field-'+k).value]))});
+    } else {
+      const file=$('report-file').files[0]; if(!file) throw new Error('请选择周报文件');
+      const form=new FormData(); form.append('member_id',s.member_id); form.append('week',s.week); form.append('file',file);
+      options.body=form;
+    }
     const snapshot = weeklySnapshot();
-    stopUploadStatus();
+    stopUploadStatus(); cancelDraft('weekly');
     busy=true; updateReady(); $('member').disabled=true; $('week').disabled=true;
-    feedback('正在上传并校验周报文件…');
+    feedback(weeklyMode === 'form' ? '正在保存周报…' : '正在上传并校验周报文件…');
     const result=await api('/api/uploads',options);
     submittedWeeklySnapshot = snapshot;
     rememberSubmittedMember(s.member_id);
-    startUploadStatus(s,result);
+    if (weeklyMode === 'form') feedback(result.duplicate ? '该周报已提交，无需重复保存。' : '周报保存成功。');
+    else startUploadStatus(s,result);
   } catch(e) {feedback(e.message,true);}
   finally {busy=false; $('member').disabled=false; $('week').disabled=false; updateReady();}
 };
@@ -541,11 +687,8 @@ $('refresh-team').onclick=()=>{
   return loadTeam(teamActivity.week() || selectedWeek || null);
 };
 window.addEventListener('beforeunload', e=>{
-  const dailyDirty = submittedDailySnapshot ? !sameSnapshot(dailySnapshot(), submittedDailySnapshot)
-    : keys.some(key => $('daily-field-' + key).value.trim()) || $('daily-file').files.length || $('daily-attachments').files.length;
-  const weeklyDirty = submittedWeeklySnapshot ? !sameSnapshot(weeklySnapshot(), submittedWeeklySnapshot)
-    : $('report-file').files.length;
-  if (busy || dailyBusy || dailyDirty || weeklyDirty) { e.preventDefault(); e.returnValue = ''; }
+  const parked = Object.values(editors).some(editor => [...editor.saved.values()].some(draft => draft.dirty));
+  if (busy || dailyBusy || parked || editorDirty('daily') || editorDirty('weekly')) { e.preventDefault(); e.returnValue = ''; }
 });
 let dailyMode='form', dailyBusy=false, dailyFileEpoch=0, registrationBusy=false;
 function dailyFeedback(message,error=false){
@@ -553,20 +696,24 @@ function dailyFeedback(message,error=false){
   $('daily-feedback').classList.toggle('error',error);
   $('daily-team-link').hidden=true;
 }
-function dailyReady(){$('daily-submit').disabled=dailyBusy || !config || !$('daily-member').value || !$('daily-date').value;}
+function dailyReady(){
+  $('daily-submit').disabled=dailyBusy || !config || !$('daily-member').value || !$('daily-date').value;
+  draftReady('daily', dailyBusy);
+}
 function dailySelection(){
   if(!$('daily-member').value || !$('daily-date').value)throw new Error('请先选择成员与日报日期');
   return {member_id:$('daily-member').value,date:$('daily-date').value};
 }
 function setDailyMode(value){
   if(dailyBusy)return;
+  cancelDraft('daily');
   dailyMode=value; $('daily-fields-panel').hidden=value!=='form'; $('daily-file-panel').hidden=value!=='file';
   keys.forEach(k=>{$('daily-field-'+k).disabled=value!=='form';}); $('daily-file').required=value==='file';
   $('daily-mode-form').classList.toggle('active',value==='form'); $('daily-mode-file').classList.toggle('active',value==='file');
-  $('daily-mode-form').setAttribute('aria-pressed', value === 'form'); $('daily-mode-file').setAttribute('aria-pressed', value === 'file'); dailyFeedback('');
+  $('daily-mode-form').setAttribute('aria-pressed', value === 'form'); $('daily-mode-file').setAttribute('aria-pressed', value === 'file'); dailyFeedback('');dailyReady();
 }
 $('daily-mode-form').onclick=()=>setDailyMode('form'); $('daily-mode-file').onclick=()=>setDailyMode('file');
-['daily-member','daily-date'].forEach(id=>$(id).addEventListener('change',()=>{dailyFeedback('');dailyReady();}));
+['daily-member','daily-date'].forEach(id=>$(id).addEventListener('change',()=>{changeEditor('daily');dailyFeedback('');dailyReady();}));
 $('daily-download-template').onclick=async()=>{
   try{const t=await api('/api/daily-template?'+new URLSearchParams(dailySelection()));download(t.filename,t.markdown);}
   catch(e){dailyFeedback(e.message,true);}
@@ -580,6 +727,7 @@ function validateDailyFile(file){
   if(!file.size)throw new Error('日报文件不能为空');
 }
 $('daily-file').onchange=async()=>{
+  cancelDraft('daily');dailyReady();
   const epoch=++dailyFileEpoch; $('daily-file-preview').hidden=true; dailyFeedback('');
   const file=$('daily-file').files[0]; if(!file)return;
   try{
@@ -638,7 +786,7 @@ $('daily-form').onsubmit=async event=>{
       options.body=form;
     }
     const snapshot = dailySnapshot();
-    dailyBusy=true;dailyReady();
+    cancelDraft('daily'); dailyBusy=true;dailyReady();
     ['daily-member','daily-date','daily-attachments','daily-file'].forEach(id=>{$(id).disabled=true;});
     dailyFeedback('正在保存日报和附件…');
     const result=await api('/api/daily/uploads',options);
@@ -665,7 +813,7 @@ function populateMembers(preferred){
     config.members.forEach(m=>$(id).add(new Option(m.name,m.id)));
     if(config.members.some(m=>m.id===selected))$(id).value=selected;
   }
-  updateReady();dailyReady();
+  changeEditor('daily');changeEditor('weekly');updateReady();dailyReady();
 }
 $('registration-form').onsubmit=async event=>{
   event.preventDefault();if(registrationBusy || !config)return;

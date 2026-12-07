@@ -119,9 +119,9 @@ if __name__=='__main__':
 
 
 class ResultManagementProxyTests(unittest.TestCase):
-    def test_cookie_is_forwarded_only_to_management(self):
-        for method in ('GET', 'POST'):
-            handler=Handler('/api/research-results/management');handler.command=method
+    def test_cookie_is_forwarded_for_verified_member_operations(self):
+        for method, path in [('GET','/api/research-results/management'), ('POST','/api/research-results/management'), ('POST','/api/report-draft')]:
+            handler=Handler(path);handler.command=method
             handler.headers['X-RMP-Subject']='forged'
             conn=mock.Mock();response=conn.getresponse.return_value
             response.status=200;response.read.return_value=b'{}';response.getheader.return_value='application/json'

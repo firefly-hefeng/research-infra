@@ -21,6 +21,10 @@ EXCLUDES = {'backup', 'bak', 'archive', 'checkpoints', 'checkpoint', 'weights', 
             'personal', 'restricted', 'sensitive', '个人', '私人', '受限', '保密'}
 
 
+class EvidenceUnavailable(RuntimeError):
+    pass
+
+
 def _eligible_dir(name):
     lower = name.casefold()
     return allowed_dir(name) and lower not in EXCLUDES and not lower.startswith(('checkpoint-', 'backup-', 'backup_'))
@@ -148,6 +152,15 @@ def visible_auto_path(cfg, uid, kind, period):
     path = auto_path(cfg, uid, kind, period)
     if not path.is_file():
         return None
+    from .core import child
+    scope = child(cfg['roots']['state'], 'automatic-reports', 'report-scope.json')
+    if scope.is_file():
+        members = json.loads(read_text(scope, 2_000_000))
+        allowed = set(members.get(uid, []))
+        body = read_text(path, cfg['summary']['max_report_bytes'])
+        cited = re.findall(r'（([A-Za-z0-9_-]+)）(?:更新了|，节点)', body)
+        if uid not in members or any(p not in allowed for p in cited):
+            return None
     dbpath = _database(cfg)
     if not dbpath.is_file():
         return path
@@ -171,13 +184,13 @@ def _allowed(cfg):
     return people, {(p['id'], m['id']): p['name'] for p in projects.values() for m in p['members'] if m['id'] in people}
 
 
-def _collect(cfg, snapshots, first, today):
+def _collect(cfg, snapshots, first, today, *, freshness_date=None):
     from .core import read_text
     from .experiment_observations import _database
     people, projects = _allowed(cfg)
     database = _database(cfg)
     if not database.is_file():
-        raise ValueError('项目观测库尚未导入')
+        raise EvidenceUnavailable('项目观测库尚未导入')
     activity = defaultdict(lambda: defaultdict(Counter))
     evidence = defaultdict(dict)
     coverage = defaultdict(Counter)
@@ -226,8 +239,8 @@ def _collect(cfg, snapshots, first, today):
         if snap.get('schema_version') != 1 or snap.get('node') != node:
             raise ValueError('成员目录快照节点或版本错误')
         captured = datetime.fromisoformat(snap['observed_at'])
-        if captured.tzinfo is None or captured.astimezone(ZONE).date() < today - timedelta(days=1):
-            raise ValueError('成员目录快照过期，请先更新节点扫描')
+        if captured.tzinfo is None or captured.astimezone(ZONE).date() < (freshness_date or today) - timedelta(days=1):
+            raise EvidenceUnavailable('成员目录快照过期，请先更新节点采集')
         node_times[node] = captured.isoformat()
         for row in snap['roots']:
             rid = row['root_id']
@@ -297,18 +310,18 @@ def _collect(cfg, snapshots, first, today):
     return people, projects, activity, evidence, coverage, node_times, candidates, bindings, owners
 
 
-def _fields(uid, days, projects, activity, evidence, coverage, show_coverage=False):
+def _fields(uid, days, projects, activity, evidence, coverage):
     totals = defaultdict(Counter)
     records = {}
     for day in days:
         for pid, counts in activity.get((uid, day), {}).items():
             totals[pid].update(counts)
-        records.update(evidence.get((uid, day), {}))
-    if not totals and not records and not show_coverage:
-        return None
-    done = ['平台自动生成。按北京时间统计归属项目目录中修改的文件和聚合实验记录。']
+        for ident, item in evidence.get((uid, day), {}).items():
+            if item['revision'] >= records.get(ident, {}).get('revision', 0):
+                records[ident] = item
     if not totals and not records:
-        done.append('已检查该账号的团队项目目录，本期没有可核实的文件更新或实验结果。')
+        return None
+    done = []
     for pid, counts in sorted(totals.items()):
         tally = '、'.join(f'{k} {n} 份' for k, n in sorted(counts.items()))
         done.append(f'{projects[pid, uid]}（{pid}）更新了{tally}。')
@@ -331,9 +344,54 @@ def _fields(uid, days, projects, activity, evidence, coverage, show_coverage=Fal
             'next': '来源中没有可核实的后续计划。'}
 
 
-def publish(cfg, snapshots, today):
+def draft(cfg, snapshots, member, kind, period, today):
+    """Compose the selected period in memory. This function has no publication side effects."""
     from . import daily_reports
-    from .core import atomic_write, child, locked, read_text, report_markdown, week_id, write_json
+    from .core import date_range
+    if not daily_reports.team_sharing_enabled(cfg):
+        raise PermissionError()
+    if kind == 'daily':
+        first = last = date.fromisoformat(daily_reports.validate_date(period))
+    elif kind == 'weekly':
+        first, last = map(date.fromisoformat, date_range(period))
+    else:
+        raise ValueError('报告类型应为 daily 或 weekly')
+    if first > today:
+        raise ValueError('所选时段尚未开始')
+    last = min(last, today)
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    _, projects, activity, evidence, coverage, captures, *_ = _collect(
+        cfg, snapshots, first, last, freshness_date=today)
+    fields = _fields(member['id'], days, projects, activity, evidence, coverage)
+    if kind == 'weekly':
+        # Use only submitted, team-visible daily text. Former generated reports are not evidence.
+        daily_notes = {'done': [], 'results': []}
+        for day in days:
+            day_key = day.isoformat()
+            original, bundle = daily_reports.daily_paths(cfg, member, day_key)
+            if not (original.is_file() or bundle.is_dir()):
+                continue
+            entry = daily_reports.read_for_team(cfg, member, day_key)
+            if entry and entry.get('fields') and entry.get('origin') != 'automatic':
+                for key, lines in daily_notes.items():
+                    value = entry['fields'][key]
+                    lines.append(f"{day_key} 已提交日报：{value[:700]}")
+        if daily_notes['done']:
+            fields = fields or {'done': '', 'results': '', 'blockers': '本周阻塞待补充。', 'next': '下周计划待补充。'}
+            for key, lines in daily_notes.items():
+                fields[key] = '\n'.join(filter(None, [fields[key], *lines]))
+    if fields:
+        for key, value in fields.items():
+            if len(value) > 3500:
+                fields[key] = value[:3460] + '\n条目较多，完整记录请查项目实验本和已提交日报。'
+    return {'fields': fields, 'member_id': member['id'], 'kind': kind, 'period': period,
+            'captures': captures}
+
+
+def refresh(cfg, snapshots, today):
+    """Refresh project evidence and account attribution without drafting member reports."""
+    from . import daily_reports
+    from .core import child, locked, read_text, write_json
     if not daily_reports.team_sharing_enabled(cfg):
         raise ValueError('此部署尚未启用团队项目共享')
     first = today - timedelta(days=today.weekday() + 7)
@@ -351,29 +409,13 @@ def publish(cfg, snapshots, today):
             profile = prior.get(row['source_account_id'])
             if profile and owners.get(row['linux_account']) == row['member_id']:
                 profile.update(active=True, linked_member_id=row['member_id'])
-        all_days = [first + timedelta(days=n) for n in range((today - first).days + 1)]
-        periods = [('daily', day.isoformat(), [day]) for day in all_days]
-        weeks = sorted({week_id(day) for day in all_days})
-        periods.extend(('weekly', week, [d for d in all_days if week_id(d) == week]) for week in weeks)
-        counts = Counter()
-        for uid, person in people.items():
-            for kind, period, days in periods:
-                show_coverage = person.get('basis') == 'linux_account' and today in days and bool(coverage[uid])
-                fields = _fields(uid, days, projects, activity, evidence, coverage, show_coverage)
-                if not fields:
-                    # Recompute the mutable reporting window. A revoked public marker or root
-                    # must not leave its previous machine-authored text visible for this period.
-                    auto_path(cfg, uid, kind, period).unlink(missing_ok=True)
-                    continue
-                render = daily_reports.markdown if kind == 'daily' else report_markdown
-                body = render(person['name'], period, fields)
-                target = auto_path(cfg, uid, kind, period)
-                if not target.exists() or read_text(target, cfg['summary']['max_report_bytes']) != body:
-                    atomic_write(target, body)
-                    counts['written'] += 1
-                counts[kind] += 1
         from .project_context import record_journals
         record_journals(cfg, candidates)
+        scopes = {uid: [] for uid in coverage}
+        for pid, uid in projects:
+            if uid in scopes:
+                scopes[uid].append(pid)
+        write_json(child(state, 'report-scope.json'), scopes)
         write_json(profile_path, {'schema_version': 1, 'profiles': prior})
         write_json(child(state, 'bindings.json'), {'schema_version': 1, 'captures': node_times, 'bindings': bindings})
         write_json(child(state, 'project-index.json'),
@@ -383,7 +425,7 @@ def publish(cfg, snapshots, today):
                   'unmatched_accounts': unmatched, 'named_members_with_roots': len(coverage)-unmatched,
                   'bindings': len(bindings),
                   'discovered_projects': len(candidates), 'pending_merge': sum(v['pending_merge'] for v in candidates.values()),
-                  'members_with_roots': len(coverage), 'captures': node_times, **counts}
+                  'members_with_roots': len(coverage), 'captures': node_times}
         write_json(child(cfg['roots']['state'], 'automatic-reports', 'last-run.json'), result)
         return result
 
@@ -394,7 +436,7 @@ def main():
     sc = commands.add_parser('scan')
     for name in ('registry', 'node', 'out'):
         sc.add_argument('--' + name, required=True)
-    pb = commands.add_parser('publish')
+    pb = commands.add_parser('refresh', aliases=['publish'], help='刷新项目索引和实验本')
     pb.add_argument('--config', required=True)
     pb.add_argument('--snapshots', type=Path, required=True)
     args = parser.parse_args()
@@ -403,7 +445,7 @@ def main():
     else:
         from .core import load_config, now
         cfg = load_config(args.config)
-        result = publish(cfg, {n: args.snapshots / f'activity-{n}.json' for n in ('101', '47')}, now(cfg).date())
+        result = refresh(cfg, {n: args.snapshots / f'activity-{n}.json' for n in ('101', '47')}, now(cfg).date())
     print(json.dumps(result, ensure_ascii=False))
 
 

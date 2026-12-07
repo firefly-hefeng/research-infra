@@ -2,13 +2,13 @@
 
 成员通过已有授权团队项目目录和训练输出留下证据。先用 `GET /progress/api/team/project-cards/context-index?q=<项目名称、方向或编号>` 查目录，再用 `GET /progress/api/team/project-cards/<project_id>/context` 取单项目上下文。正式卡返回项目阶段、负责人、进展、方法、主要结果、证据、限制和下一步。仅有实验本的项目标记 `mode=notebook_roots`，按成员及已确认团队根返回目录观测、版本和聚合指标。`offset` 从 0 开始，`limit` 可设 1–50，各栏目分别计数。翻页时核对 `revision`，版本变化后从第一页重新读取。来源缺失时保留未核实状态。个人实验本仍按项目和成员的稳定编号查询。
 
-在 `#team` 的日／周报原入口可读人工稿与自动稿。成员照常在项目目录工作即可。节点任务从已归属团队目录采集代码、配置、研究文档的修改日期和数量，跳过个人、备份、权重、缓存和原始样本目录；源代码和文件名不进入报告。中心按北京时间合并 101、47 的目录变化与带版本的聚合训练指标，标出观察日期、结果来源及采集范围。没有来源的阻塞与下一步留作未说明。目录修改不能证明修改者身份或实验完成。
+在团队页可以阅读已提交的日报、周报和此前归档的机器稿。成员照常在项目目录工作即可。节点任务从已归属团队目录采集代码、配置、研究文档的修改日期和数量，跳过个人、备份、权重、缓存和原始样本目录；源代码和文件名不进入报告。中心按北京时间合并 101、47 的目录变化与带版本的聚合训练指标，标出观察日期、结果来源及采集范围。没有来源的阻塞与下一步留作未说明。目录修改不能证明修改者身份或实验完成。
 
 新项目无需填表。101 在共享盘 `/data/share/public/<已确认账号>/` 识别该账号拥有、对团队可读的独立代码仓或带 README 的 Python 项目。两机在 `/data/users/<已确认账号>/` 只接入自愿提供 `sounex-project.json` 且 `visibility` 为 `team` 的目录。两种入口均识别账号的直接子目录以及 `projects`、`repos`、`workspaces`、`experiments` 下一级。已有目录归属优先，跳过软链接、私人目录和备份。尚未匹配姓名的成员组账号单独归档。可选标记示例为 `{"visibility":"team","name":"语音质量预测","project_id":"<已有项目编号>"}`。只有编号与成员归属均相符时才自动关联正式项目，其余使用按来源计算的稳定候选编号。Agent 可从单项目接口读取候选状态及 `notebook_url`，下载带日期、来源与证据边界的 Jupyter 记录本。本地项目撤下标记，或公开盘项目在标记中将 visibility 改为 private 后，下一轮刷新停止展示该候选和当前窗口内仅由它支持的机器稿。
 
-每四小时两个节点的 `research-member-activity.timer` 采集一次。101 的 `research-member-reports.timer` 每小时 25 分刷新本周和上一周；机器稿保存在私有状态目录 `automatic-reports/<member_id>/{daily,weekly}/`，人工原件有优先权，机器稿不作为已有外部总结模型的新输入。节点快照不可读或过期时保留已发布报告，检查 `systemctl status research-member-activity.service research-member-reports.service` 及 `automatic-reports/last-run.json`。没有已归属项目或本期证据时不代写成果。查询用 `GET /progress/api/team/activity?member=<member_id>&week=<YYYY-Www>`，机器稿带 `origin=automatic`。
+每四小时两个节点采集一次团队目录变化，101 在每小时 25 分刷新项目索引、实验本和账号归属。定时任务不撰写或发布成员报告。成员在“提交日报”或“提交周报”选择本人和时段，点击“自动撰写”才会把证据整理成四栏草稿。周报还可引用本周已提交的日报，注明日期。无证据时留空供手写。成员核对、修改并提交后才进入团队记录。此前归档的机器稿保留来源标识，成员提交版本优先。
 
-团队报告列表也可按「Linux 账号 …（尚未匹配姓名）」筛选。账号必须属于两个节点确认的实验室成员组，并有本人所有的可读公开项目或含团队标记的本地项目。项目的 `contributors` 返回可查询的成员编号。当天或当周没有可核实更新时，账号报告只说明检查范围和结果。之后由正式目录映射确认姓名，原账号档案可通过 `linked_member_id` 找到实名成员，实验本历史保留采集时的成员编号和来源账号编号。平台服务账号排除在成员范围之外。
+团队报告列表也可按「Linux 账号 …（尚未匹配姓名）」筛选。账号必须属于两个节点确认的实验室成员组，并有本人所有的可读公开项目或含团队标记的本地项目。项目的 `contributors` 返回可查询的成员编号。尚未匹配姓名的账号保留项目和实验本，成员在姓名匹配后可用本人登录起草报告。之后由正式目录映射确认姓名，原账号档案可通过 `linked_member_id` 找到实名成员，实验本历史保留采集时的成员编号和来源账号编号。平台服务账号排除在成员范围之外。
 
 进度服务将账号档案、项目索引和 MLflow 来源绑定写入自己的 `automatic-reports/` 状态目录。包含物理路径和数字 UID 的 `bindings.json` 仅供维护进程读取。成员与 Agent 使用项目上下文、团队报告和项目实验本接口。
 
@@ -147,7 +147,8 @@ python -m research_weekly.cli --config /path/to/config.json refresh-results
 | 查方向摘要和完整 Markdown | `GET /api/directions`、`GET /api/directions/<id>` |
 | 获取自动整理的团队、方向、成员进展及状态 | `GET /api/progress-digest`，含逐条来源和原文摘录 |
 | 下载团队共享报告原件与附件 | `GET /api/report-source/<daily或weekly>/<成员ID>/<日期或周次>`，附件在末尾加编号。限统一登录后的团队共享边界 |
-| 提交周报 | `POST /api/uploads`（multipart：`member_id`、`week`、`file`） |
+| 点击起草 | `POST /api/report-draft`。使用本人飞书会话，JSON 为 member_id、kind（daily 或 weekly）、period（日期或 ISO 周次）。仅返回草稿四栏与节点采集时间，无依据时 fields 为 null |
+| 提交周报 | `POST /api/uploads`（在线四栏 JSON 使用 member_id、week、fields。上传原件使用 multipart：`member_id`、`week`、`file`） |
 | 查文件处理情况 | `GET /api/upload-status?member_id=…&week=…` |
 | 提交日报 | `POST /api/daily/uploads`。JSON 正文用 `member_id`、`date`、`fields`。文件正文或附件用 multipart，正文在 `fields` JSON 字符串和 `file` 中二选一，附件重复用 `attachments` |
 
