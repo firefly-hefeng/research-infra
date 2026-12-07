@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 from .core import child, locked, read_text
-from .eln_backfill import carry_run_links, publish_edition
+from .eln_backfill import carry_run_links, publish_edition, reviewed_edition, revoked_editions
 
 
 def sync_registry(cfg):
@@ -26,6 +26,9 @@ def sync_registry(cfg):
         revision = read_text(child(result_root, "current"), 80).strip()
         if not re.fullmatch("[0-9a-f]{64}", revision):
             raise ValueError("无效的冻结成果版本号")
+        reviewed_edition(root, revision)
+        if previous and read_text(child(previous, ".managed"),80).strip() in (revoked_editions(root) or ()):
+            previous = None
         if previous and read_text(child(previous, ".managed"), 80).strip() == revision:
             return {"status": "unchanged", "revision": revision}
         edition = child(result_root, revision)

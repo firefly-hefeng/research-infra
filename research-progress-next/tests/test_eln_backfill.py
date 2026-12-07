@@ -209,3 +209,53 @@ def test_sync_skips_manually_maintained_registry(tmp_path):
     assert sync_registry({"roots": {"state": state}})["status"] == "custom_registry"
     assert sync_registry({"notebooks": {"eln_registry": str(root)}})["status"] == "custom_registry"
     assert not root.is_symlink() and not list(root.iterdir())
+
+
+def test_live_eln_uses_reviewed_edition_and_rejects_revocation_after_cache(tmp_path):
+    from flask import Flask
+    from research_weekly.eln_api import blueprint, load_registry, resolve_local_source
+    from research_weekly.eln_backfill import UnpublishedEdition
+    from research_weekly.eln_sync import sync_registry
+    state = tmp_path.resolve()
+    cfg = {"roots":{"state":state},"security":{"team_reports_shared":True}}
+    source,original,figure = fixture_edition(state)
+    output = state/"research-results"
+    output.mkdir()
+    revision = "b"*64
+    revoked = "a"*64
+    edition = output/revision
+    source.rename(edition)
+    summary = read_json(edition/"summary.json")
+    summary["revision"] = revision
+    write_json(edition/"summary.json",summary)
+    (output/"current").write_text(revision)
+    policy = state/"eln/revoked-editions.json"
+    write_json(policy,{"schema_version":1,"revisions":[revoked]})
+    # Same matching source hash in a sibling archive must never grant public download.
+    (state/"review/originals").rename(state/"originals")
+    (state/"review/figures").rename(edition/"figures")
+    assert sync_registry(cfg)["revision"] == revision
+    root = state/"eln/registry"
+    registry = load_registry(root)
+    item = next(row for row in registry["sources"] if row["sha256"] == original)
+    assert item["availability"] != "local_original"
+    assert resolve_local_source(registry,{**item,"availability":"local_original","local_path":str(state/"originals"/(original+".md"))}) is None
+    app = Flask(__name__)
+    app.config["RESEARCH"] = cfg
+    app.register_blueprint(blueprint)
+    client = app.test_client()
+    assert client.get("/api/eln/evidence/S-1").status_code == 404
+    response = client.get("/api/eln/evidence/FIG-1")
+    assert response.status_code == 200 and hashlib.sha256(response.data).hexdigest() == figure
+    assert client.get("/api/eln/export.csv").status_code == 200
+    (output/"current").write_text(revoked)
+    for url in ("","/overview","/sources/S-1","/evidence/FIG-1","/export.csv","/export.json"):
+        assert client.get("/api/eln"+url).status_code == 503
+    with pytest.raises(UnpublishedEdition):
+        sync_registry(cfg)
+    (output/"current").write_text(revision)
+    write_json(policy,{"schema_version":1,"revisions":[revoked,revision]})
+    with pytest.raises(UnpublishedEdition):
+        load_registry(root)
+    assert client.get("/api/eln/evidence/FIG-1").status_code == 503
+    assert (root/".managed").read_text().strip()==revision

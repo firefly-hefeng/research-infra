@@ -6,6 +6,7 @@ from functools import lru_cache
 from io import StringIO
 import json
 import math
+import os
 from pathlib import Path
 from threading import Lock
 from urllib.parse import quote, urlsplit
@@ -14,7 +15,7 @@ from flask import Blueprint, Response, abort, current_app, jsonify, request, sen
 
 from .core import no_symlinks
 from .daily_reports import team_sharing_enabled
-from .eln_backfill import managed_revision
+from .eln_backfill import UnpublishedEdition, managed_revision, reviewed_edition
 from .eln_model import assess_comparability
 
 
@@ -67,12 +68,23 @@ def load_registry(registry):
     """Read the resolved edition once per server process; callers own the returned objects."""
     root = no_symlinks(Path(registry).resolve())
     revision = managed_revision(root)
+    link = Path(registry)
+    publication = link.parent if link.name == "registry" and link.parent.name == "eln" else None
+    if revision:
+        publication = root.parent.parent
+    if publication is not None:
+        reviewed_edition(publication, revision)
     if not revision:
         return _read_registry(root)
     # lru_cache alone permits duplicate concurrent fills of the same key.
     with _snapshot_lock:
         snapshot = _published_snapshot(root, revision)
     return deepcopy(snapshot)
+
+
+@blueprint.app_errorhandler(UnpublishedEdition)
+def pending_registry(error):
+    return jsonify(error=str(error)), 503, {"Cache-Control": "no-store"}
 
 
 def _read_registry(root):
@@ -161,6 +173,16 @@ def resolve_local_source(registry, source):
         candidate = Path(value).expanduser()
         if not candidate.is_absolute():
             candidate = Path(registry["root"]) / candidate
+        root = Path(registry["root"])
+        revision = managed_revision(root)
+        if revision:
+            allowed = reviewed_edition(root.parent.parent, revision)
+            if allowed is not None:
+                candidate = Path(os.path.normpath(candidate))
+                if (candidate.parent not in (allowed/"figures",allowed/"originals")
+                        or not source.get("sha256") or candidate.stem != source["sha256"]):
+                    return None
+                no_symlinks(candidate)
         candidate = no_symlinks(candidate.resolve(strict=True))
     except (OSError, RuntimeError, ValueError):
         return None

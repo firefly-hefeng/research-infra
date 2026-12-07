@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 import tempfile
 from urllib.parse import quote
 
-from .core import locked, read_text
+from .core import locked, no_symlinks, read_text
 from .eln_model import (
     SCHEMA_VERSION,
     assess_comparability,
@@ -82,13 +82,13 @@ def _safe_name(identifier, used):
     return candidate
 
 
-def _asset_index(edition, output):
+def _asset_index(edition, output, *, edition_only=False):
     """Locate review originals/figures without ever writing near the edition."""
     roots = []
-    for parent in (edition, edition.parent.parent, edition.parent.parent.parent):
+    for parent in ((edition,) if edition_only else (edition, edition.parent.parent, edition.parent.parent.parent)):
         for kind in ("originals", "figures"):
             directory = parent / kind
-            if directory.is_dir() and directory not in roots:
+            if directory.is_dir() and not directory.is_symlink() and directory not in roots:
                 roots.append(directory)
     result = {}
     for directory in roots:
@@ -391,6 +391,35 @@ def managed_revision(directory):
     return None
 
 
+class UnpublishedEdition(ValueError):
+    pass
+
+
+def revoked_editions(root):
+    policy = root / "revoked-editions.json"
+    if not os.path.lexists(policy):
+        return None
+    value = json.loads(read_text(no_symlinks(policy), 100000))
+    revisions = value.get("revisions")
+    if (value.get("schema_version") != 1 or not isinstance(revisions, list)
+            or not all(isinstance(r,str) and re.fullmatch("[0-9a-f]{64}",r) for r in revisions)):
+        raise UnpublishedEdition("实验本来源审核清单无效")
+    return set(revisions)
+
+
+def reviewed_edition(root, revision):
+    """A protected live registry follows only the current, non-revoked results edition."""
+    revoked = revoked_editions(root)
+    if revoked is None:
+        return None
+    output = root.parent / "research-results"
+    current = read_text(no_symlinks(output / "current"), 80).strip()
+    if (not revision or revision in revoked or current != revision or not re.fullmatch("[0-9a-f]{64}",current)
+            or not no_symlinks(output / current / "summary.json").is_file()):
+        raise UnpublishedEdition("实验本正在同步经权限核验的成果版本")
+    return output / current
+
+
 def publish_edition(edition, root, revision, mapping, *, current_file=None):
     """Build beside the current registry and replace the pointer only after all files exist."""
     editions = root / "editions"
@@ -398,13 +427,17 @@ def publish_edition(edition, root, revision, mapping, *, current_file=None):
     destination = Path(tempfile.mkdtemp(prefix=revision[:12] + "-", dir=editions))
     published = False
     try:
-        index = _build_registry(edition, destination, mapping)
+        allowed = reviewed_edition(root, revision)
+        if allowed is not None and no_symlinks(Path(edition)).resolve() != allowed.resolve():
+            raise UnpublishedEdition("实验本来源与已发布目录不符")
+        index = _build_registry(edition, destination, mapping, edition_only=allowed is not None)
         (destination / ".managed").write_text(revision + "\n", encoding="utf-8")
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             pointer = Path(tmp) / "registry"
             pointer.symlink_to(destination.relative_to(root), target_is_directory=True)
             if current_file and read_text(current_file, 80).strip() != revision:
                 raise ValueError("生成期间成果版本已切换，需重新同步")
+            reviewed_edition(root, revision)
             os.replace(pointer, root / "registry")
             published = True
         return index
@@ -416,6 +449,10 @@ def publish_edition(edition, root, revision, mapping, *, current_file=None):
 def backfill(edition, output, update_mlflow=None):
     output = Path(output)
     directory = output.resolve()
+    if output.name == "registry" and output.parent.name == "eln":
+        allowed = reviewed_edition(output.parent, managed_revision(directory))
+        if allowed is not None and no_symlinks(Path(edition)).resolve() != allowed.resolve():
+            raise UnpublishedEdition("手工更新的来源与当前已发布成果不符")
     if not managed_revision(directory):
         return _build_registry(edition, directory, update_mlflow)
 
@@ -437,7 +474,7 @@ def backfill(edition, output, update_mlflow=None):
         return publish_edition(edition, root, revision, mapping)
 
 
-def _build_registry(edition, output, update_mlflow=None):
+def _build_registry(edition, output, update_mlflow=None, *, edition_only=False):
     edition = Path(edition).resolve()
     output = Path(output).resolve()
     if not (edition / "summary.json").is_file():
@@ -447,7 +484,7 @@ def _build_registry(edition, output, update_mlflow=None):
     summary = _read_json(edition / "summary.json")
     projects_raw = summary.get("projects", [])
     revision = summary.get("revision") or edition.name
-    originals = _asset_index(edition, output)
+    originals = _asset_index(edition, output, edition_only=edition_only)
     associations = _source_associations(projects_raw, summary.get("records", []), summary.get("assets", []))
     sources = _collect_sources(summary, associations, originals)
     source_by_id = {source["id"]: source for source in sources}
