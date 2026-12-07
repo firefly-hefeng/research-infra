@@ -35,6 +35,6 @@
 
 飞书同步缓存 `feishu-library-sync.json` 经校验且观测时间不早于内置快照时才被选中。此时 `sources[].mode` 为 `live`，表示本次目录采用同步缓存。若缓存不可用，门户尝试读取仓库快照，AI 应在引用时查看实际返回的 `mode` 和 `observed_at`。共享盘的目录监测分别保留相邻成功扫描间新增、变更和移除的记录。迁移到冷盘后，维护者先核实目标内容、校验记录和旧入口的可读性，再更新资料位置。
 
-1. 提交人在获准的接收目录放入 `payload/` 和 README，写清名称、用途、来源、格式与使用限制。传输完毕后通知管理员。
-2. 管理员核对来源与许可，后台生成清单及内容摘要，审批绑定本次资源、版本、目标和摘要。可通过 `GET /api/ingestion/status` 查看任务，再从 `GET /api/ingestion/published` 的 `items[]` 核对已发布的 `resource_id`、`version`、`content_digest` 和 `published_at`。门户发布列表最多返回最近 20 条；追查更早的发布时，由维护者用原始回执的 `job_id` 查入库记录。
-3. 回执显示 `curation_status=team_card_pending`，说明文件已经发布，团队资料卡仍待维护者补全。将回执与目录条目关联时，按登记记录核实二者对应关系。成员领取文件仍需具备原目录的访问权限。[资料目录维护说明](../../../research-data-center-next/data/README.md) · [入库操作手册](../../guides/research-asset-workflow.md)
+1. 在三库检索既有 ID 和版本。成员 Agent 按目标根 README 核对来源、团队共享许可、数据量或模型或评测协议，整理稳定版本、资料卡和简短清单。
+2. 先在同一库内的隐藏临时目录完成写入和核验，再发布新目录或新版本。后台每五分钟读取一次。成员通过 `asset_catalog` 和目录详情核对最终路径、版本及来源。
+3. 旧队列的发布回执可从 `/api/ingestion/published` 回查。同一资产仍用原台账行关联兼容路径。正在写入、归属未明和受限资料暂留原处。[三库直投指南](../../../research-data-center-next/docs/incoming-guide.md) · [入库操作手册](../../guides/research-asset-workflow.md)
