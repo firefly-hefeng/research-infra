@@ -1,7 +1,9 @@
 """Bind a checkout and run its training with the shared laboratory tracking server."""
 import argparse
 import fcntl
+from functools import lru_cache
 import hashlib
+from importlib.machinery import PathFinder
 import json
 import os
 import pwd
@@ -98,6 +100,15 @@ def once(path, value):
 
 
 def nearest(root, spec, directory):
+    ancestors = (root, *root.parents)
+    keys = []
+    withheld = set(directory.get("withheld_roots", ()))
+    for parent in ancestors:
+        scope = "shared" if Path("/data/share/public") in parent.parents else spec["node"]
+        key = hashlib.sha256((scope+"\0"+str(parent)).encode()).hexdigest()
+        if key in withheld:
+            raise ValueError("此目录的团队共享权限已撤回。")
+        keys.append((scope,key))
     reviewed = {}
     for row in directory["roots"]:
         if row["node"] == spec["node"]:
@@ -106,9 +117,7 @@ def nearest(root, spec, directory):
     for row in directory.get("auto_bindings", ()):
         if row["scope"] in ("shared",spec["node"]):
             observed.setdefault((row["scope"],row["path_hash"]),[]).append(row)
-    for parent in (root, *root.parents):
-        scope = "shared" if Path("/data/share/public") in parent.parents else spec["node"]
-        key = hashlib.sha256((scope+"\0"+str(parent)).encode()).hexdigest()
+    for parent,(scope,key) in zip(ancestors,keys):
         rows = observed.get((scope,key), [])
         ids = reviewed.get(parent,set()) | {r["project_id"] for r in rows}
         if ids:
@@ -116,31 +125,71 @@ def nearest(root, spec, directory):
     return None,set(),[]
 
 
-def check_visibility(root, shared):
-    # An owner can withdraw the local declaration between two central snapshots.
+@lru_cache(maxsize=1)
+def access_policy():
     code = Path(__file__).resolve()
     policy = code.with_name("team_access.py")
     if not policy.is_file():
         policy = code.parents[3] / "research_weekly" / "team_access.py"
-    if not runpy.run_path(str(policy))["team_readable"](root.stat(), root, 5):
-        return False
-    marker = root / "sounex-project.json"
+    return runpy.run_path(str(policy))
+
+
+def check_location(path, spec, directory, *, expected=None, filename=None):
+    match,_,_ = nearest(path,spec,directory)
+    if not match or (expected is not None and match != expected):
+        raise ValueError("当前节点没有该训练位置的可核实项目归属。")
+    access = access_policy()
+    fd = access["open_team_root"](match)
     try:
-        fd = os.open(marker,os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        return shared
-    with os.fdopen(fd,'rb') as f:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != root.stat().st_uid or info.st_size > 4096:
-            return False
-        declaration = json.loads(f.read(4097))
-        return isinstance(declaration,dict) and declaration.get("visibility") == "team"
+        for part in path.relative_to(match).parts:
+            if not access["team_name"](part):
+                raise PermissionError("训练目录含受限项目边界")
+            child = os.open(part,os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd)
+            fd = child
+            if not access["shared_directory"](fd):
+                raise PermissionError("训练目录未对团队开放")
+        if filename:
+            os.close(access["open_team_file"](fd,filename))
+    finally:
+        os.close(fd)
+    return match
+
+
+def target_script(command):
+    if command[0] != "-m":
+        return Path(command[0]).absolute()
+    # Match python -m without importing the member's package during preflight.
+    parts = command[1].split(".")
+    search = [str(Path.cwd()),*sys.path[1:]]
+    for index,part in enumerate(parts):
+        if not part.isidentifier():
+            raise ValueError("无法核对 Python 模块入口")
+        found = PathFinder.find_spec(".".join(parts[:index+1]),search)
+        if found is None:
+            raise ValueError("无法定位本次训练模块")
+        search = found.submodule_search_locations
+        if search is None and index+1 < len(parts):
+            raise ValueError("无法定位本次训练包")
+    if search is not None:
+        found = PathFinder.find_spec(command[1]+".__main__",search)
+    if found is None or not found.origin:
+        raise ValueError("无法核对本次训练模块的文件")
+    return Path(found.origin).absolute()
 
 
 def resolve(root, spec, directory, user, identity_file, project=None, member=None, *, linux_uid=None):
     saved = root / BINDING
-    previous = json.loads(saved.read_text(encoding="utf-8")).get("project_id") if saved.exists() else None
     matched_root,inferred,observed = nearest(root,spec,directory)
+    if matched_root is None:
+        raise ValueError("当前节点没有该目录的已发布团队归属。")
+    previous = None
+    if os.path.lexists(saved):
+        with os.fdopen(os.open(saved,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),'rb') as marker:
+            info = os.fstat(marker.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+                raise ValueError("本地绑定文件无效。")
+            previous = json.loads(marker.read(4097)).get("project_id")
     if previous and project and previous != project:
         raise ValueError("此项目目录已绑定 " + previous + "。请核对所选目录。")
     ids = set(directory["accounts"].get(user, []))
@@ -149,8 +198,12 @@ def resolve(root, spec, directory, user, identity_file, project=None, member=Non
     local = [r for r in (discovered or observed) if r["account"] == user and r["uid"] == linux_uid]
     if discovered:
         if (not local or matched_root.stat().st_uid != linux_uid
-                or not check_visibility(matched_root,local[0]["scope"]=="shared")):
+                or (local[0]["scope"]!="shared" and not (matched_root/"sounex-project.json").is_file())):
             raise ValueError("当前 Linux 身份、目录归属或共享声明与已发布的项目依据不符。")
+        try:
+            check_location(root,spec,directory)
+        except OSError as exc:
+            raise ValueError("项目目录的团队权限已变化。") from exc
     if observed and not shared and not local:
         raise ValueError("当前 Linux 登录名和 UID 与该目录的已发布归属不符。")
     if local:
@@ -189,8 +242,8 @@ def track_entrypoint(file, project_root=None):
     """At an existing __main__ boundary, enter tracking once without changing its public command."""
     if os.environ.get("LAB_MLFLOW_WRAPPED_PID") == str(os.getpid()):
         return
-    script = Path(file).resolve()
-    root = Path(project_root).resolve() if project_root else script.parent
+    script = Path(file).absolute()
+    root = Path(project_root).absolute() if project_root else script.parent
     module = getattr(getattr(sys.modules.get("__main__"),"__spec__",None),"name",None)
     target = ["-m",module] if module else [str(script)]
     os.execv(sys.executable,[sys.executable,str(Path(__file__).resolve()),"run","--root",str(root),"--",*target,*sys.argv[1:]])
@@ -217,19 +270,22 @@ def main(argv=None):
         directory = json.loads(Path(spec["directory"]).read_bytes())
         if directory.get("version") != 1:
             raise ValueError("无法识别团队项目目录。")
-        start = Path(opts.root or ".")
-        if opts.action == "run" and not opts.root and command[0] != "-m" and Path(command[0]).is_file():
-            start = Path(command[0]).resolve(strict=True).parent
-        root = start.resolve(strict=True)
-        matched_root,_,_ = nearest(root,spec,directory)
+        script = target_script(command) if opts.action == "run" else None
+        root = Path(opts.root).absolute() if opts.root else (script.parent if script else Path.cwd())
+        matched_root = check_location(root,spec,directory)
+        if script is not None:
+            check_location(script.parent,spec,directory,expected=matched_root,filename=script.name)
+            cwd = Path.cwd()
+            if nearest(cwd,spec,directory)[0] is not None or any(
+                    base in cwd.parents and len(cwd.relative_to(base).parts)>=2
+                    for base in (Path("/data/users"),Path("/data/share/public"))):
+                check_location(cwd,spec,directory,expected=matched_root)
         if not opts.root or opts.action == "run":
             root = next((p for p in (root,*root.parents) if (p/BINDING).exists() or p==matched_root),root)
         user = pwd.getpwuid(os.getuid())
         identity = Path(user.pw_dir)/".config"/"lab-mlflow"/"member.json"
         pid,uid = resolve(root,spec,directory,user.pw_name,identity,opts.project,opts.member,linux_uid=user.pw_uid)
         bound = (root/BINDING).is_file()
-        if opts.action=="run" and not bound and matched_root is None:
-            raise ValueError("当前运行目录尚无可信的节点路径关联。")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if opts.action != "run":
             raise

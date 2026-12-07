@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import pwd
+import sqlite3
+import tempfile
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +17,14 @@ SKILL = Path(__file__).resolve().parents[1]/"skills/lab-mlflow/scripts/lab_mlflo
 spec = importlib.util.spec_from_file_location("lab_mlflow",SKILL)
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
+
+
+@pytest.fixture
+def tmp_path():
+    # Service accounts may put TMPDIR under a real private member root. Keep
+    # synthetic projects separate from actual, policy-controlled account trees.
+    with tempfile.TemporaryDirectory(dir="/tmp",prefix="sounex-mlflow-test-") as directory:
+        yield Path(directory)
 
 
 @pytest.mark.parametrize("module", [None, "package.train"])
@@ -175,6 +185,75 @@ def test_export_only_opaque_verified_candidate_paths(tmp_path,monkeypatch):
     for node in ("101","47"):
         assert cli.nearest(Path(path)/"src",{"node":node},data)[1]=={pid}
     assert data["auto_bindings"][0]["path_hash"]==expected
+
+
+def test_export_omits_withdrawn_identity_and_nested_legacy_roots(tmp_path,monkeypatch):
+    from research_weekly import training_directory as td
+    from research_weekly.experiment_observations import _schema
+    state = tmp_path/"state"
+    reporting = state/"automatic-reports"
+    reporting.mkdir(parents=True)
+    path = Path("/data/share/public/alice/work")
+    cfg = {"roots":{"state":state}}
+    with sqlite3.connect(td._database(cfg)) as db:
+        _schema(db)
+        db.execute("INSERT INTO roots(id,node,path,active) VALUES(?,?,?,0)",("receipt","101",str(path)))
+        db.execute("INSERT INTO visibility_receipts VALUES(?,?,1)",("receipt","hash"))
+    rule = {"root_id":"receipt","node":"101","path":str(path),"member_id":"A","project_id":"P"}
+    rows = [rule,dict(rule,path=str(path/"src"),node="47")]
+    (reporting/"bindings.json").write_text(json.dumps({"schema_version":1,"bindings":[dict(rule,shared=True,
+            linux_uid=1014,linux_account="alice",observed_at="today",basis="registered_root")]}))
+    monkeypatch.setattr(td,"notebook_memberships",lambda cfg:[{"id":"P","name":"P","members":[{"id":"A","name":"A"}]}])
+    monkeypatch.setattr(td,"registry",lambda _:rows)
+    outfile = tmp_path/"directory.json"
+    td.export(cfg,None,outfile)
+    d=json.loads(outfile.read_bytes())
+    assert str(path) not in outfile.read_text() and d["roots"]==[] and d["auto_bindings"]==[] and d["accounts"]=={}
+    assert d["withheld_roots"]==[hashlib.sha256(("shared\0"+str(path)).encode()).hexdigest()]
+    for node in ("101","47"):
+        with pytest.raises(ValueError,match="撤回"):
+            cli.nearest(path/"src",{"node":node},d)
+
+
+@pytest.mark.parametrize("case",["withdrawn","missing","private_name","private_acl","marker","module","cwd","script_acl"])
+def test_private_boundaries_block_legacy_and_explicit_tracking_once(tmp_path,monkeypatch,capsys,case):
+    user=pwd.getpwuid(os.getuid())
+    approved=tmp_path/"approved"
+    inner=approved/("private" if case=="private_name" else "training")
+    inner.mkdir(parents=True)
+    approved.chmod(0o755);inner.chmod(0o755)
+    script=inner/"entry.py";script.write_text("pass");script.chmod(0o644)
+    (inner/cli.BINDING).write_text('{"project_id":"P"}')
+    row={"path":str(approved),"node":"101","project_id":"P"}
+    d={"version":1,"roots":[row],"projects":[{"id":"P","name":"P","members":[{"id":"M","name":"M"}]}],
+       "accounts":{user.pw_name:["M"]},"withheld_roots":[]}
+    if case=="withdrawn":
+        d["roots"].append(dict(row,path=str(inner)))
+        d["withheld_roots"]=[hashlib.sha256(("101\0"+str(inner)).encode()).hexdigest()]
+    elif case=="missing":
+        d["roots"]=[]
+    elif case in ("private_acl","cwd"):
+        inner.chmod(0o700)
+    elif case in ("marker","module"):
+        (inner/"sounex-project.json").write_text('{"visibility":"private"}')
+    elif case=="script_acl":
+        script.chmod(0o600)
+    spec=tmp_path/"site.json";directory=tmp_path/"directory.json"
+    directory.write_text(json.dumps(d))
+    spec.write_text(json.dumps({"node":"101","directory":str(directory),"tracking_uri":"never-called"}))
+    monkeypatch.setattr(cli,"CONFIG",spec)
+    monkeypatch.setenv("LAB_MLFLOW_WRAPPED_PID","")
+    monkeypatch.chdir(inner if case=="cwd" else approved)
+    if case=="cwd":
+        script=approved/"entry.py";script.write_text("pass");script.chmod(0o644)
+    target=["-m","training.entry"] if case=="module" else [str(script),"xyz"]
+    calls=[]
+    monkeypatch.setattr(cli.os,"execv",lambda prog,cmd:calls.append(cmd))
+    if case != "script_acl":
+        with pytest.raises((ValueError,OSError)):
+            cli.main(["bind","--root",str(inner),"--project","P","--member","M"])
+    cli.main(["run","--root",str(approved),"--project","P","--member","M","--",*target])
+    assert calls==[[cli.sys.executable,*target]] and "未归档" in capsys.readouterr().err
 
 
 class Pages:
