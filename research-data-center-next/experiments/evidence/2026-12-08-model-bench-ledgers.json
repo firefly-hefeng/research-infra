@@ -526,10 +526,10 @@
         "可用范围与限制",
         "核验依据"
       ],
-      "named_rows": 4,
+      "named_rows": 1,
       "untouched_blank_rows": 1,
       "existing_row_ids_preserved": 5,
-      "verified_nonempty_cells": 40,
+      "verified_nonempty_cells": 10,
       "records": [
         {
           "name": "ADBench",
@@ -540,39 +540,9 @@
           "stage": "member_scoring_package_verified",
           "version": "当前 1.6.3，数据协议 cn-ad-v1.6.3-eval-1，指标版本 4。历史 1.6.1 和 1.6.2 同用 cn-ad-v1.6.1-eval-1，指标版本分别为 3 和 4。1.6.3 排除 10 段核心录音和 7 段讯飞辅助录音，并按新版名单重新计算核心基线。",
           "shared_location": "固定复现入口 /data/share/bench/adbench/1.6.3/ 。当前版本快捷入口 /data/share/bench/adbench/current/ 。1.6.1 和 1.6.2 在同一根目录下分别保留。"
-        },
-        {
-          "name": "MMAU-Pro",
-          "record_id": "reczz28iiT66RW9j",
-          "fields_sha256": "9980421f9f2243c2c8ec03a6ccf2b288880bc42348f2d72b772dce66880102fa",
-          "asset_or_upstream_id": "gamma-lab-umd/MMAU-Pro",
-          "dataset_record_id": "reczz28ch19P7eAU",
-          "stage": "external_benchmark_local_data",
-          "version": "2025 年发布。核对的上游数据仓库修订为 b8516c217464d53be36d6dc334fda3cd578ed103。",
-          "shared_location": "/data/share/datasets/MMAU-Pro/mmau-pro-data.zip（共享入口，指向冷盘）"
-        },
-        {
-          "name": "PhysioNet/CinC 2016 心音分类挑战",
-          "record_id": "reczz28iiT66UKLk",
-          "fields_sha256": "454d208ee22f720041a4774c809630070cd94acf5c2c84ab6c5e708da55bc576",
-          "asset_or_upstream_id": "physionet/challenge-2016/1.0.0",
-          "dataset_record_id": "reczz28SNU8z6xdf",
-          "stage": "external_benchmark_local_data",
-          "version": "2016 年挑战，PhysioNet 数据发布版 1.0.0。",
-          "shared_location": "/data/share/datasets/PhysioNet-CinC-2016/"
-        },
-        {
-          "name": "George B. Moody PhysioNet 2022 心脏杂音与临床结局挑战（CirCor DigiScope）",
-          "record_id": "reczz28iiT66VLxY",
-          "fields_sha256": "2ba72eb865a57bc2fa1b77a1a9015e2be9c3963ae760d0b0bb9a24651455dd7a",
-          "asset_or_upstream_id": "physionetchallenges/2022",
-          "dataset_record_id": "reczz28SNU3oTVRG",
-          "stage": "external_benchmark_local_data",
-          "version": "2022 年挑战；本地 CirCor DigiScope 数据版本 1.0.3。",
-          "shared_location": "/data/share/datasets/CirCor-DigiScope/"
         }
       ],
-      "checked_at": "2026-12-07T16:36:57.245Z",
+      "checked_at": "2026-12-07T16:42:06.371Z",
       "field_ids": {
         "Bench 名称": "fldhKPIBAo",
         "评测任务": "fld3oCvl0e",
@@ -584,7 +554,11 @@
         "共享位置": "fldjDiGP0E",
         "可用范围与限制": "fldmx9i8Dr",
         "核验依据": "fldKezg6HG"
-      }
+      },
+      "blank_rows": 4,
+      "tracking_root": "/data/share/bench",
+      "restored_blank_rows": 3,
+      "rows_sha256": "3034045a9708a1567be350676a5369faae0fa743aeba9a2b4fe1c42e92b932ff"
     }
   },
   "protected_tables": {
@@ -1201,36 +1175,72 @@
       "synthetic_tests": 3
     }
   },
-  "other_bench_candidates": [
-    {
-      "asset_id": "asset-332a3c729ce2ff70",
-      "legacy_index_record": "reczz28d6OAjVtcL",
-      "name": "Pitt Cookie Theft 多语言认知实验工件",
-      "assessment": "项目派生结果；未核到独立发行的评测协议。"
+  "bench_scope_check": {
+    "shared_root": "/data/share/bench",
+    "observed_at_by_node": {
+      "101": "2026-12-07T16:40:52.659427+00:00",
+      "47": "2026-12-07T16:40:53.050268+00:00"
     },
-    {
-      "asset_id": "asset-0459efc7beb4c898",
-      "legacy_index_record": "reczz28d6OAjWFIQ",
-      "name": "认知语音多组特征对照实验",
-      "assessment": "项目派生结果；未核到独立发行的评测协议。"
+    "root_entries": [
+      {
+        "name": "README.md",
+        "type": "file"
+      },
+      {
+        "name": "adbench",
+        "type": "directory"
+      }
+    ],
+    "current_release": "/data/share/bench/adbench/1.6.3",
+    "member_catalog": {
+      "total": 1,
+      "items": [
+        {
+          "id": "shared-bench-bdfc77eebd1ea3a5e63f0e7b",
+          "name": "ADBench"
+        }
+      ],
+      "shared_location": "/data/share/bench/adbench",
+      "versions": [
+        "1.6.1",
+        "1.6.2",
+        "1.6.3"
+      ]
     },
-    {
-      "asset_id": "reczz28S4ElbQQBZ",
-      "legacy_index_record": null,
-      "name": "ADReSS-M",
-      "assessment": "登记为异地持有/版本待核，缺少两节点可定位且核实的官方评测材料。"
-    },
-    {
-      "asset_id": "reczz28SKaHHOi7A",
-      "legacy_index_record": null,
-      "name": "PROCESS",
-      "assessment": "登记为申请中，未核到本地该发行版实物。"
-    },
-    {
-      "asset_id": "reczz28SKaIxJf9k",
-      "legacy_index_record": null,
-      "name": "PROCESS-2",
-      "assessment": "登记为申请中，未核到本地该发行版实物。"
+    "spreadsheet": {
+      "verified_at": "2026-12-07T16:42:08.890516+00:00",
+      "row_ids_in_view_order": [
+        "reczz28iiT66VNwj",
+        "reczz28iiT66RW9j",
+        "reczz28iiT66UKLk",
+        "reczz28iiT66VLxY",
+        "reczz28iiT66TMYx"
+      ],
+      "empty_row_ids": [
+        "reczz28iiT66RW9j",
+        "reczz28iiT66UKLk",
+        "reczz28iiT66VLxY",
+        "reczz28iiT66TMYx"
+      ],
+      "removed_feishu_records": {
+        "MMAU-Pro": "reczz28iiT66RW9j",
+        "PhysioNet/CinC 2016 心音分类挑战": "reczz28iiT66UKLk",
+        "George B. Moody PhysioNet 2022 心脏杂音与临床结局挑战（CirCor DigiScope）": "reczz28iiT66VLxY"
+      },
+      "upstream_dataset_records_preserved": {
+        "reczz28SNU3oTVRG": "CirCor-DigiScope",
+        "reczz28SNU8z6xdf": "PhysioNet-CinC-2016",
+        "reczz28ch19P7eAU": "MMAU-Pro"
+      },
+      "cleared_cells": 30,
+      "current_nonempty_text_sha256": "200c1212d94de2848bcd7c0e1bdca0257d68aa2cd8635ebc68a97ebbf0b8339d",
+      "before_rows_sha256": "3791fab1206a68733632e8d78739cee38031d59bcebd07388b78fd317a8f2cc5",
+      "after_rows_sha256": "3034045a9708a1567be350676a5369faae0fa743aeba9a2b4fe1c42e92b932ff",
+      "protected_table_row_hashes": {
+        "tblrgUauqxBr0Sb5": "af9d130ce99753153c8df3d300d0c5d9526302758dd7ed33e2190433c1e12853",
+        "tbl9Ggk0cGF0Zlxz": "43f8e0aede6d2dc3a7a369341b6f57f8957c707487fd7b64c18565f6421dc094",
+        "tbl67AcZ4NQy5uzB": "fb864adf2d1768e5009e73e138e234ff07962c0abc45b23f438312dd2a1cd275"
+      }
     }
-  ]
+  }
 }

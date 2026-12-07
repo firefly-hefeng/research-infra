@@ -2,7 +2,7 @@
 
 从平台「数据与模型」找资料，先选研究大类和细分类，再读卡片中的用途、范围与来源。数据目录、模型权重、候选线索和实验整理都沿用各自的角色。原始表与正式资料的使用条件由资料负责人或提供方确认。
 
-飞书的[模型集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblrgUauqxBr0Sb5&view=vewY69pJuY)按模型及可单独使用的版本登记，[Bench 集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblb9Clct6Rl6eP0&view=vewexmApvU)按独立评测基准登记。表中分别注明实验室已验证的评分套件，以及已取得数据但尚未验证本地评分的外部基准。查服务器当前文件、版本和成员可见范围时，使用成员 Agent 的 `asset_catalog` 接口和表中引用的核验依据。
+飞书的[模型集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblrgUauqxBr0Sb5&view=vewY69pJuY)按模型及可单独使用的版本登记，[Bench 集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblb9Clct6Rl6eP0&view=vewexmApvU)只登记已放入 `/data/share/bench/` 的评测套件，同一套件的历史版本归入同一条记录。单独存放在 `/data/share/datasets/` 的评测数据在「数据集」中查询。查服务器当前文件、版本和成员可见范围时，使用成员 Agent 的 `asset_catalog` 接口和表中引用的核验依据。
 
 | 要改的内容 | 编辑位置 |
 | --- | --- |
