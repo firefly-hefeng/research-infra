@@ -1,0 +1,14 @@
+[Unit]
+Description=Index lab-visible metadata in the three shared asset libraries
+RequiresMountsFor=/data/share/datasets /data/share/models /data/share/bench
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+UMask=0077
+ExecStart=/data/services/miniforge3/bin/python /opt/sounex/shared-assets/shared_assets.py --share /data/share --output /var/lib/research-data-center/state/shared-assets.json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/research-data-center/state

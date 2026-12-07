@@ -278,3 +278,10 @@
   .dr-ext-preview-cta { width:100%; }
   .dr-ext-preview-cta > * { flex:1 1 100%; white-space:normal; }
 }
+.dr-digest { margin: 1.4rem 0; padding-top: 1rem; border-top: 1px solid #d8e2e6; }
+.dr-digest header, .dr-digest > div { display: flex; gap: 1rem 2rem; flex-wrap: wrap; }
+.dr-digest header { align-items: baseline; }
+.dr-digest > div > section { flex: 1 1 18rem; min-width: 0; }
+.dr-digest ul { padding-inline-start: 1.2rem; }
+.dr-digest li { margin: .7rem 0; overflow-wrap: anywhere; }
+.dr-digest small { display: block; line-height: 1.5; color: #43545d; }

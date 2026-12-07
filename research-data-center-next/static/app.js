@@ -142,7 +142,7 @@
     }
     const route = window.RmpWorkspace?.parse(location.hash);
     const section = selectModuleNavigation(route);
-    const dataViews = ["data", "data-platform", "library-models", "feishu-ledger"];
+    const dataViews = ["data", "data-platform", "library-models", "library-bench", "feishu-ledger"];
     const view = value.startsWith("documents/") ? "documents" : value.startsWith("datasets/") ? "data-platform" : value;
     const legacyData = legacyDataAnchors.has(value);
     const current = route?.module || (["servers", "literature", "documents"].includes(view) ? view : (dataViews.includes(view) || legacyData) ? "data-platform" : "home");

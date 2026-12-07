@@ -169,6 +169,8 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(request('GET','/internal/mcp/member')[0],401)
         code,headers,_=fetch()
         self.assertEqual(code,204)
+        from urllib.parse import unquote
+        self.assertEqual(unquote(headers['X-RMP-Member-Name']), '示例成员')
         binding={'subject':headers['X-RMP-Subject'], 'session_ref':headers['X-RMP-Session-Ref']}
         verify=lambda data: request('POST','/internal/mcp/session',{'Content-Type':'application/json'},json.dumps(data))[0]
         self.assertEqual(verify(binding),204)

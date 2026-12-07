@@ -13,7 +13,7 @@ import re
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from flask import Blueprint, abort, current_app, jsonify, send_file
+from flask import Blueprint, abort, current_app, jsonify, request, send_file
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
@@ -311,14 +311,117 @@ def current_edition():
         abort(503, '项目盘点表暂时无法读取，请核对工作簿格式')
 
 
-@blueprint.get('')
-def index():
+def published_cards():
     payload, _ = current_edition()
     from .project_card_edition import apply_edition
     from .project_storage import attach_storage
     from .project_evaluations import attach_evaluations
     cfg = current_app.config['RESEARCH']
-    return jsonify(attach_storage(cfg['roots']['state'], apply_edition(cfg, attach_evaluations(cfg, payload))))
+    return attach_storage(cfg['roots']['state'], apply_edition(cfg, attach_evaluations(cfg, payload)))
+
+
+@blueprint.get('')
+def index():
+    return jsonify(published_cards())
+
+
+@blueprint.get('/context-index')
+def context_index():
+    from .project_context import discoveries, notebook_contexts
+    payload = published_cards()
+    query = request.args.get('q', '').strip().casefold()
+    if len(query) > 160:
+        abort(400)
+    projects = {p['id']: {**{k: p[k] for k in ('id', 'name', 'stage', 'members', 'section') if k in p},
+                           'basis': 'published_card'} for p in payload['projects']}
+    for entry in notebook_contexts(current_app.config['RESEARCH']):
+        projects.setdefault(entry['id'], entry)
+    for pid, entry in discoveries(current_app.config['RESEARCH']).items():
+        projects.setdefault(pid, {**{k:entry[k] for k in ('id','name','members','as_of','pending_merge')},
+                                  'basis': 'discovered_project'})
+    items = [p for p in projects.values() if not query or query in ' '.join(
+        [p['id'], p['name'], p.get('section', ''), *p.get('members', [])]).casefold()]
+    return jsonify(schema_version=1, revision=payload['revision'], count=len(items), projects=items)
+
+
+@blueprint.get('/<project_id>/notebook.ipynb')
+def discovered_notebook(project_id):
+    from .project_context import discoveries, journal_entries
+    from .shared_progress import shared_config
+    cfg = shared_config()
+    entry = discoveries(cfg).get(project_id)
+    if entry is None or not PROJECT_ID.fullmatch(project_id):
+        abort(404)
+    lines = ['# ' + entry['name'], '', '## 项目来源', '', '负责人归属：' + '、'.join(entry['members']),
+             '', '最新观测：' + entry['as_of'], '', '## 按日期记录的项目材料变化', '']
+    history = journal_entries(cfg, entry)
+    for event in history:
+        counts = '、'.join(f'{key} {n} 份' for key,n in sorted(event['files'].items()))
+        lines.append(f"- {event['date']} · {event['node']} · {counts} · 来源 {event['source_id']} · 修订 {event['revision']} · 观测于 {event['observed_at']}")
+    if not history:
+        lines.append('目前没有可核实的文件更新。')
+    lines.extend(['', '## 证据边界', '', '日期为文件修改日。科学结论需要独立的实验和评测来源。'])
+    response = jsonify(nbformat=4, nbformat_minor=5, metadata={'sounex': {'project_id':project_id, 'observed_at':entry['as_of']}},
+                       cells=[{'cell_type':'markdown','id':'project-journal','metadata':{},'source':'\n'.join(lines)}])
+    response.headers['Content-Disposition'] = f'attachment; filename="{project_id}.ipynb"'
+    response.headers['Cache-Control'] = 'private, no-cache'
+    return response
+
+
+@blueprint.get('/<project_id>/context')
+def project_context(project_id):
+    """Return one shared project with versioned, paged evidence from its published card."""
+    if not PROJECT_ID.fullmatch(project_id):
+        abort(404)
+    try:
+        offset = int(request.args.get('offset', 0))
+        limit = int(request.args.get('limit', 20))
+    except ValueError:
+        abort(400, '分页参数须为整数')
+    if offset < 0 or not 1 <= limit <= 50:
+        abort(400, 'offset 须为非负数，limit 范围为 1–50')
+    payload = published_cards()
+    card = next((row for row in payload['projects'] if row['id'] == project_id), None)
+    from .project_context import discoveries, directory_context, notebook_contexts
+    discovered = discoveries(current_app.config['RESEARCH']).get(project_id)
+    activity = directory_context(discovered, offset, limit) if discovered else None
+    if card is None:
+        notebooks = notebook_contexts(current_app.config['RESEARCH'], project_id, offset, limit)
+        if not notebooks:
+            if activity:
+                return jsonify(activity)
+            abort(404, '未找到已发布项目或已归属的团队项目目录')
+        if activity:
+            record = notebooks[0]
+            record['directory_activity'] = activity['directory_activity']
+            record['counts'].update(activity['counts'])
+            record['next_offset'] = record['next_offset'] or activity['next_offset']
+            record['activity_revision'] = activity['revision']
+        return jsonify(notebooks[0])
+    summary_keys = ('id', 'name', 'owners', 'members', 'level', 'section', 'stage', 'version',
+                    'as_of', 'overview', 'progress', 'methods', 'results', 'limitations',
+                    'next_steps', 'coverage', 'abstract')
+    summary = {key: card[key] for key in summary_keys if key in card}
+    evaluation = {k: card['evaluation'][k] for k in ('status', 'summary', 'source_revalidated', 'source_workbook_revision')
+                  if k in card.get('evaluation', {})}
+    pages, counts = {}, {}
+    # Return only published, reader-facing text and scientific evidence. Physical
+    # storage, raw server directories and unscreened research sources stay with the UI.
+    for key in ('experiments', 'metrics', 'result_evidence'):
+        rows = card.get(key, [])
+        pages[key] = rows[offset:offset + limit]
+        counts[key] = len(rows)
+    if activity:
+        pages['directory_activity'] = activity['directory_activity']
+        pages['activity_revision'] = activity['revision']
+        counts.update(activity['counts'])
+    response = jsonify(schema_version=1, revision=payload['revision'], mode=payload['mode'],
+                       project=summary, evaluation=evaluation, **pages, counts=counts, offset=offset, limit=limit,
+                       next_offset=offset + limit if any(n > offset + limit for n in counts.values()) else None,
+                       project_url='/progress/#project?id=' + project_id,
+                       notebooks_url='/progress/api/notebooks')
+    response.headers['Cache-Control'] = 'private, no-cache'
+    return response
 
 
 @blueprint.get('/images/<revision>/<digest>')

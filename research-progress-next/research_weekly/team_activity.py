@@ -6,6 +6,7 @@ from . import daily_reports, intake, report_sources
 from .core import child, date_range, digest, locked, now, read_text, week_id
 from .members import registered_members
 from .reports import parse_report
+from .period_reports import auto_path
 
 
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, AttributeError)
@@ -64,6 +65,8 @@ def _weekly_timetable(cfg, first, members, member_id, sharing):
                         filename = intake.safe_filename(upload.get('original_filename'))
                         extension = intake.extension_for(filename)
                         exists = upload.get('extension') == extension and intake.original_path(cfg, uid, week, extension).is_file()
+                    elif sharing:
+                        exists = auto_path(cfg, uid, 'weekly', week).is_file()
             except UNREADABLE:
                 continue
             if not exists:
@@ -105,6 +108,11 @@ def collect(cfg, week, member_id=None, selected_date=None, weekly_detail=False):
                 has_weekly = weekly_path.is_file()
             except UNREADABLE:
                 weekly_path, has_weekly = None, False
+            automatic = False
+            if sharing and not has_weekly and not upload and not upload_error:
+                candidate = auto_path(cfg, uid, 'weekly', week)
+                if candidate.is_file():
+                    weekly_path, has_weekly, automatic = candidate, True, True
             fields = None
             if has_weekly:
                 reviewed_hash = published_sources.get(uid)
@@ -136,6 +144,8 @@ def collect(cfg, week, member_id=None, selected_date=None, weekly_detail=False):
                 record = {'member_id': uid, 'member_name': member['name'], 'week': week,
                           'fields': fields, 'status': weekly_status,
                           'url': '#team?week=' + week + '&member=' + uid + '&report=weekly'}
+                if automatic:
+                    record['origin'] = 'automatic'
                 if not sharing:
                     record.update(unavailable=True, shared=False)
                 elif upload_error or (has_weekly and fields is None):
@@ -157,6 +167,8 @@ def collect(cfg, week, member_id=None, selected_date=None, weekly_detail=False):
                          'fields': record['fields'], 'attachment_count': record['attachment_count'],
                          'imported_body': record.get('imported_body', False),
                          'url': '#team?week=' + week + '&member=' + uid + '&date=' + day}
+                if record.get('origin'):
+                    entry['origin'] = record['origin']
                 if not sharing:
                     entry.update(unavailable=True, shared=False)
                 elif record.get('unavailable'):

@@ -1,46 +1,24 @@
 # 科研管理平台
 
+## 当前平台改造
+
+[2026-12-07 实施设计、文书体系与验收范围](docs/design/sounex-platform.md)
+
 从[科研工作台](https://rmp.wuwangwo.top/)进入。了解系统请从[平台总体设计与四个模块目录](docs/design/README.md)开始；成员工作须遵循[科研流程与 Skill 使用规范](docs/guides/research-workflow.md)，训练细则见[成员代码运行与计算资源管理规范](docs/guides/run-management.md)。查找历史方案、部署资料或维护协议可从[文档索引](docs/README.md)进入。
 
-## 成员怎样提交数据和模型
+## 使用平台
 
-1. **先查有没有。** 在数据与模型页面查可用版本、来源许可和实际位置。已有获准使用的版本就复用，避免再次下载。
-2. **放到自己的 incoming 目录。** 管理员开通本人目录后，每次使用新的提交名，实际文件放进 `payload/`，旁边放一份 `README.md`：
+成员可直接告诉 Agent “依照 sounex-skill 查询 AD-S20 本周结果及可用 Bench”。在共享盘 `/data/share/tools/sounex-skill/` 安装，服务器与远端个人设备的 MCP 配置见[成员安装指南](research-data-center-next/docs/skill-install.md)。
 
-   ```text
-   /data/share/incoming/<用户名>/<提交名>/
-   ├── README.md
-   └── payload/
-       └── 本次的数据或模型文件
-   ```
+数据、模型、基准分别放入 `/data/share/datasets/`、`/data/share/models/`、`/data/share/bench/`。各根目录 README 说明直接入库方式，Agent 根据来源、许可、固定版本和可核验的清单准备资产。已迁移的历史入口保留软链，特殊项留在原授权范围。
 
-   README 写清**名称、来源、用途、内容、使用限制**五项。来源写下载地址或产生方式，内容写格式和大致规模；模型补基座版本、项目及 Run ID。不清楚的写“未知”。可用已有上传工具、SFTP 或 rsync 传输；没有本人目录或没有权限时联系管理员。
-3. **传完再交接。** 等全部传输和写入程序退出，在 README 末尾单独写一行“传输完成”，之后停止修改，将提交路径交给管理员。成员无需自己生成 JSON 清单或 SHA-256；由接收工具按协议生成和复核。
-4. **核对入库结果。** 管理员核验说明、许可和文件，取得具体目标的发布授权后入库，再补资料卡并验证普通成员可读。分别核对受理任务、发布回执和资料卡验收状态；“传输完成”不等于入库成功。
-
-新发布的数据集在 `/data/share/datasets/managed/<资源ID>/<版本>/payload/`，模型在 `/data/share/models/managed/<资源ID>/<版本>/payload/`，普通成员不直接写正式库。原有资源继续按资料卡中的真实位置使用；受限原件留在授权位置。完整步骤和示例见[资料增补指南](research-data-center-next/docs/incoming-guide.md)，管理员见[接收与发布协议](research-data-center-next/docs/agent-protocol.md)。
-
-## 各阶段必须使用的 Skill
-
-101、47 的成员账号采用与 `lab-mlflow` 相同的中央部署，完整包在 `/opt/research-workflow`，总入口和 10 个阶段均可直接调用。补装或修复本人入口可执行 `python3 /data/share/tools/research-workflow/install.py`；必要时重新打开 Agent 会话。完整步骤见[Skill 安装与使用](research-data-center-next/docs/skill-install.md)。
-
-成员在对应工作节点使用[科研工作流总 Skill](skills/research-workflow/SKILL.md)，并保留实际检查证据。可以对 Agent 说：“使用 research-workflow，检查这个项目是否可以启动训练。”总入口按任务加载阶段 Skill，无需每次执行所有阶段。
-
-| 工作节点 | 必须使用的阶段 |
-| --- | --- |
-| 新建、加入或交接项目 | `lab-project-init` |
-| 文献整理与引用；准备或更换数据、模型 | `lab-literature`；`lab-resource-prepare` |
-| 提交共享资料；管理员核验发布 | `lab-asset-submit`；`lab-asset-publish`（仅管理员） |
-| 每次训练/评估前；接入训练入口；运行结束 | `lab-training-preflight`；`lab-training-run`（复用现有 `lab-mlflow`）；`lab-training-closeout` |
-| 每周提交进展；每周及长训练前后检查代码和存储 | `lab-progress-report`；`lab-project-review` |
-
-每位成员每周检查自己负责的活动项目，检查代码、checkpoint 保存上限、重复文件、缓存和备份；疑似重复先确认用途和恢复依赖，不能直接删除。报告保留证据、问题、责任人和复查日期。[完整强制使用条件](docs/guides/research-workflow.md) · [Skill 包、配置与校验方法](skills/README.md)。规范要求成员执行这些步骤；是否已在某台机器安装、定时运行或接入训练拦截，以实际部署验收为准。
+平台从已授权团队项目与实际运行生成项目上下文、电子实验本、日报和周报。站内文献按研究方向展示近作与全员精选。成员可查[飞书成员指南](https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0)、[统一 Skill](skills/sounex-skill/SKILL.md)、[成员运行与资源规范](docs/guides/run-management.md)。
 
 ## 当前系统部署与代码边界
 
 | 成员入口 | 代码与运行职责 | 身份与证据 |
 | --- | --- | --- |
-| [数据与模型](https://rmp.wuwangwo.top/#data-platform) | [科研资源门户](research-data-center-next/README.md)读取资料目录、资产登记、共享存储观测及飞书台账。 | 资产或台账 ID、固定版本、来源许可与访问位置。 |
+| [数据、模型与 Bench](https://rmp.wuwangwo.top/#data-platform) | [科研资源门户](research-data-center-next/README.md)读取资料目录、资产登记、共享存储观测及飞书台账。 | 资产或台账 ID、固定版本、来源许可与访问位置。 |
 | [文献管理](https://rmp.wuwangwo.top/papers/) | [独立文献服务](paper-library-next/README.md)管理题录、原件、专题、初筛和全文精读。 | 论文 ID、原件哈希、引文页码与访问范围。 |
 | [团队进度](https://rmp.wuwangwo.top/progress/#team) | [独立进度服务](research-progress-next/README.md)将飞书人工主表、盘点工作簿、成员报告及实验本关联。 | 归并项目 ID、成员、数据与模型版本、源文件和运行 ID。 |
 | [计算资源](https://rmp.wuwangwo.top/#servers) | [资源门户与历史采样](docs/design/compute/README.md)提供机器与账号观察、周报和月报。 | 节点、物理 GPU、时间槽、挂载源及覆盖范围。 |

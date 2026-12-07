@@ -16,6 +16,11 @@ PAPER = "a" * 64
 OTHER_PAPER = "b" * 64
 EXPERIMENT = "c" * 32
 DIRECT_PATHS = {
+    "asset": "/api/platform/library/{identity}",
+    "project_index": "/api/team/project-cards/context-index",
+    "project": "/api/team/project-cards/{identity}/context",
+    "activity": "/api/team/activity",
+    "literature_digest": "/api/literature-digest",
     "framework": "/api/team/framework",
     "digest": "/api/progress-digest",
     "review": "/api/lab-review?format=json",
@@ -59,6 +64,8 @@ def public_responses():
         "directions": {"items": []},
         "methods": {"status": "published", "directions": [], "sources": []},
         "library": {"items": [{"registry_id": "reg-a"}], "future_top_level": 7},
+        "project_index": {"items":[{"id":"AD-S20"}]}, "project": {"id":"AD-S20"}, "activity": {"daily_records":[]},
+        "asset": {"id":"asset-a"}, "literature_digest": {"items":[]},
         "registry": {"registry_id": "reg-a", "future_detail_field": [1, 2]},
         "servers": {"servers": [], "mode": "snapshot"},
         "reports": {"reports": [], "future_report_field": "kept"},
@@ -127,8 +134,18 @@ class PlatformToolsTest(unittest.TestCase):
         self.assertEqual(result["mode"], "server_loopback")
         self.assertEqual(result["status"], status)
 
+    def test_project_discovery_uses_team_index(self):
+        value = self.api.project_context(query="AD")
+        self.assertEqual(value["data"]["items"][0]["id"], "AD-S20")
+        self.assertEqual(self.source.calls[-1], ("project_index", "", {"q":"AD"}))
+        with self.assertRaises(ValueError):
+            self.api.project_context("AD-S20", query="AD")
+
     def test_every_tool_uses_the_envelope_and_preserves_public_expansions(self):
         results = {
+            "platform_overview": self.api.platform_overview(), "asset_catalog": self.api.asset_catalog(kind="bench"),
+            "project_context": self.api.project_context("AD-S20"), "member_reports": self.api.member_reports("2026-W50"),
+            "literature_digest": self.api.literature_digest(),
             "team_progress": self.api.team_progress(),
             "member_progress": self.api.member_progress(),
             "direction_progress": self.api.direction_progress(),

@@ -1,0 +1,22 @@
+[Unit]
+Description=Observe project code and document changes for automatic member reports
+After=network-online.target
+RequiresMountsFor=/data/share/public/rmp/.notebook-observations
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+EnvironmentFile=/etc/research-notebook-observe.env
+ExecStart=/usr/bin/env ${OBS_PYTHON} -m research_weekly.period_reports scan --registry ${OBS_REGISTRY} --node ${OBS_NODE} --out /data/share/public/rmp/.notebook-observations/activity-${OBS_NODE}.json
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/data/share/public/rmp/.notebook-observations
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=35%
+MemoryMax=512M
+TimeoutStartSec=60min

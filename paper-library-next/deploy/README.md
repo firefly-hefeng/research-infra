@@ -33,4 +33,8 @@
 
 ## 部署前检查与回滚
 
+方向简报复用现有 `paper-library.service`。启动时自动从已有的成功雷达缓存生成首期，`literature_editions` 保留各期来源状态与题录快照。后台每分钟查看到期状态，无需另设定时器。停用外部刷新可设置 `PAPER_EXTERNAL_DISCOVERY_ENABLED=0`，已发布简报继续可读。个性化通过已验证的网关成员名和进度服务的 `/api/team/framework` 匹配已有项目。在已有网关的 101 单机部署中，个人方向查询默认读取回环 8766；其他部署用 `PAPER_PROGRESS_API_BASE` 指定进度服务的回环地址。升级时同步服务 web 目录与 Nginx 对外静态目录的页面、CSS、JS，先核对两处版本，再复核公开简报与个人入口的鉴权。
+
+升级后的首次后台检查会识别旧期的检索版本，按常规单飞流程主动检索并出刊一次。查看 `journalctl -u paper-library` 中的 `Literature discovery scheduler: started retrieval` 和 `Literature edition committed` 两条记录，随后从 `/api/literature-digest` 核对 `edition_at`、`retrieval_version` 与 `failed_sources`。重启后从同一个数据库识别已成功出刊的版本。
+
 部署前保存现行前后端、Nginx 代理配置和一致的 SQLite 备份，核实整理任务是否正在写入。部署完成后依次验证：飞书门禁、`#discover`（推荐混排与 6 个官方方向）、`新建专题`（直接上传 PDF / 文件夹 / ZIP）、`#catalog`（热门主题标签、列表/卡片视图、热度/推荐排序）、阅读详情 DeepSeek 全文精读（含 KaTeX 公式与永久缓存命中）以及桌面与手机端显示。静态目录和后端代码版本应匹配；需要回滚时优先还原代码、静态文件和备份的 SQLite。

@@ -36,3 +36,7 @@ add_header Set-Cookie $rmp_session_upgrade always;
 | `POST /internal/mcp/session` | JSON 字段 `subject`、`session_ref` | 有效 204，等待飞书续验 401 并附 `X-RMP-Session-State: reverify`，注销或到期 401，飞书暂时不可用 503 |
 
 内部引用仅在服务器之间传递。日常请求、页面、导出和日志均不应记录 Cookie、飞书凭证或授权绑定值。
+
+## 方向文献的成员匹配
+
+对已部署 session-renewal 的网关追加 member-name.patch。内部 GET /internal/mcp/member 成功时返回经过百分号编码的组织显示名 X-RMP-Member-Name，文献服务用它匹配现有团队项目。服务端继续验证组织身份和会话，成员姓名只作推荐匹配，不能授予私有内容访问权。

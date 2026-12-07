@@ -157,7 +157,14 @@ def read_for_team(cfg, member, day, include_fields=True):
     legacy, bundle = daily_paths(cfg, member, day)
     legacy_exists = legacy.exists()
     if not legacy_exists and not bundle.exists():
-        return None
+        if not team_sharing_enabled(cfg):
+            return None
+        from .period_reports import auto_path
+        generated = auto_path(cfg, member['id'], 'daily', day)
+        if not generated.is_file():
+            return None
+        fields = parse_report(read_text(generated, cfg['summary']['max_report_bytes']), member['name'], day) if include_fields else None
+        return {'date': day, 'fields': fields, 'attachment_count': 0, 'origin': 'automatic'}
     if not include_fields or not team_sharing_enabled(cfg):
         return {'date': day, 'fields': None, 'attachment_count': 0}
     metadata = {} if legacy_exists else json.loads(read_text(child(bundle, 'metadata.json'), 16_384))

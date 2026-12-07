@@ -204,17 +204,22 @@ def scan(registry_path, node, cache_path, output):
     connection = sqlite3.connect(cache_path)
     connection.execute("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER, sha256 TEXT)").close()
     output = Path(output)
-    checkpoint_dir = Path(registry.get("checkpoint_dir", str(output.parent / "checkpoints")))
+    # Both nodes publish to the same NFS directory. A different registry, node or output
+    # must never resume or remove another scanner's state.
+    scope = digest(json.dumps([node, str(output.resolve()), registry],
+                              ensure_ascii=False, sort_keys=True).encode())[:32]
+    checkpoint_dir = Path(registry.get("checkpoint_dir", str(output.parent / "checkpoints"))) / scope
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     in_progress = checkpoint_dir / ".scan-in-progress"
     resume = in_progress.exists()
+    cycle = in_progress.read_text(encoding="utf-8") if resume else os.urandom(16).hex() + "\n"
     if not resume:
-        in_progress.write_text(started + "\n", encoding="utf-8")
+        in_progress.write_text(cycle, encoding="utf-8")
     checkpoints, seen, source_count = [], 0, 0
     for index, spec in enumerate(registry.get("roots", [])):
         checkpoint = checkpoint_dir / (f"{index:04d}-" + digest((spec["project_id"] + spec["path"]).encode())[:16] + ".json.gz")
         completed = checkpoint.with_suffix(".done")
-        if resume and checkpoint.is_file():
+        if resume and checkpoint.is_file() and completed.is_file() and completed.read_text(encoding="utf-8") == cycle:
             previous = json.loads(gzip.decompress(checkpoint.read_bytes()))
             seen = max(seen, previous.get("coverage", {}).get("files_seen", 0))
             source_count += len(previous.get("sources", []))
@@ -231,7 +236,7 @@ def scan(registry_path, node, cache_path, output):
         except (ValueError, OSError) as exc:
             row.update(status="rejected", error_type=type(exc).__name__)
             atomic_gzip(checkpoint, row)
-            completed.write_text("done\n", encoding="utf-8")
+            completed.write_text(cycle, encoding="utf-8")
             checkpoints.append(checkpoint)
             continue
         row["status"] = "scanned"
@@ -301,7 +306,7 @@ def scan(registry_path, node, cache_path, output):
         row["coverage"] = {"files_seen": seen}
         source_count += len(row["sources"])
         atomic_gzip(checkpoint, row)
-        completed.write_text("done\n", encoding="utf-8")
+        completed.write_text(cycle, encoding="utf-8")
         checkpoints.append(checkpoint)
     connection.close()
     metadata = {"host": node, "started_at": started, "ended_at": utc(),

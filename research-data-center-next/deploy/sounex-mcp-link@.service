@@ -1,0 +1,12 @@
+[Unit]
+Description=Sounex read-only MCP relay
+[Service]
+User=sounex-mcp-link
+ExecStart=/usr/bin/ssh -F /dev/null -T -a -x -o BatchMode=yes -o ConnectTimeout=6 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/var/lib/sounex-mcp-link/known_hosts -o IdentitiesOnly=yes -i /var/lib/sounex-mcp-link/id_ed25519 sounex-mcp-link@10.0.0.194
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

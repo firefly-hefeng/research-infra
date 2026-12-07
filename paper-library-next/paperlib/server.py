@@ -7,7 +7,8 @@ import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+from . import literature_digest
 from .worker import Scheduler, configuration
 from .providers import public_settings, save_settings
 from .insights import public_insight
@@ -171,6 +172,11 @@ def serve(library, host='127.0.0.1', port=4186):
                 return
             if path == '/api/community' or path.startswith('/api/community/'):
                 community.handle(self, method, path, urlsplit(self.path).query)
+            elif path == '/api/literature-digest' and method == 'GET':
+                params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                if set(params) - {'direction'} or len(params.get('direction', [])) > 1:
+                    raise ValueError('仅支持一个 direction 参数')
+                self.json(literature_digest.read(library, direction=params.get('direction', [''])[0]))
             elif path == '/api/home' and method == 'GET':
                 self.json(community.store.home())
             elif path == '/api/graph' and method == 'GET':
@@ -310,6 +316,8 @@ def serve(library, host='127.0.0.1', port=4186):
     with library.lock('server', blocking=False):
         httpd = ThreadingHTTPServer((host, port), Handler)
         scheduler_thread.start()
+        if os.environ.get('PAPER_EXTERNAL_DISCOVERY_ENABLED', '1') != '0':
+            threading.Thread(target=community.radar.run_schedule, args=(scheduler.stop,), daemon=True).start()
         print(f'Paper Library: http://{host}:{port} | {library.root}', flush=True)
         try:
             httpd.serve_forever()

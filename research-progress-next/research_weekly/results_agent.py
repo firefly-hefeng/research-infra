@@ -61,6 +61,8 @@ def collect_sources(snapshots, limit, project_aliases):
                          "roots": len(snapshot.get("roots", []))})
         for root in snapshot.get("roots", []):
             for source in root.get("sources", []):
+                if source.get("host") and source["host"] != snapshot.get("host"):
+                    raise ValueError("成果快照内的来源节点与快照不一致，请使用对应节点重新扫描")
                 if not source.get("id") or not source.get("text"):
                     continue
                 item = dict(source)

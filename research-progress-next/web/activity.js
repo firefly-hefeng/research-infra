@@ -164,7 +164,9 @@ const teamActivity = (() => {
       if(kind==='daily'&&record.date===filter.date) card.dataset.selectedDate='true';
       const heading=node('summary'), title=node('span',undefined,'report-entry-title');
       title.append(node('strong',nameOf(record,state)),node('span',kind==='daily'?record.date:record.week,'record-date'));
-      heading.append(title,node('small',kind==='weekly'?'周报原文':'日报原文','record-source'),node('span',readablePreview(record),'report-entry-preview'));
+      const reportType = kind==='weekly'?'周报':'日报';
+      const sourceLabel = record.origin==='automatic'?'自动'+reportType:reportType+'原文';
+      heading.append(title,node('small',sourceLabel,'record-source'),node('span',readablePreview(record),'report-entry-preview'));
       heading.append(node('span','展开阅读全文与原件','report-expand-hint'));
       heading.append(node('span','收起正文','report-collapse-hint'));
       card.append(heading,reportBody(record,kind,state));root.append(card);

@@ -65,6 +65,49 @@ class ResultsScan(unittest.TestCase):
             fresh = scan(registry, "test", cache, output)
             self.assertEqual(fresh["coverage"]["source_count"], 3)
 
+    def test_two_nodes_share_output_volume_and_never_resume_each_others_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / 'project'
+            project.mkdir()
+            (project / 'metrics.json').write_text('{"metric": 2}', encoding='utf-8')
+            registry = root / 'roots.json'
+            registry.write_text(json.dumps({'allowed_prefixes': [tmp], 'roots': [
+                {'project_id': 'same', 'path': str(project), 'audience': 'team'}]}), encoding='utf-8')
+            with mock.patch("research_weekly.results_scan.atomic_gzip_stream", side_effect=OSError("pause")):
+                with self.assertRaises(OSError):
+                    scan(registry, '101', root/'101.sqlite3', root/'101.json.gz')
+            other = scan(registry, '47', root/'47.sqlite3', root/'47.json.gz')
+            resumed = scan(registry, '101', root/'101.sqlite3', root/'101.json.gz')
+            self.assertEqual([row['host'] for row in other['roots'][0]['sources']], ['47'])
+            self.assertEqual([row['host'] for row in resumed['roots'][0]['sources']], ['101'])
+
+    def test_interrupted_cycle_does_not_reuse_untouched_roots_from_the_prior_cycle(self):
+        from research_weekly import results_scan as scanner
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            projects = [root / name for name in ('a','b','c')]
+            for project in projects:
+                project.mkdir()
+                (project/'metrics.json').write_text('{"metric":1}',encoding='utf8')
+            registry = root/'roots.json'
+            registry.write_text(json.dumps({'allowed_prefixes':[tmp], 'roots':[
+                {'project_id':p.name,'path':str(p),'audience':'team'} for p in projects]}))
+            run = (registry,'101',root/'cache.sqlite3',root/'out.gz')
+            original = scanner.atomic_gzip
+            def interrupt(path, row):
+                if row['project_id']=='b':
+                    raise OSError('interrupted')
+                return original(path,row)
+            with mock.patch.object(scanner,'utc',return_value='2026-12-07T00:00:00+00:00'):
+                scan(*run)
+                (projects[-1]/'metrics.json').write_text('{"metric":99999}',encoding='utf8')
+                with mock.patch.object(scanner,'atomic_gzip',side_effect=interrupt):
+                    with self.assertRaises(OSError):
+                        scan(*run)
+                recovered = scan(*run)
+            self.assertIn('99999',recovered['roots'][-1]['sources'][0]['text'])
+
     def test_rejects_outside_root_and_hashes_large_file_completely(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

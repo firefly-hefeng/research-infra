@@ -2,7 +2,7 @@
 
 登录与机器接入先读[统一手册](agent-guide.md)。本页列出已实现的能力；部署是否启用、材料是否可读，以当前接口和任务授权为准。[建设现状](agent-status.md) · [自动维护](agent-maintenance.md)
 
-服务器回环统一 MCP 的十个只读工具见[平台 MCP](platform-mcp.md)，覆盖团队、成员、方向、方法、数据、算力、文档、文献和已有实验记录。它只监听 `127.0.0.1:8772`，可由授权成员通过 SSH 隧道使用；不开放写入、原件下载或实验执行。目录管理员 Bearer 只用于单独启用的目录服务，不是 MCP 凭据。
+服务器回环统一 MCP 的十五个只读工具见[平台 MCP](platform-mcp.md)，覆盖团队、成员、方向、项目上下文、三库、自动报告、算力、文档、方向文献和已有实验记录。它只监听 `127.0.0.1:8772`，可由授权成员通过 SSH 隧道使用；不开放写入、原件下载或实验执行。目录管理员 Bearer 只用于单独启用的目录服务，不是 MCP 凭据。
 
 | 模块 | 已实现的读取 | 已实现的写入 | 当前边界 |
 | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ GET /api/resource-mapping/<registry_id>
 
 工作台优先展示发布回执。缺少回执时，`?view=recent` 从同一可见目录选出最多两项数据集或模型，返回 `items[].id/title/when/date_kind`。每项取资料卡整理日（`reviewed`）和来源观察日（`observed`）中较新的可靠日期，同一时点优先标为整理；记录之间日期相同时按稳定 ID 排序。没有可靠日期时返回空列表。发布时间由发布回执单独提供。
 
-交付新文件沿用 `/data/share/incoming/<用户名>/<提交名>/{payload/,README.md}`，README 写名称、用途、来源、内容与使用限制，按[成员指南](incoming-guide.html)交接。网页没有上传、改写原资料或发布接口；管理操作见[入库协议](agent-protocol.md)。
+新增数据、模型或 Bench 按[三库入库指南](incoming-guide.html)直接发布。查 `/api/platform/library?view=summary` 获取各库规范地址。
 
 ## 日报、周报与原件
 

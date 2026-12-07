@@ -7,7 +7,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
   const number = (value) => value.toLocaleString("zh-CN");
   const list = (value) => Array.isArray(value) ? value : [];
   const pageSize = 12;
-  const tabLabels = { dataset: "全部数据资料", model: "全部模型", feishu: "全部台账记录" };
+  const tabLabels = { dataset: "全部数据资料", model: "全部模型", bench: "全部评测基准", feishu: "全部台账记录" };
   const resourcePriority = new Map([
     ["数据资料", 0], ["语料入口", 0], ["派生录音", 0], ["模型权重", 0], ["派生特征", 1],
     ["特征表", 1], ["子库目录", 2], ["模型目录", 2], ["获取线索", 4],
@@ -147,7 +147,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
   }
 
   const hubIcon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-  const sourceNames = { catalog: "服务器目录", feishu: "飞书台账", inventory: "补充清单" };
+  const sourceNames = { catalog: "服务器目录", feishu: "飞书台账", inventory: "补充清单", shared: "共享盘" };
   function libraryCard(item) {
     const meta = item.card?.metadata || {};
     const tags = [...new Set([themeOf(item)?.label, ...list(meta.modalities), ...list(meta.languages)].filter(Boolean))].slice(0, 3);
@@ -203,17 +203,17 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     const section = (title, value) => !present(value) ? "" : `<section class="hub-section"><h2>${title}</h2>${(Array.isArray(value) ? [value.join("、")] : String(value).split("\n\n")).map(text=>`<p>${escape(text)}</p>`).join("")}</section>`;
     const fact = (label, value) => !present(value) ? "" : `<div><dt>${label}</dt><dd>${escape(Array.isArray(value) ? value.join(" · ") : value)}</dd></div>`;
     const sourceLinks = [["原始记录", item.source_url], ["研究来源", item.reference_url], ["来源资料卡",item.detail_url]].filter(([,url])=>linkURL(url));
-    const title = item.kind === "model" ? "模型介绍" : "数据集介绍";
+    const title = item.kind === "bench" ? "评测基准介绍" : item.kind === "model" ? "模型介绍" : "数据集介绍";
     const files = list(card.files);
     let body;
     if (tab === "card") body = (card.preview?.available ? datasetViewer(card, item.id) : "")
-      + `<div class="hub-document-label">${hubIcon("book")} README.md<span>Dataset card</span></div>` + section(title, meta.description || item.summary)
+      + `<div class="hub-document-label">${hubIcon("book")} README.md<span>${item.kind === "bench" ? "Benchmark card" : item.kind === "model" ? "Model card" : "Dataset card"}</span></div>` + section(title, meta.description || item.summary)
       + section("可以用它做什么", meta.tasks) + section("数据是怎样采集的", meta.collection)
       + section("数据组成与规模", card.size) + section("字段与标注",meta.annotations)
-      + section("数据划分",meta.splits) + section("使用时需要注意",meta.limitations)
+      + section("数据划分",meta.splits) + section("评测指标",meta.metric) + section("使用时需要注意",meta.limitations)
       + section("许可",meta.license) + section("引用",meta.citation);
     if (tab === "files") body = `<div class="hub-repo-toolbar"><code>${escape(meta.version || "当前登记版本")}</code><span>${files.length} 个已列出条目</span></div>`
-      + section("存储位置",card.location || "此记录尚无已确认的共享位置。获取方式见原始记录。")
+      + section("可用版本",card.versions) + section("存储位置",card.location || "此记录尚无已确认的共享位置。获取方式见原始记录。")
       + `<div class="hub-table-scroll hub-file-browser" role="region" aria-label="文件清单" tabindex="0"><table><thead><tr><th>文件名称</th><th>格式</th><th>大小</th></tr></thead><tbody>${files.map(f=>`<tr><td><span aria-hidden="true">${f.type === "directory" ? "▱" : "▤"}</span> ${escape(f.name)}</td><td>${escape(f.type)}</td><td>${bytesText(f.bytes)}</td></tr>`).join("") || '<tr><td colspan="3">尚无可展示的文件清单。</td></tr>'}</tbody></table></div><p class="hub-notice">${escape(card.files_note || "")}${card.files_checked_at ? ' · 核对日期 '+escape(card.files_checked_at) : ''}</p>`;
     if (tab === "preview") body = datasetViewer(card, item.id);
     if (tab === "usage") body = section("开始使用",meta.usage || item.usage_note)
@@ -223,8 +223,8 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     const licenseShort = (meta.license || "").split(/[。；\n]/)[0];
     const tags = [themeOf(item)?.label, ...list(meta.modalities),...list(meta.languages),...list(card.formats)];
     const fromLedger = library.tab === "feishu" && item.source === "feishu";
-    const returnHash = fromLedger ? "#feishu-ledger" : item.kind === "model" ? "#library-models" : "#data-platform";
-    const returnLabel = fromLedger ? "飞书台账" : item.kind === "model" ? "模型" : "数据集";
+    const returnHash = fromLedger ? "#feishu-ledger" : item.kind === "bench" ? "#library-bench" : item.kind === "model" ? "#library-models" : "#data-platform";
+    const returnLabel = fromLedger ? "飞书台账" : item.kind === "bench" ? "评测基准" : item.kind === "model" ? "模型" : "数据集";
     $("dataset-detail").innerHTML = `<a class="hub-back" href="${returnHash}">← ${returnLabel}</a>
       <header class="hub-header"><div class="hub-repository-name"><span class="hub-resource-icon">${hubIcon(item.kind === "model" ? "model" : "database")}</span><div class="hub-namespace">${escape(meta.maintainer || "research-library")} <span>/</span></div><h1>${escape(item.title)}</h1></div><p>${escape(item.summary)}</p>
       <div class="hub-tags">${[...new Set(tags.filter(Boolean))].map(t=>`<span>${escape(t)}</span>`).join("")}</div></header>
@@ -319,8 +319,8 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
 
   function showLibrary(hash, force) {
     renderDatasetRoute();
-    const tab = hash.startsWith("datasets/") ? library.tab : hash === "library-models" ? "model" : hash === "feishu-ledger" ? "feishu" : "dataset";
-    $("data-platform-title").innerHTML = {dataset:'Datasets <span>数据集</span>',model:'Models <span>模型库</span>',feishu:'Data ledger <span>资料台账</span>'}[tab];
+    const tab = hash.startsWith("datasets/") ? library.tab : hash === "library-models" ? "model" : hash === "library-bench" ? "bench" : hash === "feishu-ledger" ? "feishu" : "dataset";
+    $("data-platform-title").innerHTML = {dataset:'Datasets <span>数据集</span>',model:'Models <span>模型库</span>',bench:'Bench <span>评测基准</span>',feishu:'Data ledger <span>资料台账</span>'}[tab];
     if (tab !== library.tab) Object.assign(library, { tab, modality: "", theme: "", category: "", subcategory: "", page: 1 });
     for (const link of document.querySelectorAll("[data-library-tab]")) {
       if (link.dataset.libraryTab === tab) link.setAttribute("aria-current", "page");

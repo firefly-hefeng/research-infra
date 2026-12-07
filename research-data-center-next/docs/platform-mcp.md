@@ -1,6 +1,18 @@
 # 服务器回环科研平台 MCP
 
-统一 MCP 地址：`http://127.0.0.1:8772/mcp`。它向服务器上的成员和 Agent 提供十类只读查询，不需要 OAuth、token、飞书授权页或 stdio 配置。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
+## Sounex Agent 快速入口
+
+| 查询 | 返回 |
+| --- | --- |
+| `platform_overview()` | 三类资产计数、规范地址及中心工具名。 |
+| `asset_catalog(kind="bench", query="ADBench")` | 团队公开资源摘要；用返回的 asset_id 单独查详情。 |
+| `project_context(project_id="AD-S20", offset=0, limit=20)` | 已有项目背景、关键结果、证据和观测缺口。省略编号时用 query 按方向或名称检索项目。 |
+| `member_reports(week="2026-W50")` | 对应周的团队成员日报与周报；可按 member 编号过滤。 |
+| `literature_digest(direction="audio_llm")` | 方向近期论文；省略方向取团队精选。 |
+
+
+
+统一 MCP 地址：`http://127.0.0.1:8772/mcp`。它向服务器上的成员和 Agent 提供十五个只读工具，不需要 OAuth、token、飞书授权页或 stdio 配置。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
 
 ## 接入
 
@@ -43,3 +55,5 @@ Agent 整理团队进展时先读 `data.framework`。这份分类由进度服务
 `research-progress-mcp.service` 仅监听 `127.0.0.1:8772`，读取门户 8765、进度 8766 和文献 4186。升级使用干净版本目录，不保留 OAuth 数据库、stdio 文件或公网代理配置。
 
 验收使用官方 MCP 客户端完成 initialize、十工具列表及逐项调用，并核对公网 MCP/OAuth/discovery 为 404、前端与飞书登录不受影响。归档旧方案见[归档索引](archive/README.md)。
+
+通过 `workspace_documents(document_id="sounex-run-policy")` 读取现行运行规范正文。三库入库规则的 ID 为 `sounex-intake-dataset`、`sounex-intake-model`、`sounex-intake-bench`。

@@ -158,6 +158,11 @@ test('发现文献近期推荐呈现 4 库内 + 2 库外混排、轻量预览与
     extPaper(2, 'audio_llm', 'External Audio LLM Study', false),
   ];
   const snapshotPayload = () => ({
+    literature_digest: {
+      edition_at: '2026-12-07T14:30:00+08:00', recent_days: 30, profile: 'matched', stale: false,
+      directions: {neuro_speech: '神经认知与多病种语音'}, recent: [extPool[0]].filter(Boolean), team_picks: [],
+      last_attempt: {failed_sources: ['arxiv']},
+    },
     folders: [
       { id: 'neuro_speech', name: '神经认知与多病种语音', kind: 'core', scope_rule: 's', lens_type: 'neuro_speech', archived: false },
       { id: 'audio_llm', name: '音频大模型、记忆与可信推理', kind: 'core', scope_rule: 's', lens_type: 'audio_llm', archived: false },
@@ -195,6 +200,9 @@ test('发现文献近期推荐呈现 4 库内 + 2 库外混排、轻量预览与
   const libCount = (h.recHtml.match(/data-study="/g) || []).length;
   const extCount = (h.recHtml.match(/data-external-id="/g) || []).length;
   assert.equal(libCount, 4);
+  assert.ok(h.recHtml.includes('我的方向 · 近 30 天'));
+  assert.ok(h.recHtml.includes('全员精选'));
+  assert.ok(h.recHtml.includes('arXiv 暂未完整更新'));
   assert.equal(extCount, 2);
   assert.ok(h.recHtml.includes('库外发现'));
   assert.ok(h.recHtml.includes('一键入库'));

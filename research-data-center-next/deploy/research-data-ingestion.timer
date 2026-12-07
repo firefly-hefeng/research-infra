@@ -1,4 +1,5 @@
 [Unit]
+ConditionPathExists=!/var/lib/research-data-center/state/incoming-retired
 Description=Check public incoming every five minutes on the designated host
 [Timer]
 OnBootSec=3min

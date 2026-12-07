@@ -687,10 +687,10 @@
     },
     {
       "id": "research-workflow-install",
-      "title": "科研工作流 Skill：安装与使用",
+      "title": "Sounex 科研平台 Skill 安装与使用",
       "category": "平台指南",
       "url": "/docs/skill-install.md",
-      "summary": "一条命令安装总入口和 10 个阶段 Skill；说明项目配置、各阶段调用、更新方法与实际业务权限。",
+      "summary": "服务器与个人设备的配置、团队项目上下文、三库和文献查询。",
       "shelf": "centers"
     },
     {
@@ -716,6 +716,47 @@
       "category": "使用规范",
       "url": "/docs/storage-catalog-workflow.md",
       "summary": ""
+    },
+    {
+      "id": "sounex-member-guide",
+      "title": "Sounex 科研平台成员指南",
+      "category": "平台指南",
+      "shelf": "centers",
+      "source_mode": "feishu_live",
+      "url": "https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0",
+      "summary": "平台与 Skill、三库入库示例、成员运行规范、共享盘各目录和管理员。"
+    },
+    {
+      "id": "sounex-run-policy",
+      "title": "成员代码运行与计算资源管理规范",
+      "category": "使用规范",
+      "shelf": "standards",
+      "url": "/docs/member-run-policy.md",
+      "summary": "成员代码运行与计算资源管理规范"
+    },
+    {
+      "id": "sounex-intake-dataset",
+      "title": "数据集入库规范",
+      "category": "使用规范",
+      "shelf": "standards",
+      "url": "/docs/intake/datasets.md",
+      "summary": "数据集入库规范"
+    },
+    {
+      "id": "sounex-intake-model",
+      "title": "模型入库规范",
+      "category": "使用规范",
+      "shelf": "standards",
+      "url": "/docs/intake/models.md",
+      "summary": "模型入库规范"
+    },
+    {
+      "id": "sounex-intake-bench",
+      "title": "Bench 入库规范",
+      "category": "使用规范",
+      "shelf": "standards",
+      "url": "/docs/intake/bench.md",
+      "summary": "Bench 入库规范"
     }
   ]
 }

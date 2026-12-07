@@ -1,0 +1,8 @@
+[Unit]
+Description=Sounex team MCP on the secondary node
+[Socket]
+ListenStream=127.0.0.1:8772
+Accept=yes
+MaxConnections=40
+[Install]
+WantedBy=sockets.target

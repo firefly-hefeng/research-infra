@@ -1,13 +1,14 @@
 # 数据管理模块设计
 
-成员从研究方向查找数据集、派生特征和模型权重，了解用途后再核对实际版本、文件位置和使用条件。侧栏提供数据集、模型、飞书台账和服务器目录四个入口。一个数据集可能先登记申请，之后才取得文件，最后发布团队资料卡。回答“有没有这份资料”时，要说明现在能看到的是哪一步。[打开数据管理](https://rmp.wuwangwo.top/#data-platform)
+成员从研究方向查找数据集、派生特征和模型权重，了解用途后再核对实际版本、文件位置和使用条件。侧栏提供数据集、模型、Bench、飞书台账和服务器目录入口。一个数据集可能先登记申请，之后才取得文件，最后发布团队资料卡。回答“有没有这份资料”时，要说明现在能看到的是哪一步。[打开数据管理](https://rmp.wuwangwo.top/#data-platform)
 
 ## 一条资料是怎样进到页面的
 
-门户把三类条目汇入同一份目录。本节的 `data/` 路径均相对于数据服务目录 `research-data-center-next/`。访问 `GET /api/platform/library` 得到分类树、`sources[]` 和 `items[]`。先按 `kind` 区分数据集和模型，再用 `theme_id`、`category_id`、`subcategory_id` 对应一级标签、研究大类和细分类。标题、方向和是否提供文件或预览等筛选均作用于这份目录。
+门户把四类来源汇入同一份目录。本节的 `data/` 路径均相对于数据服务目录 `research-data-center-next/`。访问 `GET /api/platform/library` 得到分类树、`sources[]` 和 `items[]`。先按 `kind` 区分 dataset、model、bench，再用 `theme_id`、`category_id`、`subcategory_id` 对应一级标签、研究大类和细分类。标题、方向和是否提供文件或预览等筛选均作用于这份目录。
 
 | 条目来源 | 系统读取什么 | 怎样找到原记录 |
 | --- | --- | --- |
+| 共享盘三库 | 每五分钟读取三库根下明确可公开的元数据，有限层级采集，保留固定版本与来源。 | 通过 `asset_catalog` 或 `/api/platform/library?kind=bench` 查公开资产 ID 和详情。成员直投以各根 README 为准。 |
 | 服务器资产目录 `catalog` | `data/resource-mapping.json` 保存资产、登记组、科研说明和核验记录。`data/library-taxonomy.json` 定义分类。 | `items[].id` 取资产的 `asset_id`。详情的 `registry_id` 指向登记记录，用 `GET /api/resource-mapping/<registry_id>` 核对位置、版本和来源。 |
 | 飞书台账 `feishu` | 《公司数据与申请台账》的数据名称、原行 ID、研究标签和当前进度。完整翻页同步后才替换缓存，随仓库提供的 `data/feishu-library.json` 是带日期的快照。 | `items[].id` 取飞书行 ID。`source_url` 回到原行，可核实申请状态。缺少服务器登记 ID 时仍保留台账条目。 |
 | 补充清单 `inventory` | `data/library-supplement.json` 收录已有清单中的数据集或模型。 | 沿用清单自己的条目 ID。维护者依据来源核实关系后，在 `dataset-card-overrides.json` 显式填写 `related_ids`，门户仅展示目录里存在的目标。 |

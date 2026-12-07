@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .community import CORE, Community
 from .discovery_radar import DiscoveryRadar
+from . import literature_digest
 from .lens_reader import LensReader
 from .library import now
 from .screening import ScreeningAgent
@@ -270,6 +271,7 @@ class CommunityRoutes:
             snapshot = self.store.snapshot(subject)
             snapshot['lens_states'] = self.reader.catalog_states(snapshot)
             snapshot['external_discovery'] = self.radar.snapshot(subject)
+            snapshot['literature_digest'] = literature_digest.read(self.library, subject=subject, name=name)
             snapshot['member'] = {
                 'name': name,
                 'authenticated': bool(subject),
@@ -278,6 +280,11 @@ class CommunityRoutes:
             return handler.json(snapshot, extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
         if not subject:
             return handler.json({'error': '此操作需要已验证的团队成员身份。'}, 403)
+        if method == 'GET' and path == '/api/community/literature-digest':
+            if query:
+                raise ValueError('个人文献简报从当前已验证的会话读取')
+            return handler.json(literature_digest.read(self.library, subject=subject, name=name),
+                                extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
         params = {k: vs[0] for k, vs in parse_qs(query).items()}
         if path == '/api/community/upload' and method == 'POST':
             ctype = (handler.headers.get_content_type() or '').lower()

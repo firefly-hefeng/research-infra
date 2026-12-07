@@ -32,6 +32,10 @@ def _daily(cfg, member, day):
     if legacy.is_file():
         return {'path': legacy, 'filename': day + '.md', 'label': '下载日报记录 Markdown', 'attachments': attachments}
     if not bundle.is_dir():
+        from .period_reports import auto_path
+        generated = auto_path(cfg, member['id'], 'daily', day)
+        if generated.is_file():
+            return {'path': generated, 'filename': day + '.md', 'label': '下载自动日报 Markdown', 'attachments': []}
         raise FileNotFoundError('日报不存在')
     metadata = json.loads(read_text(child(bundle, 'metadata.json'), 16_384))
     if not isinstance(metadata, dict):
@@ -72,6 +76,10 @@ def _weekly(cfg, member, week):
             return {'path': original, 'filename': filename, 'label': '下载周报原件', 'attachments': []}
     report = child(cfg['roots']['members'], member['id'], 'reports', week + '.md')
     if not report.is_file():
+        from .period_reports import auto_path
+        generated = auto_path(cfg, member['id'], 'weekly', week)
+        if not upload and generated.is_file():
+            return {'path': generated, 'filename': week + '.md', 'label': '下载自动周报 Markdown', 'attachments': []}
         raise FileNotFoundError('周报不存在')
     return {'path': report, 'filename': week + '.md', 'label': '下载周报记录 Markdown', 'attachments': []}
 

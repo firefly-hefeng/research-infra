@@ -374,6 +374,27 @@
       article.dataset.topicTone = article.querySelector('.pc-head-folders [data-topic-tone]')?.dataset.topicTone || '';
     }
   }
+  function literatureDigest(digest) {
+    if (!digest) return '';
+    const list = (items, empty) => items.length ? '<ul>' + items.map(paper => {
+      const url = safeExternalUrl(paper.landing_url) || (paper.doi ? 'https://doi.org/' + encodeURI(paper.doi) : '');
+      const title = url ? '<a href="'+html(url)+'" target="_blank" rel="noopener noreferrer">'+html(paper.title)+'</a>' : html(paper.title);
+      const info = [digest.directions[paper.core_folder_id], paper.published_date || paper.year, paper.venue,
+        paper.is_preprint ? '预印本' : '', (paper.sources || []).map(s=>externalSources[s] || s).join(' / ')].filter(Boolean).join(' · ');
+      return '<li>'+title+'<small>'+html(info)+'</small>'+(paper.reason ? '<small>'+html(paper.reason)+'</small>' : '')+'</li>';
+    }).join('')+'</ul>' : '<p>'+html(empty)+'</p>';
+    const own = digest.profile === 'matched';
+    const label = own ? '我的方向 · 近 '+digest.recent_days+' 天' : '各方向近 '+digest.recent_days+' 天';
+    const when = digest.edition_at ? digest.edition_at.slice(0,16).replace('T',' ')+' 北京时间' : '等待首期';
+    const missed = (digest.last_attempt?.failed_sources || digest.failed_sources || []).map(s=>externalSources[s] || s);
+    const notes = [when, digest.stale ? '本期有待刷新' : '', missed.length ? missed.join(' / ')+' 暂未完整更新' : ''].filter(Boolean).join(' · ');
+    const personal = own || digest.profile === 'team'
+      ? list(digest.recent, '当前没有匹配且出版日期已核实的近作。')
+      : '<p>'+ (digest.profile === 'unavailable' ? '项目归属来源暂不可用，可先看全员精选。' : '尚未匹配到本账号的项目方向，可先看全员精选。')+'</p>';
+    return '<section class="dr-digest" aria-label="文献简报"><header><h3>文献简报</h3><small>'+html(notes)+'</small></header>'+
+      '<div><section><h4>'+html(label)+'</h4>'+personal+'</section><section><h4>全员精选</h4>'+
+      list(digest.team_picks,'本期暂无达到推荐等级的候选。')+'</section></div></section>';
+  }
   function renderDiscovery(papers) {
     const recRoot = byId('discovery-view')?.querySelector('.recommendations');
     const categories = byId('categories');
@@ -413,7 +434,7 @@
     const cardsMarkup = libSelections.map(entry=>discoveryPaper(entry)).join('') + extSelections.map(item=>discoveryExternalCard(item)).join('');
     recRoot.innerHTML = `<div class="dr-section-head"><div class="dr-heading-pair"><h2 id="recommendation-title">推荐阅读</h2><span>${hints[mode]}</span></div>
       <div class="dr-modes" aria-label="推荐阅读方式">${choices}</div></div>${filters}
-      <div class="pc-rec-grid dr-rec-grid">${cardsMarkup || noPapers}</div>`;
+      <div class="pc-rec-grid dr-rec-grid">${cardsMarkup || noPapers}</div>${mode === 'hot' ? literatureDigest(snapshot?.literature_digest) : ''}`;
     if (mode === 'hot' && extMeta?.status === 'refreshing' && !extSelections.length) {
       const rev = viewRevision;
       coldRefreshTimer = setTimeout(async () => {

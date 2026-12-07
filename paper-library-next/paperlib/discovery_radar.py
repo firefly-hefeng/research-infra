@@ -1,13 +1,15 @@
 """24h shared external frontier radar for #discover (6 team directions + progress terms + 7-dim rubric)."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 import hashlib
 import json
 import re
+import sqlite3
 import threading
 import time
 
 from . import community as community_mod
+from . import literature_digest
 from . import screening as screening_mod
 
 
@@ -271,9 +273,28 @@ class DiscoveryRadar:
                 "UPDATE discovery_external_meta SET status=? WHERE key='default' AND status='refreshing'",
                 (fallback_status,),
             )
+            literature_digest.install(db)
 
     def enable_auto_refresh(self):
         self._auto_refresh = True
+
+    def refresh_if_due(self):
+        if not self._auto_refresh or time.monotonic() < self._auto_retry_after:
+            return
+        with self.library.db() as db:
+            meta = self._meta_row(db)
+            due = time.time() - meta['refreshed_at'] > CACHE_TTL_SECONDS or literature_digest.needs_first_refresh(db)
+        if meta['status'] != 'refreshing' and due:
+            result = self.trigger_refresh(manual=False)
+            if result.get('started'):
+                print('Literature discovery scheduler: started retrieval', literature_digest.RETRIEVAL_VERSION, flush=True)
+
+    def run_schedule(self, stop):
+        while not stop.wait(60):
+            try:
+                self.refresh_if_due()
+            except (OSError, RuntimeError, sqlite3.Error) as exc:
+                print('Literature discovery scheduler:', type(exc).__name__, flush=True)
 
     def wait_idle(self, timeout=10):
         deadline = time.time() + timeout
@@ -305,6 +326,9 @@ class DiscoveryRadar:
                 return {'started': False, 'status': 'refreshing', 'next_allowed_in': 0}
             with self.library.db() as db:
                 meta = self._meta_row(db)
+                if (not manual and meta['refreshed_at'] and now_ts - meta['refreshed_at'] <= CACHE_TTL_SECONDS
+                        and not literature_digest.needs_first_refresh(db)):
+                    return {'started': False, 'status': meta['status'], 'next_allowed_in': 0}
                 if manual and meta['last_manual_at'] and (now_ts - float(meta['last_manual_at'])) < MANUAL_COOLDOWN_SECONDS:
                     remaining = int(MANUAL_COOLDOWN_SECONDS - (now_ts - float(meta['last_manual_at'])))
                     return {'started': False, 'status': meta['status'], 'next_allowed_in': max(1, remaining)}
@@ -425,6 +449,7 @@ class DiscoveryRadar:
             query_specs = _build_queries(direction_phrases)
             en_queries = [q for _, q in query_specs]
             year_from = max(2020, date.today().year - 1)
+            since = date.today() - timedelta(days=literature_digest.RECENT_DAYS - 1)
 
             # Distribute concise queries across the 4 public sources so all 6 directions + progress terms are covered.
             oa_queries = [
@@ -436,8 +461,8 @@ class DiscoveryRadar:
             epmc_queries = [f'({en_queries[1]}) OR ({en_queries[0]})', en_queries[5]]
 
             results, source_errors = screening_mod._fetch_in_parallel({
-                'openalex': (screening_mod._search_openalex, oa_queries, year_from),
-                'pubmed': (screening_mod._search_pubmed, pm_queries, year_from),
+                'openalex': (screening_mod._search_openalex, oa_queries, since),
+                'pubmed': (screening_mod._search_pubmed, pm_queries, since),
                 'arxiv': (screening_mod._search_arxiv, ax_queries, year_from),
                 'europepmc': (screening_mod._search_europepmc, epmc_queries, year_from),
             }, timeouts=screening_mod.SOURCE_TIMEOUTS)
@@ -452,12 +477,14 @@ class DiscoveryRadar:
                     raise RuntimeError('外部检索暂未取到候选，部分来源请求失败。')
                 with self.library.lock(), self.library.db() as db:
                     db.execute('DELETE FROM discovery_external_pool')
+                    literature_digest.record(db, now_ts, 'empty', source_errors, [])
                     db.execute(
                         "UPDATE discovery_external_meta SET refreshed_at=?, status='ready', mode='empty', "
                         "model_label=?, direction_terms=?, source_errors=?, error_message='' WHERE key='default'",
                         (now_ts, llm.info()['label'], json.dumps(direction_phrases[:20], ensure_ascii=False),
                          json.dumps(source_errors, ensure_ascii=False)),
                     )
+                print('Literature edition committed: no eligible candidates', flush=True)
                 return {'count': 0, 'mode': 'empty'}
 
             pool_map = {item['candidate_id']: item for item in external_pool}
@@ -568,7 +595,23 @@ class DiscoveryRadar:
                 mode = 'extractive'
 
             serialized = [_serialize_external_item(item) for item in chosen_items]
+            # Keep dated recent work even when established papers dominate the quality ranking.
+            latest = {}
+            for candidate in external_pool:
+                if literature_digest.is_recent(candidate, date.today()):
+                    key = candidate['_matched_core']
+                    if key in literature_digest.SPEECH_DIRECTIONS and not literature_digest.speech_evidence(candidate):
+                        continue
+                    if key not in latest or candidate['published_date'] > latest[key]['published_date']:
+                        latest[key] = candidate
+            latest_ranked = _heuristic_external_rank(list(latest.values()), direction_phrases)
+            edition_items = {item['id']: item for item in serialized}
+            for candidate in latest_ranked:
+                item = _serialize_external_item(candidate)
+                item['direction_only'] = True
+                edition_items.setdefault(item['id'], item)
             with self.library.lock(), self.library.db() as db:
+                edition_count = literature_digest.record(db, now_ts, mode, source_errors, edition_items.values())
                 db.execute('DELETE FROM discovery_external_pool')
                 db.executemany(
                     'INSERT INTO discovery_external_pool(id, core_folder_id, score, tier, payload, fetched_at) VALUES(?,?,?,?,?,?)',
@@ -588,6 +631,8 @@ class DiscoveryRadar:
                         json.dumps(source_errors, ensure_ascii=False),
                     ),
                 )
+            print('Literature edition committed:', mode, 'ranked', len(serialized),
+                  'edition_items', edition_count, 'failed_sources', sorted(source_errors), flush=True)
             return {'count': len(serialized), 'mode': mode}
         except Exception as exc:
             err_msg = str(exc)[:200] or '外部发现刷新失败'

@@ -45,16 +45,16 @@ def safe_admin_path(path):
 
 
 def check_pointer(base):
-    root=base/'research-workflow'
+    root=base/'sounex-skill'
     if os.path.lexists(root):
         if not root.is_symlink():
             raise ValueError('已有非托管中央目录: '+str(root))
         resolved=root.resolve()
         try:
-            relative=resolved.relative_to(base/'research-workflow-releases')
+            relative=resolved.relative_to(base/'sounex-skill-releases')
         except ValueError as exc:
             raise ValueError('已有非托管中央链接') from exc
-        if len(relative.parts)!=2 or relative.parts[-1]!='research-workflow':
+        if len(relative.parts)!=2 or relative.parts[-1]!='sounex-skill':
             raise ValueError('中央链接路径无效')
         marker=resolved.parent/'.workflow-install.json'
         safe_admin_path(marker)
@@ -64,9 +64,9 @@ def check_pointer(base):
 
 
 def materialize(base, contents, manifest, expected):
-    release=base/'research-workflow-releases'/expected[:20]
+    release=base/'sounex-skill-releases'/expected[:20]
     safe_admin_path(release)
-    root=release/'research-workflow'
+    root=release/'sounex-skill'
     if release.exists():
         install.verify_tree(root,contents)
         for p in [release]+list(release.rglob('*')):
@@ -79,7 +79,7 @@ def materialize(base, contents, manifest, expected):
         temp=Path(tempfile.mkdtemp(prefix='.install-',dir=release.parent))
         try:
             for name,raw in contents.items():
-                path=temp/'research-workflow'/name
+                path=temp/'sounex-skill'/name
                 path.parent.mkdir(parents=True,exist_ok=True)
                 path.write_bytes(raw)
             (temp/'.workflow-install.json').write_text(json.dumps(dict(sha256=expected,version=manifest['version']))+'\n')
@@ -94,7 +94,7 @@ def materialize(base, contents, manifest, expected):
 
 def activate(base, target):
     root=check_pointer(base)
-    temp=base/('.research-workflow-'+str(os.getpid()))
+    temp=base/('.sounex-skill-'+str(os.getpid()))
     temp.symlink_to(target,target_is_directory=True)
     try:
         os.replace(temp,root)
@@ -111,7 +111,7 @@ def deploy(archive, expected, apply=False):
     # Do not follow template symlinks while root creates future-account entries.
     for client in CLIENTS:
         safe_admin_path(skel/('.'+client)/'skills')
-    safe_admin_path(skel/'.local/share/research-workflow/install.lock')
+    safe_admin_path(skel/'.local/share/sounex-skill/install.lock')
     root=check_pointer(base)
     users=members()
     for user in users:
@@ -121,7 +121,7 @@ def deploy(archive, expected, apply=False):
                 accounts=[u.pw_name for u in users],clients=CLIENTS,skills=names,
                 links_per_account=33,skel=True,applied=apply)
     if not apply:return result
-    lock=base/'.research-workflow-deploy.lock'
+    lock=base/'.sounex-skill-deploy.lock'
     safe_admin_path(lock)
     with lock.open('a') as guard:
         fcntl.flock(guard,fcntl.LOCK_EX)
@@ -137,7 +137,7 @@ def deploy(archive, expected, apply=False):
             install.shared_links(skel,root,names,CLIENTS)
         except Exception as exc:
             raise RuntimeError('已链接账号 '+str(completed)+'；其余未完成，修复冲突后可重复部署') from exc
-        receipt=base/'research-workflow-deployment.json'
+        receipt=base/'sounex-skill-deployment.json'
         safe_admin_path(receipt)
         receipt.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
         receipt.chmod(0o644)

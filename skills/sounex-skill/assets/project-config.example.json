@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "project_root": null,
+  "project_id": null,
+  "member_id": null,
+  "linux_user": null,
+  "node": null,
+  "repo_root": null,
+  "data_service_root": null,
+  "progress_service_root": null,
+  "paper_service_root": null,
+  "portal_origin": "https://rmp.wuwangwo.top",
+  "paths": {
+    "datasets": "/data/share/datasets",
+    "models": "/data/share/models",
+    "bench": "/data/share/bench"
+  },
+  "report_dir": ".sounex-skill/reports",
+  "checkpoint_policy": {
+    "save_trigger": null,
+    "max_count": null,
+    "max_total_bytes": null,
+    "roles": [],
+    "recovery_requirements": null,
+    "retention_and_review": null
+  }
+}

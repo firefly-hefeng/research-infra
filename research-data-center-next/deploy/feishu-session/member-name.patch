@@ -1,0 +1,11 @@
+--- a/auth_service.py
++++ b/auth_service.py
+@@ -20,2 +20,2 @@
+ from urllib.error import HTTPError, URLError
+-from urllib.parse import parse_qs, urlencode, urlsplit
++from urllib.parse import parse_qs, quote, urlencode, urlsplit
+@@ -477,3 +477,4 @@
+                 member = self.engine.session(sid)
+                 return self.send(204, headers=(("X-RMP-Subject", member["subject"]),
++                                               ("X-RMP-Member-Name", quote(member["name"] or "", safe="")),
+                                                ("X-RMP-Session-Ref", member["session_ref"])))

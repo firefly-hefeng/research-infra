@@ -1,5 +1,7 @@
 # 共享资料管理系统：部署与恢复
 
+2026-12-07 起直接使用[三库入库规范](../docs/incoming-guide.md)。以下为旧协调器恢复文档。生产 `incoming-retired` 标记保护旧队列，退役时保留任务和快照，不再调度新提交。
+
 本文描述经过迁移门禁后的目标部署。实际是否完成，以 `/var/lib/research-data-center-upgrade-20261027/state.json`、systemd 和页面状态为准，不能从本文件推断已切换。
 
 ## 分层存放

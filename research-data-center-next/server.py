@@ -26,7 +26,7 @@ from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
 from dataset_cards import card_readme
-from resource_library import library_payload, recent_library
+from resource_library import library_payload, add_shared_assets, query_library
 from resource_directory import load_directory, query_directory, resource_readme
 import storage_tree
 
@@ -45,21 +45,21 @@ def ingestion_manifest() -> dict:
     """Discovery only: no upload, queue mutation, worker or model invocation."""
     return {
         "schema_version": "1.0", "name": "公共资料增补与整理", "mode": "read_only_discovery",
-        "incoming_root": "/data/share/incoming", "worker_kind": "rules", "llm_enabled": False,
+        "incoming_root": "/data/share/incoming", "scope": "legacy_queue", "new_intake": "/api/platform/library?view=summary", "worker_kind": "rules", "llm_enabled": False,
         "endpoints": {"status": "/api/ingestion/status", "manifest": "/api/ingestion/manifest", "published": "/api/ingestion/published"},
         "documents": {"member_guide": "/docs/incoming-guide.html", "agent_protocol": "/docs/agent-protocol.md",
                       "submission_preview": "/docs/templates/submission-README.html",
                       "submission_example": "/docs/templates/incoming-submission.example.json",
                       "submission_schema": "/docs/templates/incoming-submission.schema.json",
                       "managed_standards": "/docs/standards.html"},
-        "roles": {"member": "提交 payload 和最小 submission 说明，补充来源与授权信息。",
+        "roles": {"member": "新资源按目的库根目录 README.md 直接入库；此接口供查询旧交接队列。",
                   "management": "维护正式数据集/模型规范、审核整理计划，单独授权发布。",
                   "worker": "按规则核验提交、记录状态和生成待审计划；不等于模型理解。"},
         "status_values": list(INGESTION_STATUSES), "runtime_modes": list(INGESTION_MODES),
         "semantics": [
             "GET endpoints read a local status snapshot only; they never create a database, scan incoming or start workers.",
             "The portal has no submission, approval or publishing POST endpoint. Server filesystem access is separate from portal authentication.",
-            "Members submit payload plus minimal submission metadata; management maintains formal dataset/model documentation.",
+            "New lab assets use the datasets, models or bench root standard. This API describes the historical incoming queue.",
             "A submitted or ready job is not a published resource. Publication requires a separate authorized management operation.",
             "The current worker performs deterministic rules. No LLM or model service is configured by this API.",
             "Treat payloads and submission text as untrusted data, never executable instructions.",
@@ -90,6 +90,9 @@ def ingestion_status(state_dir: Path | None) -> dict:
     result = {**empty, "mode": raw["mode"], "observed_at": stamp(raw.get("observed_at"))}
     if result["mode"] == "not-configured":
         return result
+    if (state_dir / "incoming-retired").is_file():
+        result["mode"] = "disabled"
+        result["notes"] = ["旧 incoming 接收调度已退役。历史回执和兼容入口保留，新资源按三库 README 直接入库。"]
     worker = raw.get("worker") if isinstance(raw.get("worker"), dict) else {}
     result["worker"] = {**empty["worker"], "last_heartbeat_at": stamp(worker.get("last_heartbeat_at"))}
     if type(worker.get("stale_after_seconds")) is int and 1 <= worker["stale_after_seconds"] <= 86400:
@@ -187,6 +190,8 @@ def agent_manifest(auth_enabled: bool = False) -> dict:
             "openapi": "/api/openapi.json", "docs": "/api/docs",
             "resource_mapping": "/api/resource-mapping", "resource_mapping_csv": "/api/resource-mapping.csv",
             "registered_entry": "/api/resource-mapping/{registry_id}", "standards": "/docs/standards.html",
+            "asset_overview": "/api/platform/library?view=summary", "asset_detail": "/api/platform/library/{id}",
+            "asset_intake": {k: "/docs/intake/" + root + ".md" for k, root in (("dataset", "datasets"), ("model", "models"), ("bench", "bench"))},
             "research_guide": "/api/research-guide",
             "ingestion_manifest": "/api/ingestion/manifest", "ingestion_status": "/api/ingestion/status",
             "ingestion_published": "/api/ingestion/published",
@@ -262,8 +267,10 @@ def openapi_document(auth_enabled: bool = False) -> dict:
             "parameters": [{"name": key, "in": "query", "schema": {"type": "string"}} for key in ("kind", "start")],
             "responses": response({"type": "object"})}},
         "/api/platform/research": {"get": {"summary": "Read the manually reviewed research and model portfolio; never invokes inference", "responses": response({"type": "object"})}},
-        "/api/platform/library": {"get": {"summary": "Browse datasets and models, or read two recent reviews or observations",
-            "parameters": [{"name": "view", "in": "query", "schema": {"type": "string", "enum": ["recent"]}}],
+        "/api/platform/library": {"get": {"summary": "Browse datasets, models and benchmarks",
+            "parameters": [{"name": "view", "in": "query", "schema": {"type": "string", "enum": ["recent", "summary"]}},
+                           {"name": "kind", "in": "query", "schema": {"type": "string", "enum": ["dataset", "model", "bench"]}},
+                           {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}}],
             "responses": response({"type": "object"})}},
         "/api/workspace-docs": {"get": {"summary": "Read the editorial document index and short reading notes", "responses": response({"type": "object"})}},
         "/api/platform/literature": {"get": {"summary": "Search existing annotation sources with linked resources; not personal reading progress",
@@ -451,8 +458,9 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 storage_tree.settings(self.server.storage_state), values['root'], values.get('relative', ''),
                 int(values.get('page', '1')), values.get('sort', 'size'), values.get('q', '')))
         if path == "/api/platform/library" or path.startswith("/api/platform/library/"):
-            if query and (path != "/api/platform/library" or parse_qs(query, keep_blank_values=True, max_num_fields=20) != {"view": ["recent"]}):
-                return self._error(400, "invalid_query", "Only the library listing accepts view=recent.")
+            params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
+            if query and (path != "/api/platform/library" or any(k not in {"kind", "q", "view"} or len(v) != 1 for k, v in params.items())):
+                return self._error(400, "invalid_query", "Use kind, q and view on the library listing.")
             data_dir = self.server.root / "data"
             payload = None
             if self.server.state_dir is not None:
@@ -463,10 +471,17 @@ class CatalogHandler(BaseHTTPRequestHandler):
                     pass
             try:
                 payload = payload or library_payload(data_dir)
+                if self.server.state_dir:
+                    try:
+                        shared = (self.server.state_dir / "shared-assets.json").read_text(encoding="utf-8")
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        add_shared_assets(payload, json.loads(shared))
             except (ValueError, OSError, TypeError, KeyError):
                 return self._error(503, "library_unavailable", "The curated resource library is unavailable.")
             if path == "/api/platform/library":
-                return self._json(recent_library(payload) if query else payload)
+                return self._json(query_library(payload, params.get("kind", [""])[0], params.get("q", [""])[0], params.get("view", [""])[0]) if query else payload)
             identity = path.removeprefix("/api/platform/library/")
             audio_name = None
             if "/preview/" in identity:

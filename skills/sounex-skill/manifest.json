@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "sounex-skill",
+  "version": "2026.12.07",
+  "policy_revision": "2026-12-07",
+  "policy_source": "docs/guides/research-workflow.md",
+  "ingestion_protocol_source": "research-data-center-next/docs/agent-protocol.md",
+  "stages": [
+    {"id": "project-init", "skill": "lab-project-init", "role": "member"},
+    {"id": "literature", "skill": "lab-literature", "role": "member"},
+    {"id": "resource-prepare", "skill": "lab-resource-prepare", "role": "member"},
+    {"id": "asset-submit", "skill": "lab-asset-submit", "role": "member"},
+    {"id": "asset-publish", "skill": "lab-asset-publish", "role": "administrator"},
+    {"id": "training-preflight", "skill": "lab-training-preflight", "role": "member"},
+    {"id": "training-run", "skill": "lab-training-run", "role": "member"},
+    {"id": "training-closeout", "skill": "lab-training-closeout", "role": "member"},
+    {"id": "progress-report", "skill": "lab-progress-report", "role": "member"},
+    {"id": "project-review", "skill": "lab-project-review", "role": "member"}
+  ],
+  "dependencies": {
+    "lab-mlflow": "research-progress-next/skills/lab-mlflow",
+    "paper-curator": "paper-library-next/skills/paper-curator"
+  }
+}

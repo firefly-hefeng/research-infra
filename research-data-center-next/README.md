@@ -33,8 +33,12 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 
 服务器资源 → 存储文件树：复用团队进度的目录登记，后台完整遍历并保存可续扫检查点；分页读取磁盘索引，不以条目上限截断目录。配置、状态与本地演示见 [storage-tree.md](docs/storage-tree.md)。扫描只写私有元数据与任务状态，不更改原始文件；现有 MCP 保持只读。
 
-2026-12-05 起，生产入口按成员工作目录、成员共享目录及 datasets/models/incoming 白名单组织。系统和运维目录不扫、不展示；退出范围的旧任务取消，历史快照保留。项目导入仅更新关联，不恢复重复子目录入口。成员一键安装工作流见 [Skill 安装指南](docs/skill-install.md)。
+2026-12-07 起，生产深扫按成员工作目录、成员共享目录及 datasets/models 白名单组织。Bench 采用独立浅层资产目录，旧 incoming 退出日常扫描和权限维护。系统和运维目录不扫、不展示；退出范围的旧任务取消，历史快照保留。项目导入仅更新关联，不恢复重复子目录入口。成员一键安装工作流见 [Skill 安装指南](docs/skill-install.md)。
 
 两节点完整扫描的实际覆盖、权限缺口和验证结果见 [2026-12-04 完整扫描验收记录](docs/storage-tree-full-scan-validation-20261204.md)。
 
 每日扫描由 101 的 `research-storage-tree-daily.timer` 在北京时间 02:00 统一入队，两个节点分别执行；上轮仍有待处理任务时跳过新一轮。网页读取已有索引，手动扫描保留；约 15 秒一次的节点队列检查不等于重新扫盘。[调度与维护](docs/storage-tree.md#linux-配置和任务启动)
+
+## 数据、模型与 Bench 目录
+
+数据管理内三个同级入口为 `/#data-platform`、`/#library-models`、`/#library-bench`。三个库的共享根 README 与站点使用同一份[数据集规范](docs/intake/datasets.md)、[模型规范](docs/intake/models.md)、[Bench 规范](docs/intake/bench.md)。`/api/platform/library?view=summary` 给出数量、来源和规范链接；列表接受 `kind=dataset|model|bench` 及 `q`，详情沿用原资源 ID。只读采集器 `shared_assets.py` 在 101 用服务账户每五分钟刷新一次私有状态文件 `shared-assets.json`。门户读取已完成的快照。采集器仅读取一级目录元数据、声明为实验室可见的短清单和已核实的旧入口。历史 incoming 的过渡处置与盘点见[实验记录](experiments/2026-12-07-three-libraries.md)。

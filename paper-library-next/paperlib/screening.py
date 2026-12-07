@@ -614,7 +614,8 @@ def _search_openalex(queries, year_from=None):
             'select': OPENALEX_SELECT,
         }
         if year_from:
-            params['filter'] = f'from_publication_date:{int(year_from)}-01-01'
+            since = year_from.isoformat() if isinstance(year_from, date) else f'{int(year_from)}-01-01'
+            params['filter'] = 'from_publication_date:' + since
         url = 'https://api.openalex.org/works?' + urllib.parse.urlencode(params)
         data = json.loads(_public_https_get(url).decode('utf-8', 'replace'))
         for work in data.get('results') or []:
@@ -630,7 +631,8 @@ def _search_pubmed(queries, year_from=None):
     term = ' OR '.join(f'({q})' for q in queries[:2])
     params = {'db': 'pubmed', 'term': term, 'retmode': 'json', 'retmax': '10', 'sort': 'relevance'}
     if year_from:
-        params.update({'datetype': 'pdat', 'mindate': str(int(year_from)), 'maxdate': '2099'})
+        since = year_from.strftime('%Y/%m/%d') if isinstance(year_from, date) else str(int(year_from))
+        params.update({'datetype': 'pdat', 'mindate': since, 'maxdate': '2099'})
     search_url = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?' + urllib.parse.urlencode(params)
     search_data = json.loads(_public_https_get(search_url).decode('utf-8', 'replace'))
     ids = (search_data.get('esearchresult') or {}).get('idlist') or []
@@ -669,6 +671,25 @@ def _search_pubmed(queries, year_from=None):
         )
         ym = re.search(r'(19|20)\d{2}', year_raw)
         year = int(ym.group(0)) if ym else None
+        published = str(year or '')
+        for element in (article.find('.//Article/ArticleDate'), article.find('.//JournalIssue/PubDate')):
+            if element is None:
+                continue
+            year_text = element.findtext('Year') or ''
+            month = element.findtext('Month') or ''
+            if not month.isdigit():
+                try:
+                    month = datetime.strptime(month[:3], '%b').strftime('%m')
+                except ValueError:
+                    continue
+            day = element.findtext('Day') or ''
+            try:
+                parsed = date(int(year_text), int(month), int(day or 1))
+            except ValueError:
+                continue
+            published = parsed.isoformat() if day else parsed.strftime('%Y-%m')
+            year = parsed.year
+            break
         venue = (article.findtext('.//Article/Journal/Title') or 'PubMed').strip()
         doi = ''
         for aid in article.findall('.//PubmedData/ArticleIdList/ArticleId'):
@@ -679,7 +700,7 @@ def _search_pubmed(queries, year_from=None):
             'title': title,
             'authors': authors,
             'year': year,
-            'published_date': f'{year}-01-01' if year else '',
+            'published_date': published,
             'venue': venue,
             'doi': doi,
             'cited_by_count': 0,
@@ -852,7 +873,7 @@ def _search_europepmc(queries, year_from=None):
                 'title': title,
                 'authors': authors,
                 'year': year,
-                'published_date': pub_date if re.match(r'^\d{4}-\d{2}-\d{2}', pub_date) else (f'{year}-01-01' if year else ''),
+                'published_date': pub_date if re.match(r'^\d{4}-\d{2}-\d{2}', pub_date) else str(year or ''),
                 'venue': venue,
                 'doi': doi,
                 'cited_by_count': int(row.get('citedByCount') or 0),

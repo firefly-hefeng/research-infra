@@ -60,6 +60,14 @@ def test_only_this_workbook_contributes_to_the_cards(cards_app):
     client, cfg, path = cards_app
     assert client.get('/api/team/project-cards').status_code == 404
     workbook(path)
+    context = client.get('/api/team/project-cards/P1/context?limit=1').get_json()
+    assert context['project']['id'] == 'P1' and context['counts']['experiments'] == 2
+    assert [e['id'] for e in context['experiments']] == ['run'] and context['next_offset'] == 1
+    later = client.get('/api/team/project-cards/P1/context?offset=1&limit=1').get_json()
+    assert later['experiments'][0]['id'] == 'review' and later['next_offset'] is None
+    assert 'storage' not in context and '/secret/path' not in str(context)
+    assert client.get('/api/team/project-cards/P2/context?limit=0').status_code == 400
+    assert client.get('/api/team/project-cards/MISSING/context').status_code == 404
     payload = build_cards(path)
     assert payload['mode'] == 'generated'
     assert payload['revision'] == sha256(path.read_bytes()).hexdigest()
@@ -75,6 +83,7 @@ def test_only_this_workbook_contributes_to_the_cards(cards_app):
     response = client.get('/api/team/project-cards').json['projects']
     assert [{key: row[key] for key in original} for row, original in zip(response, payload['projects'])] == payload['projects']
     cfg['security']['team_reports_shared'] = False
+    assert client.get('/api/team/project-cards/P1/context').status_code == 403
     assert client.get('/api/team/project-cards').status_code == 403
     assert client.get('/' + first['figures'][1]['image_url']).status_code == 403
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh member project activity six times a day
+
+[Timer]
+OnCalendar=*-*-* 00,04,08,12,16,20:05:00 Asia/Shanghai
+RandomizedDelaySec=120s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

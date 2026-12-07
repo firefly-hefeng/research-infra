@@ -1,0 +1,22 @@
+[Unit]
+Description=Write daily and weekly member reports from both nodes
+After=network-online.target
+RequiresMountsFor=/data/rmp/research-progress /data/share/public/rmp/.notebook-observations
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+WorkingDirectory=/data/rmp/research-progress
+ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.period_reports publish --config config.server.json --snapshots /data/share/public/rmp/.notebook-observations
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+# A live WAL database may need a writable directory for SQLite's shared-memory index.
+# The report worker itself always opens the observation database in read-only mode.
+ReadWritePaths=/data/rmp/research-progress/data/.state -/var/lib/rmp-experiment-collector/workspace
+Nice=10
+MemoryMax=512M
+TimeoutStartSec=10min

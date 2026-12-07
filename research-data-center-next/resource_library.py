@@ -2,6 +2,7 @@
 
 import json
 from dataset_cards import enrich_cards
+from shared_assets import ROOTS, TITLES
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -354,7 +355,7 @@ def recent_library(payload):
     """Project recent card reviews and source observations from the visible catalog."""
     dated = []
     for item in payload["items"]:
-        if item.get("kind") not in ("dataset", "model") or not item.get("id") or not item.get("title"):
+        if item.get("kind") not in ROOTS or not item.get("id") or not item.get("title"):
             continue
         latest = None
         for kind, when in (("reviewed", (item.get("card") or {}).get("reviewed_at")), ("observed", item.get("observed_at"))):
@@ -366,6 +367,66 @@ def recent_library(payload):
             dated.append((stamp, {"id": item["id"], "title": item["title"], "when": when, "date_kind": kind}))
     dated.sort(key=lambda pair: (-pair[0], pair[1]["id"]))
     return {"items": [row for _, row in dated[:2]]}
+
+
+def add_shared_assets(payload, snapshot):
+    """Merge a collector observation without conflating a directory and its releases."""
+    if not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1 or not isinstance(snapshot.get("items"), list):
+        raise ValueError("Invalid shared library observation")
+    observed = snapshot["observed_at"]
+    existing = {(i["kind"], i["card"].get("location")): i for i in payload["items"]}
+    initial_count = len(payload["items"])
+    for row in snapshot["items"]:
+        kind, location, fields = row["kind"], row["location"], row["fields"]
+        prefix = "/data/share/" + ROOTS[kind] + "/"
+        if not location.startswith(prefix) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", location[len(prefix):]):
+            raise ValueError("Invalid shared location")
+        item = existing.get((kind, location))
+        if item is None:
+            item = {"id": row["id"], "kind": kind, "title": fields["title"], "source": "shared",
+                    "summary": fields["summary"], "role": TITLES[kind], "category_id": "unconfirmed",
+                    "subcategory_id": "directory-only", "theme_id": "unconfirmed", "aliases": [], "use_cases": [],
+                    "status": "已入库" if row["declared"] else "目录已核实", "observed_at": observed,
+                    "detail_url": None, "source_url": None, "count_label": fields.get("quantity"),
+                    "usage_note": "原件权限与许可见资源说明。", "card": {"schema_version": "1.0", "metadata": {},
+                    "location": location, "observed_at": observed, "files": [], "formats": [], "related_ids": [],
+                    "preview": {"available": False}, "size": fields.get("quantity"),
+                    "evidence": "共享盘已发布的资源说明" if row["declared"] else "已核对共享盘一级目录。"}}
+            payload["items"].append(item)
+        item["shared_location"] = location
+        if fields.get("versions"):
+            item["versions"] = fields["versions"]
+            item["card"]["versions"] = fields["versions"]
+        meta = item["card"]["metadata"]
+        if row["declared"] or item["source"] == "shared":
+            item["summary"], item["title"] = fields["summary"], fields["title"]
+            translations = {"summary": "description", "source": "collection", "version": "version",
+                            "license": "license", "usage": "usage", "split": "splits"}
+            meta.update({dst: fields[src] for src, dst in translations.items() if fields.get(src)})
+            if fields.get("quantity"):
+                item["count_label"] = item["card"]["size"] = fields["quantity"]
+            if fields.get("task"):
+                meta["tasks"] = [fields["task"]]
+            if fields.get("metric"):
+                meta["metric"] = fields["metric"]
+    payload["sources"].append({"id": "shared", "label": "共享盘资源入口", "mode": "snapshot",
+                               "observed_at": observed, "count": len(payload["items"]) - initial_count,
+                               "observed_entry_count": len(snapshot["items"])})
+    return payload
+
+
+def query_library(payload, kind="", query="", view=""):
+    if kind and kind not in ROOTS or len(query) > 200 or view not in ("", "summary", "recent"):
+        raise ValueError("Invalid library filter")
+    terms = query.casefold().split()
+    items = [item for item in payload["items"] if (not kind or item["kind"] == kind)
+             and all(word in " ".join(str(v) for v in (item["id"], item["title"], item.get("summary", ""),
+                     item.get("aliases", []), item.get("use_cases", []), item.get("card", {}).get("metadata", {}).get("tasks", []))).casefold() for word in terms)]
+    if view == "summary":
+        return {"counts": {key: sum(i["kind"] == key for i in items) for key in ROOTS}, "sources": payload["sources"],
+                "standards": {key: "/docs/intake/" + root + ".md" for key, root in ROOTS.items()}}
+    filtered = {**payload, "items": items}
+    return recent_library(filtered) if view == "recent" else filtered
 
 
 def library_payload(data_root, *, ledger_override=None):

@@ -16,6 +16,14 @@ from test_library import pdf_bytes
 
 
 class HTTPTests(unittest.TestCase):
+    def test_literature_digest_obeys_catalog_and_own_session_boundaries(self):
+        self.assertEqual(self.request('/api/literature-digest', auth=False)[0], 401)
+        code, body, _ = self.request('/api/literature-digest?direction=psych')
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)['direction_ids'], ['psych'])
+        self.assertEqual(self.request('/api/literature-digest?member=other')[0], 400)
+        self.assertEqual(self.request('/api/community/literature-digest')[0], 403)
+
     def test_home_summary_is_small_and_requires_the_catalog_session(self):
         self.assertEqual(self.request('/api/home', auth=False)[0], 401)
         status, body, _ = self.request('/api/home')

@@ -1,4 +1,4 @@
-"""The ten read-only research-platform MCP tools; transport lives in platform_mcp_http."""
+"""The read-only research-platform MCP tools; transport lives in platform_mcp_http."""
 import datetime as dt
 import re
 from urllib.parse import urlencode
@@ -18,6 +18,7 @@ except ImportError:
 PAPER_ID = re.compile(r"[0-9a-f]{64}", re.ASCII)
 TOOL_NAMES = {
     "team_progress", "member_progress", "direction_progress", "direction_methods",
+    "platform_overview", "asset_catalog", "project_context", "member_reports", "literature_digest",
     "data_storage", "compute_resources", "workspace_documents", "paper_catalog",
     "paper_graph", "research_experiments",
 }
@@ -130,6 +131,56 @@ class PlatformTools:
             if identity or query:
                 data = {**data, "found": True}
         return envelope(data, [origin])
+
+    def platform_overview(self):
+        snapshot = self._single("library", query={"view": "summary"})
+        snapshot["data"].update({
+            "centers": {"assets": "asset_catalog", "projects": "project_context",
+                        "reports": "member_reports", "papers": "literature_digest",
+                        "compute": "compute_resources"},
+            "run_policy": {"document_id": "sounex-run-policy", "tool": "workspace_documents"},
+            "intake_documents": {kind: "sounex-intake-" + kind for kind in ("dataset", "model", "bench")},
+            "access": "实验室团队共享视图；个人私有目录与受限原件不在查询范围。",
+        })
+        return snapshot
+
+    def asset_catalog(self, kind="", query="", asset_id="", limit=12):
+        if kind not in ("", "dataset", "model", "bench"):
+            raise ValueError("kind 仅允许 dataset、model 或 bench。")
+        query = _query(query)
+        limit = _limit(limit)
+        if asset_id:
+            if not REGISTRY_ID.fullmatch(asset_id) or query or kind:
+                raise ValueError("详情只需目录返回的 asset_id。")
+            return self._single("asset", asset_id, missing=True)
+        params = {k: v for k, v in (("kind", kind), ("q", query)) if v}
+        raw, origin = self.source.get("library", query=params or None)
+        rows = _rows(raw, "items")
+        keys = ("id", "kind", "title", "summary", "version", "updated_at")
+        return envelope({"total": len(rows), "items": [{k: r[k] for k in keys if k in r} for r in rows[:limit]]}, [origin])
+
+    def project_context(self, project_id="", offset=0, limit=20, query=""):
+        query = _query(query)
+        if not project_id:
+            if offset or limit != 20:
+                raise ValueError("分页参数用于单个项目详情。")
+            return self._single("project_index", query={"q": query} if query else None)
+        if query:
+            raise ValueError("按项目 ID 取详情时无需再传关键词。")
+        if not REGISTRY_ID.fullmatch(project_id) or type(offset) is not int or not 0 <= offset <= 100000:
+            raise ValueError("请提供项目目录中的项目编号和有效 offset。")
+        return self._single("project", project_id, {"offset": offset, "limit": _limit(limit)}, missing=True)
+
+    def member_reports(self, week, member=""):
+        if not re.fullmatch(r"[0-9]{4}-W[0-9]{2}", week) or (member and not REGISTRY_ID.fullmatch(member)):
+            raise ValueError("请输入 ISO 周 YYYY-Www 和有效成员编号。")
+        dt.date.fromisocalendar(int(week[:4]), int(week[-2:]), 1)
+        return self._single("activity", query={"week": week, **({"member": member} if member else {})})
+
+    def literature_digest(self, direction=""):
+        if direction not in ("", "psych", "neuro_speech", "representation", "audio_llm", "intervention", "data_review"):
+            raise ValueError("该方向不在文献推荐目录中。")
+        return self._single("literature_digest", query={"direction": direction} if direction else None)
 
     def data_storage(self, registry_id=""):
         registry_id = _query(registry_id, "登记 ID")
@@ -258,13 +309,38 @@ def create_server(source=None, **transport_settings):
 
     server = FastMCP(
         "research-platform",
-        instructions="十个工具均为团队共享视图的只读查询。先看日期、来源和 issues，再用稳定 ID 查详情；飞书原件、PDF、数据集和权重不由本服务抓取。",
+        instructions="所有工具均为团队共享视图的只读查询。先看日期、来源和 issues，再用稳定 ID 查详情；飞书原件、PDF、数据集和权重不由本服务抓取。",
         **transport_settings,
     )
     readonly = ToolAnnotations(
         readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
     )
     api = PlatformTools(source or PlatformSource())
+
+    @server.tool(annotations=readonly)
+    async def platform_overview() -> dict[str, object]:
+        """获取三库数量、三份入库规范和各中心查询入口。"""
+        return await to_thread.run_sync(api.platform_overview)
+
+    @server.tool(annotations=readonly)
+    async def asset_catalog(kind: str = "", query: str = "", asset_id: str = "", limit: int = 12) -> dict[str, object]:
+        """按 dataset/model/bench 和关键词查目录；用返回的 asset_id 单独读取详情。"""
+        return await to_thread.run_sync(api.asset_catalog, kind, query, asset_id, limit)
+
+    @server.tool(annotations=readonly)
+    async def project_context(project_id: str = "", offset: int = 0, limit: int = 20, query: str = "") -> dict[str, object]:
+        """留空或按关键词检索正式卡与已经归属的团队项目，按项目编号取背景、进展与结果。"""
+        return await to_thread.run_sync(api.project_context, project_id, offset, limit, query)
+
+    @server.tool(annotations=readonly)
+    async def member_reports(week: str, member: str = "") -> dict[str, object]:
+        """按北京时间 ISO 周取团队日报和周报。member 取名册中的成员编号。"""
+        return await to_thread.run_sync(api.member_reports, week, member)
+
+    @server.tool(annotations=readonly)
+    async def literature_digest(direction: str = "") -> dict[str, object]:
+        """查看团队文献精选或指定研究方向的近期论文和依据。"""
+        return await to_thread.run_sync(api.literature_digest, direction)
 
     @server.tool(annotations=readonly)
     async def team_progress(limit: int = 2) -> dict[str, object]:

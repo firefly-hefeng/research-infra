@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "policy_revision": "2026-12-07",
+  "stage": "project-review",
+  "project_id": null,
+  "member_id": null,
+  "observed_at": null,
+  "status": "needs_information",
+  "scope": [],
+  "evidence": [],
+  "findings": [],
+  "outputs": [],
+  "next_owner": null
+}

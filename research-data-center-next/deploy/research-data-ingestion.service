@@ -1,4 +1,5 @@
 [Unit]
+ConditionPathExists=!/var/lib/research-data-center/state/incoming-retired
 Description=Research shared-data rules coordinator (bounded cycle)
 RequiresMountsFor=/data/share /var/lib/research-data-center
 After=network-online.target

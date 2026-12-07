@@ -39,7 +39,9 @@ def test_review_feedback_changes_only_its_project_cache_and_is_not_evidence(tmp_
     publication._choose(cfg, projects)
     cfg['project_cards'] = {'review_notes': {'A': '注意保留同一批输入的范围。'}}
     publication._choose(cfg, projects)
-    assert [call['project_id'] for call in calls] == ['A', 'B', 'A']
+    # Independent projects are generated concurrently. Only the changed project reruns.
+    assert sorted(call['project_id'] for call in calls[:2]) == ['A', 'B']
+    assert [call['project_id'] for call in calls[2:]] == ['A']
     assert '审阅意见' in calls[-1] and set(calls[-1]['facts']) == {'overview:0'}
     publication._choose(cfg, projects)
     assert len(calls) == 3
@@ -65,8 +67,8 @@ def test_review_feedback_invalidates_published_edition(tmp_path, monkeypatch):
     def complete(settings, messages, **kwargs):
         calls.append(messages)
         return {'overview': [0], 'results': [], 'abstract': {
-            'text': '检查同一批输入的结果。', 'fact_ids': ['overview:0']}, 'article': {'overview': {
-            'text': '检查同一批输入的结果。', 'fact_ids': ['overview:0']}}}
+            'text': '检查同一批输入的结果。', 'fact_ids': ['research_context:0']}, 'article': {'overview': {
+            'text': '检查同一批输入的结果。', 'fact_ids': ['research_context:0']}}}
     monkeypatch.setattr(publication, 'complete_json', complete)
     cfg = {'roots': {'state': tmp_path}, 'summary': {'model': 'test'}}
     publication.refresh_cards(cfg, mode='api')

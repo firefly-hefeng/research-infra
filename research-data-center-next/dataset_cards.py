@@ -109,12 +109,12 @@ def enrich_cards(data_root, items, mapping):
 def card_readme(item):
     """Export YAML-compatible JSON values in frontmatter and an escaped plain-text body."""
     card = item['card']; meta = card['metadata']
-    header = {'pretty_name': item['title'], 'language': meta['languages'], 'license': meta['license'],
-              'task_categories': meta['tasks'], 'tags': meta['modalities'] + meta['diseases'],
-              'resource_id': item['id'], 'version': meta['version']}
-    lines = ['---'] + [key + ': ' + json.dumps(value, ensure_ascii=False) for key, value in header.items()] + ['---', '', '# Dataset / Model Card', '']
-    for title, value in [('简介', item['summary']), ('数据内容', meta['description']), ('采集与来源', meta['collection']),
-                         ('标注与字段', meta['annotations']), ('数据划分', meta['splits']), ('规模', card['size']),
-                         ('使用限制', meta['limitations']), ('使用指南', meta['usage']), ('引用', meta['citation'])]:
+    header = {'pretty_name': item['title'], 'language': meta.get('languages', []), 'license': meta.get('license'),
+              'task_categories': meta.get('tasks', []), 'tags': meta.get('modalities', []) + meta.get('diseases', []),
+              'resource_id': item['id'], 'version': meta.get('version')}
+    lines = ['---'] + [key + ': ' + json.dumps(value, ensure_ascii=False) for key, value in header.items()] + ['---', '', "# " + {"dataset": "Dataset", "model": "Model", "bench": "Benchmark"}[item["kind"]] + " Card", '']
+    for title, value in [('简介', item['summary']), ('数据内容', meta.get('description')), ('采集与来源', meta.get('collection')),
+                         ('标注与字段', meta.get('annotations')), ('数据划分', meta.get('splits')), ('评测指标', meta.get('metric')), ('规模', card['size']),
+                         ('使用限制', meta.get('limitations')), ('使用指南', meta.get('usage')), ('引用', meta.get('citation'))]:
         lines += ['## ' + title, ''] + ['    ' + line for line in (value or '待补充').splitlines()] + ['']
     return '\n'.join(lines)

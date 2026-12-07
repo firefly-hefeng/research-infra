@@ -33,7 +33,7 @@
 
 ## 3. 工具与参数
 
-十个工具均标记 `readOnlyHint=True`、`destructiveHint=False`、`idempotentHint=True`、`openWorldHint=False`。
+十五个工具均标记 `readOnlyHint=True`、`destructiveHint=False`、`idempotentHint=True`、`openWorldHint=False`。
 
 | 工具 | 参数 | 固定来源与行为 |
 | --- | --- | --- |
@@ -84,7 +84,9 @@ systemd 使用低权限动态账户、`NoNewPrivileges`、`PrivateTmp`、`Protec
 
 ## 7. 验收合同
 
-- 官方 MCP SDK 在 ASGI 与真实 Uvicorn 回环 socket 上，无凭据 initialize，恰好列出十个只读工具并逐项调用。
+- 官方 MCP SDK 在 ASGI 与真实 Uvicorn 回环 socket 上，无凭据 initialize，列出当前发布的只读工具并逐项调用。
 - 上游请求全部 GET；参数、ID、日期、重定向、非 JSON、超限、空结果、部分失败和新增字段均有回归。
 - 8772 仅监听 `127.0.0.1`，公网 MCP/OAuth/discovery 为 404；维护者 SSH 隧道可完成同样调用。
 - 首页、算法地图、三级复盘、文献、飞书登录和快照下载不因 MCP 替换受影响。
+
+2026-12-07 增加三库、单项目与成员报告、站内文献简报和总览。当前工具合同与远端 SSH 接入见[接口手册](platform-mcp.md)。两台机器仅在回环 8772 提供服务。47 的专用服务账号限定来自该节点，只能把流量送到 101 的回环 MCP。

@@ -18,6 +18,20 @@ import threading
 
 ROOT = '/data/share'
 STATE = Path('/var/lib/research-share-permissions')
+PROTECTED_ROOTS = {'incoming', 'datasets', 'models', 'bench', 'tools'}
+
+
+def protected_name(name):
+    components = name.lower().replace('-', '_').replace('.', '_').split('_')
+    return name.startswith('.') or any(word in ('private', 'restricted', 'credentials', 'secrets') for word in components)
+
+
+
+def has_special_acl(fd):
+    try:
+        return 'system.posix_acl_access' in os.listxattr(fd)
+    except OSError:
+        return True
 
 
 def main():
@@ -52,8 +66,14 @@ def main():
             if not isdir and not stat.S_ISREG(info.st_mode):
                 return 0
             old = stat.S_IMODE(info.st_mode)
+            public_bits = 0o005 if isdir else 0o004
+            if old & public_bits != public_bits or not isdir and info.st_nlink != 1:
+                return 0
             new = old | (0o555 if isdir else 0o444)
             if new != old:
+                # A POSIX ACL mask can change the effective grants of named users.
+                if has_special_acl(fd):
+                    return 0
                 with audit_lock:
                     audit.write(json.dumps(dict(path=path, dev=info.st_dev, inode=info.st_ino,
                                                 mode=old, uid=info.st_uid, gid=info.st_gid)) + '\n')
@@ -78,22 +98,27 @@ def main():
                 return 0, 0, exc
 
         for path, dirs, files, fd in os.fwalk(ROOT, follow_symlinks=False, onerror=error):
-            if os.fstat(fd).st_dev != device:
+            current = os.fstat(fd)
+            if current.st_dev != device or current.st_mode & 0o005 != 0o005 or has_special_acl(fd):
                 dirs[:] = []
                 continue
+            selected = []
+            for name in dirs:
+                if protected_name(name) or path == ROOT and name in PROTECTED_ROOTS:
+                    continue
+                try:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                except OSError as exc:
+                    error(exc)
+                    continue
+                if not stat.S_ISDIR(info.st_mode) or info.st_dev != device or info.st_mode & 0o005 != 0o005:
+                    continue
+                if path != ROOT or name == 'public' or info.st_uid in member_uids:
+                    selected.append(name)
+            dirs[:] = sorted(selected)
             if path == ROOT:
-                # Member namespaces and member-owned project directories only.
-                # Bulk managed datasets/models and NAS snapshots are not member workspaces.
-                selected = []
-                for name in dirs:
-                    try:
-                        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                        if (name != '.snapshots' and stat.S_ISDIR(info.st_mode)
-                                and (name in ('incoming', 'public') or info.st_uid in member_uids)):
-                            selected.append(name)
-                    except OSError as exc:
-                        error(exc)
-                dirs[:] = sorted(selected, key=lambda name: (name not in ('incoming', 'public'), name))
+                continue
+            files = [name for name in files if not protected_name(name)]
             counts['directories'] += 1
             try:
                 counts['changed'] += repair(fd, path)

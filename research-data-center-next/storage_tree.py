@@ -93,11 +93,11 @@ def member_roots(inventory):
                 result[key] = dict(id=key, node=owner_node, path=path, shared=category=='member_shared',
                     aliases=['101','47'] if category=='member_shared' else [node], projects=[],
                     member=member, category=category)
-    for name in ('datasets', 'models', 'incoming'):
+    for name in ('datasets', 'models'):
         path = '/data/share/' + name
         key = digest('101:' + path)
         result[key] = dict(id=key,node='101',path=path,shared=True,aliases=['101','47'],projects=[],category=name)
-    return sorted(result.values(), key=lambda r:(r['category'] not in ('datasets','models','incoming'),r['node'],r['path']))
+    return sorted(result.values(), key=lambda r:(r['category'] not in ('datasets','models'),r['node'],r['path']))
 
 
 def project_labels(roots, projects):
@@ -235,7 +235,7 @@ def index(state):
                           disk_bytes=current.get('disk_bytes'), observed_at=when, stale=not fresh(when),job=job))
     return dict(configured=bool(config), enabled=config.get('enabled', False), roots=items,
                 workers={r['node']:worker_status(state, r['node']) for r in items}, demo=config.get('demo', False),scan_summary=summary,
-                coverage=('仅扫描成员工作目录、成员共享目录及 datasets、models、incoming；系统和运维目录不扫描、不展示。'
+                coverage=('仅扫描成员工作目录、成员共享目录及 datasets、models；Bench 由独立浅层目录提供，旧 incoming 与系统目录退出扫描。'
                           if config.get('scope_policy') == 'members-and-key-directories-v1' else '仅覆盖已登记目录；') +
                          '软链接目标和跨挂载目录未扫描。共享盘只扫一次；容量不能跨重叠范围相加。')
 
