@@ -6,7 +6,7 @@
 
 ## 从科研问题进入平台
 
-- **找数据、模型与基准。** 在[科研工作台](https://rmp.wuwangwo.top/)打开数据管理中心，分别查数据集、模型、Bench。选定资源后核对版本、许可、量纲和共享路径。ADBench 的正式位置为 `/data/share/bench/adbench/`，复现实验时固定具体版本。
+- **找数据、模型与基准。** 在[科研工作台](https://rmp.wuwangwo.top/)打开数据管理中心，分别查数据集、模型、Bench。选定资源后核对版本、许可、量纲和共享路径。ADBench 的正式位置为 `/data/share/bench/adbench/`，复现实验时固定具体版本。飞书台账可按名称查用途、版本、共享位置和使用限制。[模型集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblrgUauqxBr0Sb5&view=vewY69pJuY) · [Bench 集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblb9Clct6Rl6eP0&view=vewexmApvU)
 - **了解进展与关键结果。** 在[团队进展](https://rmp.wuwangwo.top/progress/)按项目或方向进入项目卡与电子实验记录本。看结论时同时核对比较基线、数据切分、指标单位、观察时间和来源。代码、日志、MLflow Run、结果文件和已提交材料能覆盖的范围可能不同。
 - **读个人或团队报告。** 在团队进展选择日期、周次和成员。平台持续采集团队项目的运行和进展证据。需要起草时，在日报页或周报页点击各自的「自动撰写」，系统才根据所选日期或周次的证据生成可编辑草稿。请核对来源、补充缺口并按需修改，再单独点击提交。已有成员报告照常保留。平台按所在节点、实际项目目录和 Linux 运行账号归档。尚未匹配姓名的账号各有独立记录，以 linux- 开头的编号显示。
 - **跟读新文献。** 在[文献中心](https://rmp.wuwangwo.top/papers/)进入「发现文献 → 文献简报」。登录后可看到与自己已有项目方向匹配的近 30 天论文，以及全员精选。每期显示刷新时间、论文出版日期、来源和预印本标记。来源暂时不可用时页面会标出。需要引用结论时回到有权访问的原文，核对页码和适用条件。

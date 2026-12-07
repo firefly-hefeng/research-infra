@@ -1,0 +1,1236 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-08",
+  "canonical_fields_hash": "SHA-256 of UTF-8 JSON for a complete Feishu row, keyed by field name with sorted keys, ensure_ascii=false and separators comma and colon.",
+  "tables": {
+    "models": {
+      "table_id": "tblrgUauqxBr0Sb5",
+      "view_id": "vewY69pJuY",
+      "primary_field_id": "fldm2SeSPS",
+      "fields": [
+        "模型名称",
+        "主要任务",
+        "模型说明",
+        "版本与格式",
+        "来源",
+        "共享位置",
+        "文件与运行状态",
+        "许可与使用限制",
+        "核验依据"
+      ],
+      "named_rows": 43,
+      "untouched_blank_rows": 0,
+      "existing_row_ids_preserved": 5,
+      "verified_nonempty_cells": 387,
+      "records": [
+        {
+          "name": "Qwen3-8B",
+          "record_id": "reczz28iiStAYvZa",
+          "fields_sha256": "2140dd1ccc2bf3a67af5b2a586ea1c4edde021c4d43ecafce4230b96e5e70993",
+          "entity_key": "Qwen3-8B",
+          "status": "previously_tested",
+          "task": "文本整理与生成",
+          "version_and_format": "b968826d9c46dd6066d109eabc6255188de91218；Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen3-8B",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen3-4B（原始 Safetensors）",
+          "record_id": "reczz28iiStAbGbf",
+          "fields_sha256": "4b911bb984dfb8db59abe0b7764e12f2f0f8a5e7efc0d92ab1c3edbe6ef5f311",
+          "entity_key": "Qwen3-4B",
+          "status": "member_file_verified",
+          "task": "文本整理与生成",
+          "version_and_format": "4B 原始发行，当前本地记录分支 master，固定修订未登记；Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen3-4B",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen3-0.6B",
+          "record_id": "reczz28iiStAbjII",
+          "fields_sha256": "bc9d7e0b396bb7ad7030678d167d9ed83d4c7c6e5713cba9ce5f90de05c8acdf",
+          "entity_key": "Qwen3-0.6B",
+          "status": "member_file_verified",
+          "task": "轻量文本生成",
+          "version_and_format": "0.6B 原始发行，固定修订未登记；Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen3-0.6B",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "faster-whisper-large-v3-turbo（CTranslate2）",
+          "record_id": "reczz28iiStAbKX4",
+          "fields_sha256": "bf2e2aad550b962b8f58107e5bfb9af901dae3bb9d5608877edd9403c3fe8092",
+          "entity_key": "faster",
+          "status": "member_file_verified",
+          "task": "语音转写",
+          "version_and_format": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf；BIN",
+          "source": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo（旧组织 mobiuslabsgmbh 由发布方重定向，固定修订与 model.bin 字节数均吻合。）",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "XLM-RoBERTa Base",
+          "record_id": "reczz28iiStAZ3cY",
+          "fields_sha256": "4eca3ec371e8d35d97828ca52da5acddd5fc06ce6f332a6593df0608e8b4dbc9",
+          "entity_key": "xlm",
+          "status": "member_file_verified",
+          "task": "多语言文本表征",
+          "version_and_format": "e73636d4f797dec63c3081bb6ed5c7b0bb3f2089；Safetensors",
+          "source": "https://huggingface.co/FacebookAI/xlm-roberta-base",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen3-ForcedAligner-0.6B",
+          "record_id": "reczz28ij7up5UDF",
+          "fields_sha256": "549ef146ff7ad0e69cb8b0494d92bd7a5f66146cc061c4c14f38c5e6778c6cd7",
+          "entity_key": "Qwen3-ForcedAligner-0.6B",
+          "status": "previously_tested",
+          "task": "语音与文字对齐",
+          "version_and_format": "c7cbfc2048c462b0d63a45797104fc9db3ad62b7；Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen3-ASR-1.7B",
+          "record_id": "reczz28ij7up5wWx",
+          "fields_sha256": "ac2afb1d866211253940efa9dbff275466d28311ffd64e73486e45f2a426997d",
+          "entity_key": "Qwen3-ASR-1.7B",
+          "status": "previously_tested",
+          "task": "多语言语音转写",
+          "version_and_format": "7278e1e70fe206f11671096ffdd38061171dd6e5；Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "CAM++ 中文 16 kHz（说话人验证）",
+          "record_id": "reczz28ij7up4OnG",
+          "fields_sha256": "a2c6638fa04bf650b1e7643e19b11405a8e3824b403c8fddf5d2335a8aa82811",
+          "entity_key": "modelscope",
+          "status": "member_file_verified",
+          "task": "说话人表征与验证",
+          "version_and_format": "CAM++ 中文通用版，16 kHz，当前本地记录分支 master，固定修订未登记；BIN",
+          "source": "https://www.modelscope.cn/models/iic/speech_campplus_sv_zh-cn_16k-common",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "BGE-small-zh-v1.5",
+          "record_id": "reczz28ij7up3Y6v",
+          "fields_sha256": "bbf9549905d0159a1e2997d2021b88338f90782c0c37e68229ef20f1f8f98d3c",
+          "entity_key": "bge",
+          "status": "metadata_only",
+          "task": "中文文本向量与检索",
+          "version_and_format": "v1.5，缓存只保留分支指针",
+          "source": "https://huggingface.co/BAAI/bge-small-zh-v1.5",
+          "member_node47_check": "metadata_only"
+        },
+        {
+          "name": "wav2vec 2.0 XLSR-53 Large",
+          "record_id": "reczz28ij7up3e4x",
+          "fields_sha256": "29af98ed4f1853c1b84bc9eafbc8638b31bad8aa2e94271eb5b6417decf30783",
+          "entity_key": "xlsr",
+          "status": "metadata_only",
+          "task": "多语言语音表征",
+          "version_and_format": "c3f9d884181a224a6ac87bf8885c84d1cff3384f",
+          "source": "https://huggingface.co/facebook/wav2vec2-large-xlsr-53",
+          "member_node47_check": "metadata_only"
+        },
+        {
+          "name": "MiDasheng autonomous（项目研发记录）",
+          "record_id": "reczz28ij7up5nUu",
+          "fields_sha256": "b641bc003820005548a682ce93808ac710ab40f2560bf2f0aa8e9f389c3783d2",
+          "entity_key": "midasheng",
+          "status": "restricted_registration",
+          "task": "音频模型继续训练与空间音频评测",
+          "version_and_format": "研发交付，缺少可核对的公共模型版本和权重格式",
+          "source": "实验室既有模型目录与飞书项目记录",
+          "member_node47_check": "restricted_as_registered"
+        },
+        {
+          "name": "Qwen2.5-Omni-7B",
+          "record_id": "reczz28ij7up3Uao",
+          "fields_sha256": "7564e0e5986a7f1b36b2d2a7d8e3d004ca136d0d453ab22a7a3dbf2f6fbc5358",
+          "entity_key": "Qwen2.5-Omni-7B",
+          "status": "previously_tested",
+          "task": "多模态音频理解",
+          "version_and_format": "ae9e1690543ffd5c0221dc27f79834d0294cba00；PyTorch .pt、Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen2.5-Omni-7B",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "WavLM Large",
+          "record_id": "reczz28ij7up2N3r",
+          "fields_sha256": "cbc7ee11c98e2b5c5fff05a8dbdaedf8a88d64e70c0de13d34f3d0b25c429f8c",
+          "entity_key": "wavlm-large",
+          "status": "previously_tested",
+          "task": "语音特征提取",
+          "version_and_format": "c1423ed94bb01d80a3f5ce5bc39f6026a0f4828c；BIN",
+          "source": "https://huggingface.co/microsoft/wavlm-large；发布方许可链接 https://github.com/microsoft/UniSpeech/blob/main/LICENSE",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "BEATs Iter3+ AS2M",
+          "record_id": "reczz28ij7up5Wk1",
+          "fields_sha256": "f9c2991d2ffcca6c611c3d35f3839a35b2e816603380a532a0c4aa32c15d7b13",
+          "entity_key": "beats",
+          "status": "previously_tested",
+          "task": "通用声音表征",
+          "version_and_format": "Iter3+ AS2M，配套 UniLM 代码 31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd；PyTorch .pt",
+          "source": "https://github.com/microsoft/unilm/tree/master/beats；同名预训练权重取自 https://huggingface.co/datasets/Bencr/beats-checkpoints，验收记录比对了公开摘要。",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Microsoft CLAP 2023",
+          "record_id": "reczz28ij7up51n2",
+          "fields_sha256": "056af9ac0be75c9a66efd64147d6fcdfb7e0e696e02d1dfeb77ad9d424e88116",
+          "entity_key": "msclap",
+          "status": "previously_tested",
+          "task": "声音检索与筛选",
+          "version_and_format": "c47d441165daa21986ead0850660917636a81775；PyTorch .pth",
+          "source": "https://huggingface.co/microsoft/msclap",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "PE-A-Frame Base",
+          "record_id": "reczz28ij7up6CC6",
+          "fields_sha256": "99c3452da71e1de84663a344ec521d6f9ad675cf7aa55afc098900450705bfa9",
+          "entity_key": "pe-a-frame-base",
+          "status": "previously_tested",
+          "task": "逐帧声音事件表征",
+          "version_and_format": "0a320953632f45113021e4bc8a0eda74f0024a74；Safetensors",
+          "source": "https://huggingface.co/facebook/pe-a-frame-base",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "emotion2vec+ Large",
+          "record_id": "reczz28ij7up3b0z",
+          "fields_sha256": "5944e9921ab40b3e5503dc32ddd70746cf6409e0a867c7bcce9d96965e0010c6",
+          "entity_key": "emotion2vec_plus_large",
+          "status": "previously_tested",
+          "task": "语音情绪表征与分类",
+          "version_and_format": "6c303ba987b86b93193de93e34bb2b077a6bedc4；PyTorch .pt",
+          "source": "https://huggingface.co/emotion2vec/emotion2vec_plus_large",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen3-Omni-30B-A3B-Captioner",
+          "record_id": "reczz28ij7up3KRl",
+          "fields_sha256": "9c0ab6d8e7418165e1a5bc285b55146a9915d648ce26a0091095d7c9eb913158",
+          "entity_key": "Qwen3-Omni-30B-A3B-Captioner",
+          "status": "previously_tested",
+          "task": "声音细节描述",
+          "version_and_format": "a2bd106cbf527db5676e79662674da22b0545ec0；Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen3-Omni-30B-A3B-Captioner",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "pyannote Community-1",
+          "record_id": "reczz28ij7up5fZo",
+          "fields_sha256": "f128223023cb7409ac189fc09f5a4ba751932fe0daa70e2401922ab2c691f6a2",
+          "entity_key": "speaker-diarization-community-1",
+          "status": "gated_previously_tested",
+          "task": "说话人分段",
+          "version_and_format": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee；BIN、NumPy",
+          "source": "https://huggingface.co/pyannote/speaker-diarization-community-1",
+          "member_node47_check": "gated_public_manifest_only"
+        },
+        {
+          "name": "MOSS-Transcribe-Diarize",
+          "record_id": "reczz28ij7up3PEN",
+          "fields_sha256": "2bd580b305e95fe057ac602903de81baf96d2bbfcf9f0a59a7f2356f9248b948",
+          "entity_key": "MOSS-Transcribe-Diarize",
+          "status": "previously_tested",
+          "task": "带时间戳和说话人的转写",
+          "version_and_format": "10304d926740cf5a5cee05a268086e3265197910；Safetensors",
+          "source": "https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "3D-Speaker ERes2Net Base（中文 16 kHz，ONNX）",
+          "record_id": "reczz28ij7up5PGq",
+          "fields_sha256": "c8b29c6d403a53af39ecbec40f712f3628f8092ed4086f812d1d9f03a3fd1fc9",
+          "entity_key": "3D-Speaker-ERes2Net-Base-zh-cn-16k-onnx",
+          "status": "member_file_verified",
+          "task": "说话人向量提取",
+          "version_and_format": "20261127-1a331345f048，发布权重 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx；ONNX",
+          "source": "https://www.modelscope.cn/models/iic/speech_eres2net_base_sv_zh-cn_3dspeaker_16k",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "ATST-Frame Strong（ATST-F_strong_1）",
+          "record_id": "reczz28ij7up2C3x",
+          "fields_sha256": "167951d21b771bf820230f2fd487d1c82006803a37e6997b73696c413bc25851",
+          "entity_key": "ATST-F",
+          "status": "member_file_verified",
+          "task": "声音事件检测与帧级编码",
+          "version_and_format": "PretrainedSED v0.0.1 的 Strong 预训练检查点 ATST-F_strong_1；PyTorch .pt",
+          "source": "https://github.com/fschmid56/PretrainedSED/releases/tag/v0.0.1",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "ATST-F 非语言发声分类头（第 7 轮）",
+          "record_id": "reczz28ij7up512J",
+          "fields_sha256": "d4f0c02fdab3e6c262396478d12b69c57ffe651e8d554b4d2bd9aba045658320",
+          "entity_key": "ATST-head",
+          "status": "member_file_verified",
+          "task": "非语言声音事件检测",
+          "version_and_format": "2026-12-03 交付，第 7 轮分类头，head SHA-256 5bca876cc8a9…；PyTorch .pt",
+          "source": "实验室共享发布包 nonverbal-epoch7-20261203 与 metadata.json",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Bandit v2（多源分离权重）",
+          "record_id": "reczz28ij7up4Opn",
+          "fields_sha256": "d94045d14e38adddef2359954fce2a9f4fa22c52de869baa3735f66575cfd4b5",
+          "entity_key": "Bandit-v2",
+          "status": "member_file_verified",
+          "task": "声音分离",
+          "version_and_format": "Zenodo 发布记录 12701995，checkpoint-multi；CKPT",
+          "source": "https://zenodo.org/records/12701995",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "DeepFilterNet3（ONNX 包）",
+          "record_id": "reczz28ij7up3Vcv",
+          "fields_sha256": "cd266b3785003c4af6af9daf0214b7c84482816aab87ad68f2768e39e96ba5f2",
+          "entity_key": "DeepFilterNet3",
+          "status": "member_file_verified",
+          "task": "语音降噪",
+          "version_and_format": "DeepFilterNet3 ONNX 归档，配套 CLI v0.5.6；ONNX 压缩包",
+          "source": "https://github.com/Rikorose/DeepFilterNet",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Disfluency Detection From Audio",
+          "record_id": "reczz28ij7up532o",
+          "fields_sha256": "52201e0bd5f5bd5f889c863f47ab0e3a2f5a908c56e574e1eda3b05027972da2",
+          "entity_key": "DisfluencyDetectionAudio",
+          "status": "member_file_verified",
+          "task": "言语不流畅事件检测",
+          "version_and_format": "声学、语言、融合三组参数，固定上游修订待确认；PyTorch .pt",
+          "source": "https://github.com/amritkromana/disfluency_detection_from_audio",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "DuplexJev-4B-Para v1.4",
+          "record_id": "reczz28ij7up3XZO",
+          "fields_sha256": "f748cf349d413c04687b88706094d32ac71473b9d2af2de70813f1443e53583b",
+          "entity_key": "DuplexJev-4B-Para",
+          "status": "member_file_verified",
+          "task": "语音副语言理解",
+          "version_and_format": "v1.4，a0aea2e705b2503695d61629f543d0fc9d30f8a7；Safetensors",
+          "source": "https://huggingface.co/adventists-ai/DuplexJev-4B-Para",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "MERaLiON-SER-v1",
+          "record_id": "reczz28ij7up2pe7",
+          "fields_sha256": "d115647f5c3d30e94d3560af0706d3484af3a382752d2219881a6ad2d2745dd0",
+          "entity_key": "MERaLiON-SER-v1",
+          "status": "member_file_verified",
+          "task": "语音情绪识别",
+          "version_and_format": "7e3ee6fa4534dea8316e8ca43e377e2fbb58496b；Safetensors",
+          "source": "https://huggingface.co/MERaLiON/MERaLiON-SER-v1/tree/7e3ee6fa4534dea8316e8ca43e377e2fbb58496b",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "PASE（Phonologically Anchored Speech Enhancer）",
+          "record_id": "reczz28ij7up7Oa2",
+          "fields_sha256": "e0e9f1eec81f96093e2537314da79a592c0b7656c5a458750b73d27411f9f588",
+          "entity_key": "PASE",
+          "status": "member_file_verified",
+          "task": "语音增强",
+          "version_and_format": "31b1cf14f41d4d7a1a469eaa45ce235825d900f0；PyTorch .pt",
+          "source": "https://huggingface.co/cisco-ai/pase；代码及用法 https://github.com/cisco-open/pase",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Pella v2",
+          "record_id": "reczz28ij7up8Vj3",
+          "fields_sha256": "4d4daf75083467644832e181b6c909c81edbadc2cf4be64047f266803734ec26",
+          "entity_key": "Pella-v2",
+          "status": "member_file_verified",
+          "task": "合成语音检测",
+          "version_and_format": "94b899915ee551fa90d8844961532e4aaab58322；PyTorch .pt",
+          "source": "https://huggingface.co/Sadanie/pellav2-audio-deepfake-detector/tree/94b899915ee551fa90d8844961532e4aaab58322",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "ProWhistress-cn（重新划分数据，seed 43）",
+          "record_id": "reczz28ij7up7rMK",
+          "fields_sha256": "3f384a543a4d8b2d18872240349baa6a2d0bd6435d4131d14f8c2dd312d8126e",
+          "entity_key": "ProWhistress-cn",
+          "status": "member_file_verified",
+          "task": "中文转写与句重音检测",
+          "version_and_format": "8448018bc18d5b37df59f0a1527285407e1a9d22；PyTorch .pt",
+          "source": "https://huggingface.co/GuHujian/ProWhistress-cn-resplit-seed43",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen2-Audio-7B-Instruct",
+          "record_id": "reczz28ij7up9n5D",
+          "fields_sha256": "c04d07cbd6c3d643c67e1b238a86fb5b46d182d6debd30ee97c842689163d997",
+          "entity_key": "Qwen2-Audio-7B-Instruct",
+          "status": "member_file_verified",
+          "task": "音频指令理解",
+          "version_and_format": "0a095220c30b7b31434169c3086508ef3ea5bf0a；Safetensors",
+          "source": "https://huggingface.co/Qwen/Qwen2-Audio-7B-Instruct",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen3-4B（GGUF Q4_K_M）",
+          "record_id": "reczz28ij7up7OUc",
+          "fields_sha256": "ef716a9ce45acc2d13d2d791a18ea9ff106e4f79cbee2910f5e6ca16c9b7c63f",
+          "entity_key": "Qwen3-4B-GGUF-Q4_K_M",
+          "status": "member_file_verified",
+          "task": "量化文本生成",
+          "version_and_format": "bc640142c66e1fdd12af0bd68f40445458f3869b；GGUF",
+          "source": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f40445458f3869b",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Roformer-SpeechSep（BS-RoFormer）",
+          "record_id": "reczz28ij7up8KKu",
+          "fields_sha256": "7eab2300e1627396accc4597bf54302098e6118ff0f24c78c011c154442ce652",
+          "entity_key": "Roformer-SpeechSep",
+          "status": "member_file_verified",
+          "task": "从背景音乐中提取对白",
+          "version_and_format": "e80de1fceb5b17af6f8b5caed3498ed75da9d0f8；CKPT",
+          "source": "https://huggingface.co/AliceN/Roformer-SpeechSep",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "StresSLM（适配器）",
+          "record_id": "reczz28ij7up8FfR",
+          "fields_sha256": "e732fb244785c88a2f0dcca4e16b104409c3be6d70fcb13b2560b5ea687d9f19",
+          "entity_key": "StresSLM",
+          "status": "member_file_verified",
+          "task": "英语词重音与强调理解",
+          "version_and_format": "711c31102bd6cfb9fb2be0c3cb38f7cefae8ef38；Safetensors",
+          "source": "https://huggingface.co/slprl/StresSLM",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "StutteredSpeechASR",
+          "record_id": "reczz28ij7up7gOj",
+          "fields_sha256": "e0a87fe39239b788ad08699783b02a26c0f0ea200cfa87b593b80a17f652dfb3",
+          "entity_key": "StutteredSpeechASR",
+          "status": "member_file_verified",
+          "task": "普通话口吃语音转写",
+          "version_and_format": "174c44d66a6e4cce24dd666bfdeb81647fe47a49；Safetensors",
+          "source": "https://huggingface.co/AImpower/StutteredSpeechASR",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "UrgentMOS（f1c1m5dcorpus）",
+          "record_id": "reczz28ij7up9xQL",
+          "fields_sha256": "1c37ce07982ca4b0a848c9e90cd54771f88157966dde193c8e58616064edda56",
+          "entity_key": "UrgentMOS",
+          "status": "member_file_verified",
+          "task": "语音质量评分",
+          "version_and_format": "3b7037122bdec18bcc83b48266d71e29e8e63ca0（任务权重），WavLM Base Plus 4c66d4806a42；BIN、PyTorch .pt",
+          "source": "https://huggingface.co/urgent-challenge/urgent-mos-f1c1m5dcorpus",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Brouhaha（FP32 ONNX）",
+          "record_id": "reczz28ij7up9tRa",
+          "fields_sha256": "b9e84e73c9d6b9b14ae8566a102517d29c59a7fa80f1103ae621a57b15b4e83e",
+          "entity_key": "brouhaha-vad-onnx",
+          "status": "member_file_verified",
+          "task": "录音质量与信噪比估计",
+          "version_and_format": "41d9e6a6103b1cef07002dcf6ebb3848ecba273a；ONNX",
+          "source": "https://huggingface.co/FredrikKarlssonSpeech/brouhaha-vad-onnx/tree/41d9e6a6103b1cef07002dcf6ebb3848ecba273a",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "emphases",
+          "record_id": "reczz28ij7up9WwT",
+          "fields_sha256": "6138789816500925b81648a74ab435ebc7f7466b3715e009d5afdf33413b64c8",
+          "entity_key": "emphases",
+          "status": "member_file_verified",
+          "task": "词级强调估计",
+          "version_and_format": "64f7a36f420bd3c6cba48503e2d30b25adb70a7a；PyTorch .pt",
+          "source": "https://huggingface.co/maxrmorrison/emphases",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Silero VAD 6.2",
+          "record_id": "reczz28ij7up6mDB",
+          "fields_sha256": "2f283cd22fb23cd3098d67f6923de039eae713ba74656a90e53577b93767b629",
+          "entity_key": "silero-vad-v6.2",
+          "status": "member_file_verified",
+          "task": "语音活动检测",
+          "version_and_format": "be95df9152c0d7618fa1edfeb296fc3dae32376f；TorchScript",
+          "source": "https://github.com/snakers4/silero-vad/tree/be95df9152c0d7618fa1edfeb296fc3dae32376f",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "NV16 非语言发声分类",
+          "record_id": "reczz28ij7upAOvt",
+          "fields_sha256": "8d6efdfb9efc24b9c9ee59fa585d46a341c8eefe7e1c300affbcf6322c03325f",
+          "entity_key": "wav2vec2-large-nonverbalvocalization-classification",
+          "status": "member_file_verified",
+          "task": "非语言人声分类",
+          "version_and_format": "fba661664e8f6978f1d320a4bd981be667a40369；BIN",
+          "source": "https://huggingface.co/padmalcom/wav2vec2-large-nonverbalvocalization-classification/tree/fba661664e8f6978f1d320a4bd981be667a40369",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Whisper Small（多语言版）",
+          "record_id": "reczz28ij7up9A5I",
+          "fields_sha256": "bc9a49a2c45333ee7d9823216bba219b3a8c42e050f3695fd4586342380eb988",
+          "entity_key": "whisper-small",
+          "status": "member_file_verified",
+          "task": "多语言语音转写",
+          "version_and_format": "973afd24965f72e36ca33b3055d56a652f456b4d；Safetensors",
+          "source": "https://huggingface.co/openai/whisper-small",
+          "member_node47_check": "opened_weight_or_component"
+        },
+        {
+          "name": "Qwen3-8B-GGUF（旧索引受限登记）",
+          "record_id": "reczz28ij7up7faf",
+          "fields_sha256": "32416b271bca04e107cf9c5ca670a684bf5ea41ec1937d9485104dee593008b0",
+          "entity_key": "gguf8",
+          "status": "restricted_registration",
+          "task": "量化文本模型登记",
+          "version_and_format": "旧索引记载 GGUF；具体量化档位与修订未核实",
+          "source": "实验室既有公共存放索引",
+          "member_node47_check": "member_directory_denied"
+        }
+      ],
+      "checked_at": "2026-12-07T16:36:57.589Z",
+      "field_ids": {
+        "模型名称": "fldm2SeSPS",
+        "主要任务": "fldTxekGAM",
+        "模型说明": "fldrlxTIKE",
+        "版本与格式": "fldn5FPdwa",
+        "来源": "fldk1SBpZt",
+        "共享位置": "fldzkMP2dK",
+        "文件与运行状态": "fld5T0EgmT",
+        "许可与使用限制": "fldmdhUVGW",
+        "核验依据": "fldzsTP6UG"
+      }
+    },
+    "benches": {
+      "table_id": "tblb9Clct6Rl6eP0",
+      "view_id": "vewexmApvU",
+      "primary_field_id": "fldhKPIBAo",
+      "fields": [
+        "Bench 名称",
+        "评测任务",
+        "基准说明",
+        "版本",
+        "数据量与组织",
+        "评测指标与协议",
+        "来源",
+        "共享位置",
+        "可用范围与限制",
+        "核验依据"
+      ],
+      "named_rows": 4,
+      "untouched_blank_rows": 1,
+      "existing_row_ids_preserved": 5,
+      "verified_nonempty_cells": 40,
+      "records": [
+        {
+          "name": "ADBench",
+          "record_id": "reczz28iiT66VNwj",
+          "fields_sha256": "07cd8a0db6ed929b841850e2e81e855304292afaef15818088063bc9333ef020",
+          "asset_or_upstream_id": "shared-bench-bdfc77eebd1ea3a5e63f0e7b",
+          "dataset_record_id": null,
+          "stage": "member_scoring_package_verified",
+          "version": "当前 1.6.3，数据协议 cn-ad-v1.6.3-eval-1，指标版本 4。历史 1.6.1 和 1.6.2 同用 cn-ad-v1.6.1-eval-1，指标版本分别为 3 和 4。1.6.3 排除 10 段核心录音和 7 段讯飞辅助录音，并按新版名单重新计算核心基线。",
+          "shared_location": "固定复现入口 /data/share/bench/adbench/1.6.3/ 。当前版本快捷入口 /data/share/bench/adbench/current/ 。1.6.1 和 1.6.2 在同一根目录下分别保留。"
+        },
+        {
+          "name": "MMAU-Pro",
+          "record_id": "reczz28iiT66RW9j",
+          "fields_sha256": "9980421f9f2243c2c8ec03a6ccf2b288880bc42348f2d72b772dce66880102fa",
+          "asset_or_upstream_id": "gamma-lab-umd/MMAU-Pro",
+          "dataset_record_id": "reczz28ch19P7eAU",
+          "stage": "external_benchmark_local_data",
+          "version": "2025 年发布。核对的上游数据仓库修订为 b8516c217464d53be36d6dc334fda3cd578ed103。",
+          "shared_location": "/data/share/datasets/MMAU-Pro/mmau-pro-data.zip（共享入口，指向冷盘）"
+        },
+        {
+          "name": "PhysioNet/CinC 2016 心音分类挑战",
+          "record_id": "reczz28iiT66UKLk",
+          "fields_sha256": "454d208ee22f720041a4774c809630070cd94acf5c2c84ab6c5e708da55bc576",
+          "asset_or_upstream_id": "physionet/challenge-2016/1.0.0",
+          "dataset_record_id": "reczz28SNU8z6xdf",
+          "stage": "external_benchmark_local_data",
+          "version": "2016 年挑战，PhysioNet 数据发布版 1.0.0。",
+          "shared_location": "/data/share/datasets/PhysioNet-CinC-2016/"
+        },
+        {
+          "name": "George B. Moody PhysioNet 2022 心脏杂音与临床结局挑战（CirCor DigiScope）",
+          "record_id": "reczz28iiT66VLxY",
+          "fields_sha256": "2ba72eb865a57bc2fa1b77a1a9015e2be9c3963ae760d0b0bb9a24651455dd7a",
+          "asset_or_upstream_id": "physionetchallenges/2022",
+          "dataset_record_id": "reczz28SNU3oTVRG",
+          "stage": "external_benchmark_local_data",
+          "version": "2022 年挑战；本地 CirCor DigiScope 数据版本 1.0.3。",
+          "shared_location": "/data/share/datasets/CirCor-DigiScope/"
+        }
+      ],
+      "checked_at": "2026-12-07T16:36:57.245Z",
+      "field_ids": {
+        "Bench 名称": "fldhKPIBAo",
+        "评测任务": "fld3oCvl0e",
+        "基准说明": "fldxvR6AvD",
+        "版本": "fldk2yhwd1",
+        "数据量与组织": "fldPdhc0Qh",
+        "评测指标与协议": "fldvu8AtPr",
+        "来源": "fldf1pgtT2",
+        "共享位置": "fldjDiGP0E",
+        "可用范围与限制": "fldmx9i8Dr",
+        "核验依据": "fldKezg6HG"
+      }
+    }
+  },
+  "protected_tables": {
+    "data": {
+      "table": "数据集",
+      "table_id": "tbl9Ggk0cGF0Zlxz",
+      "view_id": "vew5x8yw5H",
+      "rows": 85,
+      "fields": 18,
+      "compared_cells": 1530,
+      "baseline_at": "2026-12-07T16:27:54.875Z",
+      "checked_at": "2026-12-07T16:36:58.247Z",
+      "stable_schema_sha256": "f6ba5eb318c5c039b76f8d616e0676b64ced50d2a4e934439830e558903684e2",
+      "field_definitions_sha256": "8aa73bde7372980900075d658dacd833b1637b56d4d1ee4e1299a354112864bd",
+      "rows_sha256": "43f8e0aede6d2dc3a7a369341b6f57f8957c707487fd7b64c18565f6421dc094"
+    },
+    "index": {
+      "table": "公共数据与模型存放索引",
+      "table_id": "tbl67AcZ4NQy5uzB",
+      "view_id": "vewrQ2nc7X",
+      "rows": 246,
+      "fields": 5,
+      "compared_cells": 1230,
+      "baseline_at": "2026-12-07T16:27:52.506Z",
+      "checked_at": "2026-12-07T16:36:59.119Z",
+      "stable_schema_sha256": "c4623c6e704f2fdaf6c3c1b08ee9d2786b7ec03d1fd5a683653b2359f0d9de51",
+      "field_definitions_sha256": "29ca7462bb2e0a37e5cb28d902ef9681e2a971ebd613a309dbdcc510a64349db",
+      "rows_sha256": "fb864adf2d1768e5009e73e138e234ff07962c0abc45b23f438312dd2a1cd275"
+    }
+  },
+  "model_source_revision": "bdb8ae9ed703f1cb8d73244754f8b77c9441f2e377072c37623eb2ba50c04143",
+  "model_status_counts": {
+    "previously_tested": 11,
+    "member_file_verified": 27,
+    "metadata_only": 2,
+    "restricted_registration": 2,
+    "gated_previously_tested": 1
+  },
+  "model_node47_counts": {
+    "opened_weight_or_component": 38,
+    "metadata_only": 2,
+    "restricted_as_registered": 1,
+    "gated_public_manifest_only": 1,
+    "member_directory_denied": 1
+  },
+  "model_platform_card_map": [
+    {
+      "id": "model-f54564863fdd7670",
+      "title": "Qwen3-8B",
+      "source": "catalog",
+      "entity_keys": [
+        "Qwen3-8B"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "model-38181e92d9264294",
+      "title": "Qwen3-4B",
+      "source": "catalog",
+      "entity_keys": [
+        "Qwen3-4B"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "model-276cc8c43371a26f",
+      "title": "Qwen3-0.6B",
+      "source": "catalog",
+      "entity_keys": [
+        "Qwen3-0.6B"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "model-8549969d8d8dd516",
+      "title": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "source": "catalog",
+      "entity_keys": [
+        "faster"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "model-4ae9174e21aa77c6",
+      "title": "xlm-roberta-base",
+      "source": "catalog",
+      "entity_keys": [
+        "xlm"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "model-69e327917ee18f4f",
+      "title": "Qwen3-ForcedAligner-0.6B",
+      "source": "catalog",
+      "entity_keys": [
+        "Qwen3-ForcedAligner-0.6B"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "model-2516b91fb28de63d",
+      "title": "Qwen3-ASR-1.7B",
+      "source": "catalog",
+      "entity_keys": [
+        "Qwen3-ASR-1.7B"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "discovered-abc38b748b9d52ba",
+      "title": "modelscope",
+      "source": "catalog",
+      "entity_keys": [
+        "modelscope"
+      ],
+      "note": "缓存集合按配置识别出 CAM++；WeText 为文字标准化用的 FST 资源，未作为模型入表。"
+    },
+    {
+      "id": "discovered-3538fb6f4c85d186",
+      "title": "models--BAAI--bge-small-zh-v1.5",
+      "source": "catalog",
+      "entity_keys": [
+        "bge"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "discovered-95596d3a20fa94bb",
+      "title": "models--facebook--wav2vec2-large-xlsr-53",
+      "source": "catalog",
+      "entity_keys": [
+        "xlsr"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "model-midasheng-autonomous-20261030",
+      "title": "MiDasheng autonomous 继续训练与空间音频评测",
+      "source": "catalog",
+      "entity_keys": [
+        "midasheng"
+      ],
+      "note": "旧数据和项目来源合并，只作受限研发记录。"
+    },
+    {
+      "id": "reczz28Tkc0TVLBd",
+      "title": "MiDasheng autonomous 继续训练与空间音频评测",
+      "source": "feishu",
+      "entity_keys": [
+        "midasheng"
+      ],
+      "note": "旧数据和项目来源合并，只作受限研发记录。"
+    },
+    {
+      "id": "inventory-model-qwen25-omni-7b",
+      "title": "Qwen2.5-Omni-7B",
+      "source": "inventory",
+      "entity_keys": [
+        "Qwen2.5-Omni-7B"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-wavlm-large",
+      "title": "WavLM Large",
+      "source": "inventory",
+      "entity_keys": [
+        "wavlm-large"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-beats-iter3-as2m",
+      "title": "BEATs Iter3+ AS2M",
+      "source": "inventory",
+      "entity_keys": [
+        "beats"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-msclap-2023",
+      "title": "微软 CLAP 2023",
+      "source": "inventory",
+      "entity_keys": [
+        "msclap"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-pe-a-frame-base",
+      "title": "PE-A-Frame Base",
+      "source": "inventory",
+      "entity_keys": [
+        "pe-a-frame-base"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-emotion2vec-plus-large",
+      "title": "emotion2vec+ Large",
+      "source": "inventory",
+      "entity_keys": [
+        "emotion2vec_plus_large"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-qwen3-omni-captioner",
+      "title": "Qwen3-Omni-30B-A3B-Captioner",
+      "source": "inventory",
+      "entity_keys": [
+        "Qwen3-Omni-30B-A3B-Captioner"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-pyannote-community-1",
+      "title": "pyannote Community-1",
+      "source": "inventory",
+      "entity_keys": [
+        "speaker-diarization-community-1"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "inventory-model-moss-transcribe-diarize",
+      "title": "MOSS-Transcribe-Diarize",
+      "source": "inventory",
+      "entity_keys": [
+        "MOSS-Transcribe-Diarize"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-7339ea82e3de6d6f83966d5d",
+      "title": "3D-Speaker ERes2Net Base（中文 16 kHz）",
+      "source": "shared",
+      "entity_keys": [
+        "3D-Speaker-ERes2Net-Base-zh-cn-16k-onnx"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-96d02978dd2503354668814b",
+      "title": "ATST-F",
+      "source": "shared",
+      "entity_keys": [
+        "ATST-F",
+        "ATST-head"
+      ],
+      "note": "同一目录的通用骨干与实验室专项分类头是两件相互依赖的交付。"
+    },
+    {
+      "id": "shared-model-9a4a9865fba518dfdce19b90",
+      "title": "Bandit-v2",
+      "source": "shared",
+      "entity_keys": [
+        "Bandit-v2"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-4f60eac74c33345132d46c87",
+      "title": "DeepFilterNet3",
+      "source": "shared",
+      "entity_keys": [
+        "DeepFilterNet3"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-eb1762c5b37ef59105727c2c",
+      "title": "DisfluencyDetectionAudio",
+      "source": "shared",
+      "entity_keys": [
+        "DisfluencyDetectionAudio"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-f3b0e14043c665e975845239",
+      "title": "DuplexJev-4B-Para",
+      "source": "shared",
+      "entity_keys": [
+        "DuplexJev-4B-Para"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-be16e1d6de3b317b47b97101",
+      "title": "MERaLiON-SER-v1",
+      "source": "shared",
+      "entity_keys": [
+        "MERaLiON-SER-v1"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-046d2ea3baf5619507601549",
+      "title": "MOSS-Transcribe-Diarize",
+      "source": "shared",
+      "entity_keys": [
+        "MOSS-Transcribe-Diarize"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-15742af1762062aedd49a8f0",
+      "title": "PASE",
+      "source": "shared",
+      "entity_keys": [
+        "PASE"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-31a132b02ff9ae07baec8d69",
+      "title": "Pella v2 合成语音检测",
+      "source": "shared",
+      "entity_keys": [
+        "Pella-v2"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-31194f882cdddc980e9e11fc",
+      "title": "ProWhistress-cn",
+      "source": "shared",
+      "entity_keys": [
+        "ProWhistress-cn"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-d196b7a16c8a2b9ff490d155",
+      "title": "Qwen2-Audio-7B-Instruct",
+      "source": "shared",
+      "entity_keys": [
+        "Qwen2-Audio-7B-Instruct"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-3203afe8f13d545c5e344c10",
+      "title": "Qwen2.5-Omni-7B",
+      "source": "shared",
+      "entity_keys": [
+        "Qwen2.5-Omni-7B"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-578a4c9bafba29dc0e4fac76",
+      "title": "Qwen3-4B（GGUF Q4_K_M）",
+      "source": "shared",
+      "entity_keys": [
+        "Qwen3-4B-GGUF-Q4_K_M"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-7a8325caadb382b5d98e5c8d",
+      "title": "Qwen3-Omni-30B-A3B-Captioner",
+      "source": "shared",
+      "entity_keys": [
+        "Qwen3-Omni-30B-A3B-Captioner"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-999c95b539e4387867974470",
+      "title": "Roformer-SpeechSep",
+      "source": "shared",
+      "entity_keys": [
+        "Roformer-SpeechSep"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-853f76982cb05c818bf0f978",
+      "title": "StresSLM",
+      "source": "shared",
+      "entity_keys": [
+        "StresSLM"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-f922a9e71e9dfd4793d4813d",
+      "title": "StutteredSpeechASR",
+      "source": "shared",
+      "entity_keys": [
+        "StutteredSpeechASR"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-c19d92770ba78fb815eff889",
+      "title": "UrgentMOS",
+      "source": "shared",
+      "entity_keys": [
+        "UrgentMOS"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-d5803722f3983afbfa30b24a",
+      "title": "beats",
+      "source": "shared",
+      "entity_keys": [
+        "beats"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-02ddce3c61a451dd6feb5356",
+      "title": "Brouhaha 录音信噪比（FP32 ONNX）",
+      "source": "shared",
+      "entity_keys": [
+        "brouhaha-vad-onnx"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-02a53b6f89f3ac154286bb52",
+      "title": "emotion2vec_plus_large",
+      "source": "shared",
+      "entity_keys": [
+        "emotion2vec_plus_large"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-d14ef942e28fab65543cca18",
+      "title": "emphases",
+      "source": "shared",
+      "entity_keys": [
+        "emphases"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-49e3c25da45d56da3e4c7220",
+      "title": "msclap",
+      "source": "shared",
+      "entity_keys": [
+        "msclap"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-8629b6d1ceadc1c280fb74ac",
+      "title": "pe-a-frame-base",
+      "source": "shared",
+      "entity_keys": [
+        "pe-a-frame-base"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-11550d4546d1e511a9722f51",
+      "title": "Silero VAD 6.2",
+      "source": "shared",
+      "entity_keys": [
+        "silero-vad-v6.2"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-60f35bf05e6ecbc37ff2a4f6",
+      "title": "speaker-diarization-community-1",
+      "source": "shared",
+      "entity_keys": [
+        "speaker-diarization-community-1"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-649f9b64146ea45123952b55",
+      "title": "NV16 非语言发声分类",
+      "source": "shared",
+      "entity_keys": [
+        "wav2vec2-large-nonverbalvocalization-classification"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    },
+    {
+      "id": "shared-model-f6e8d6f637e9bb5a04850aed",
+      "title": "wavlm-large",
+      "source": "shared",
+      "entity_keys": [
+        "wavlm-large"
+      ],
+      "note": "同一固定发布版的共享根与发布清单已逐一对应。"
+    },
+    {
+      "id": "shared-model-bcbacb355d74f6c37ab9810f",
+      "title": "whisper-small",
+      "source": "shared",
+      "entity_keys": [
+        "whisper-small"
+      ],
+      "note": "按本卡可证的模型或发布版对应。"
+    }
+  ],
+  "model_legacy_record_map": [
+    {
+      "source_id": "reczz28d6O0X55Et",
+      "source_table": "旧公共存放索引",
+      "title": "Qwen3-ForcedAligner-0.6B",
+      "entity_key": "Qwen3-ForcedAligner-0.6B"
+    },
+    {
+      "source_id": "reczz28d6O0Wz5TH",
+      "source_table": "旧公共存放索引",
+      "title": "Qwen3-8B",
+      "entity_key": "Qwen3-8B"
+    },
+    {
+      "source_id": "reczz28d6MmEsNW2",
+      "source_table": "旧公共存放索引",
+      "title": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "entity_key": "faster"
+    },
+    {
+      "source_id": "reczz28d6MmErxeq",
+      "source_table": "旧公共存放索引",
+      "title": "models--facebook--wav2vec2-large-xlsr-53",
+      "entity_key": "xlsr"
+    },
+    {
+      "source_id": "reczz28d6O0X0U1o",
+      "source_table": "旧公共存放索引",
+      "title": "Qwen3-0.6B",
+      "entity_key": "Qwen3-0.6B"
+    },
+    {
+      "source_id": "reczz28d6MmErBaS",
+      "source_table": "旧公共存放索引",
+      "title": "modelscope",
+      "entity_key": "modelscope"
+    },
+    {
+      "source_id": "reczz28d6O0X0kUP",
+      "source_table": "旧公共存放索引",
+      "title": "Qwen3-ASR-1.7B",
+      "entity_key": "Qwen3-ASR-1.7B"
+    },
+    {
+      "source_id": "reczz28d6O0X1cWL",
+      "source_table": "旧公共存放索引",
+      "title": "Qwen3-4B",
+      "entity_key": "Qwen3-4B"
+    },
+    {
+      "source_id": "reczz28d6MmErFiQ",
+      "source_table": "旧公共存放索引",
+      "title": "models--BAAI--bge-small-zh-v1.5",
+      "entity_key": "bge"
+    },
+    {
+      "source_id": "reczz28d6MmEqRWQ",
+      "source_table": "旧公共存放索引",
+      "title": "xlm-roberta-base",
+      "entity_key": "xlm"
+    },
+    {
+      "source_id": "reczz28d6OESafgl",
+      "source_table": "旧公共存放索引",
+      "title": "Qwen3-8B-GGUF",
+      "entity_key": "gguf8"
+    },
+    {
+      "source_id": "reczz28d6OESd1HC",
+      "source_table": "旧公共存放索引",
+      "title": "MiDasheng autonomous 继续训练与空间音频评测",
+      "entity_key": "midasheng"
+    },
+    {
+      "source_id": "reczz28Tkc0TVLBd",
+      "source_table": "旧数据登记",
+      "title": "MiDasheng autonomous 继续训练与空间音频评测",
+      "entity_key": "midasheng"
+    }
+  ],
+  "adbench_dual_node_release_checks": {
+    "1.6.1": {
+      "wheel_sha256": "5a36e98800b7202a3dd8d235c74bb21f242ba2b3a9ca4a9303e5f11af932f624",
+      "manifest_files": 13,
+      "manifest_sha256": "bfebf74c0e042e43cb2d75f366b180c7a2aac0e2457bd4ee4442c4b4e92cc2e1",
+      "protocol": "cn-ad-v1.6.1-eval-1",
+      "metrics_version": 3,
+      "leaderboard_entries": 12,
+      "synthetic_tests": 1
+    },
+    "1.6.2": {
+      "wheel_sha256": "0d5906a38bf4990fd5d376035dee962c4a93dac1632166f7d28482dc2e2e8479",
+      "manifest_files": 14,
+      "manifest_sha256": "a92e954f3a4af74f0ad73fd23b754bd6bcd83c41decd34adeb4bf47c55e92bf4",
+      "protocol": "cn-ad-v1.6.1-eval-1",
+      "metrics_version": 4,
+      "leaderboard_entries": 12,
+      "synthetic_tests": 3
+    },
+    "1.6.3": {
+      "wheel_sha256": "7113668ca90c93ceb6a3b2920ccf304d4228f46e6c468c72e770f4ea8758b5ab",
+      "manifest_files": 15,
+      "manifest_sha256": "3aeae9d2f55a2bf8060a1bc27cc082ea13955e029db36f6d89498f68a4ed478d",
+      "protocol": "cn-ad-v1.6.3-eval-1",
+      "metrics_version": 4,
+      "leaderboard_entries": 12,
+      "synthetic_tests": 3
+    }
+  },
+  "other_bench_candidates": [
+    {
+      "asset_id": "asset-332a3c729ce2ff70",
+      "legacy_index_record": "reczz28d6OAjVtcL",
+      "name": "Pitt Cookie Theft 多语言认知实验工件",
+      "assessment": "项目派生结果；未核到独立发行的评测协议。"
+    },
+    {
+      "asset_id": "asset-0459efc7beb4c898",
+      "legacy_index_record": "reczz28d6OAjWFIQ",
+      "name": "认知语音多组特征对照实验",
+      "assessment": "项目派生结果；未核到独立发行的评测协议。"
+    },
+    {
+      "asset_id": "reczz28S4ElbQQBZ",
+      "legacy_index_record": null,
+      "name": "ADReSS-M",
+      "assessment": "登记为异地持有/版本待核，缺少两节点可定位且核实的官方评测材料。"
+    },
+    {
+      "asset_id": "reczz28SKaHHOi7A",
+      "legacy_index_record": null,
+      "name": "PROCESS",
+      "assessment": "登记为申请中，未核到本地该发行版实物。"
+    },
+    {
+      "asset_id": "reczz28SKaIxJf9k",
+      "legacy_index_record": null,
+      "name": "PROCESS-2",
+      "assessment": "登记为申请中，未核到本地该发行版实物。"
+    }
+  ]
+}
