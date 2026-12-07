@@ -379,6 +379,32 @@ class PlatformSourceHttpTest(unittest.TestCase):
             self.source.get("experiment", "not-an-id")
         self.assertEqual(len(self.server.requests), 1)
 
+    def test_project_context_forwards_pages_and_current_archived_run_evidence(self):
+        pid, member, rid = "auto-" + "a" * 22, "member-a", "1" * 32
+        api = PlatformTools(self.source)
+        path = f"/api/team/project-cards/{pid}/context"
+        row = {"run_id": rid, "member_id": member, "status": "FINISHED",
+               "start_time": 12000, "end_time": 17000, "metrics": {"val_loss": 0.0},
+               "notebook_url": f"/progress/api/notebooks/{pid}/{member}/notebook.ipynb?run={rid}"}
+        first = {"project": {"id": pid}, "mlflow_runs": [row], "counts": {"mlflow_runs": 1},
+                 "experiments": [], "metrics": [], "result_evidence": [],
+                 "directory_activity": [{"date": "2026-12-01"}], "offset": 0, "limit": 1, "next_offset": 1}
+        second = {**first, "mlflow_runs": [], "directory_activity": [{"date": "2026-11-30"}],
+                  "offset": 1, "next_offset": None}
+        for expected in (first, second):
+            offset = expected["offset"]
+            url = f"{path}?offset={offset}&limit=1"
+            self.respond(url, expected)
+            page = api.project_context(pid, offset=offset, limit=1)
+            self.assertEqual(page["data"], {**expected, "found": True})
+            self.assertEqual(page["reads"], [{"key": "project", "path": url, "status": "ok"}])
+        # The next read must reflect a change in the upstream's authorized set.
+        refreshed = {**first, "counts": {"mlflow_runs": 0}, "mlflow_runs": []}
+        self.respond(f"{path}?offset=0&limit=1", refreshed)
+        self.assertEqual(api.project_context(pid, limit=1)["data"], {**refreshed, "found": True})
+        self.assertEqual([r[1] for r in self.server.requests],
+                         [f"{path}?offset={i}&limit=1" for i in (0, 1, 0)])
+
     def test_redirect_html_array_and_oversize_are_rejected_without_leaking_body(self):
         path = "/api/platform/library"
         for status, content_type, body, marker in (

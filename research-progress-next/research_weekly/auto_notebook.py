@@ -19,7 +19,7 @@ from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_ur
 from .tracking import experiment_name
 from .project_context import notebook_memberships as project_memberships
 from . import team_framework
-from . import mlflow_record
+from . import mlflow_record, run_archive
 
 
 def project_evidence(cfg):
@@ -162,6 +162,7 @@ def ledger(cfg):
             pid TEXT, uid TEXT, kind TEXT, ident TEXT, source TEXT, content TEXT,
             PRIMARY KEY(pid,uid,kind,ident))''')
         db.execute('CREATE TABLE IF NOT EXISTS progress (name TEXT PRIMARY KEY, value INTEGER)')
+        run_archive.initialize(db)
         yield db
 
 
@@ -219,7 +220,7 @@ def run_reference(run):
             'status':run.get('status'), 'revision':fingerprint(run)}
 
 
-def references(cfg, pid, uid, *, allow_unavailable=False):
+def references(cfg, pid, uid, *, allow_unavailable=False, archive_candidates=None):
     page = observation_references(cfg,pid,uid)
     refs = [{**r, 'kind':'observation'} for r in page['observations']]
     collectors = []
@@ -237,7 +238,13 @@ def references(cfg, pid, uid, *, allow_unavailable=False):
                     raise TrackingUnavailable()
                 seen.add(token)
                 page = reader.runs(token)
-                run_refs.extend(run_reference(run) for run in page['runs'])
+                for run in page['runs']:
+                    ref = run_reference(run)
+                    run_refs.append(ref)
+                    if archive_candidates is not None:
+                        fields = run_archive.summary(pid, uid, run, selected_metrics)
+                        if fields is not None:
+                            archive_candidates[run['id']] = (ref, fields)
                 status = page['tracking_status']
                 token = page.get('next_page_token') or ''
                 if not token:
@@ -303,6 +310,28 @@ def preview(item):
             series.append(points[-1])
         graphs[metric] = series
     return sample,graphs
+
+
+def index_archived_book(cfg, db, project, member, candidates, entries, previous, *, only_run=None):
+    """Index an official terminal run only when the matching notebook has already been published."""
+    pid, uid = project['id'], member['id']
+    where = ' WHERE pid=? AND uid=?'
+    args = [pid, uid]
+    if only_run is not None:
+        where += ' AND ident=?'
+        args.append(only_run)
+    if not previous and not candidates:
+        return
+    receipts = dict(db.execute("SELECT ident,source FROM files" + where + " AND kind='run'", args))
+    present = run_archive.file_ids(cfg, pid, uid)
+    current = {}
+    for rid, (ref, fields) in candidates.items():
+        source = record_source(project, member, ref, entries)
+        if rid in present and receipts.get(rid) == source:
+            current[rid] = (source, *fields)
+    if previous != current:
+        with db:
+            run_archive.reconcile(db, pid, uid, previous, current)
 
 
 def materialize(cfg, db, project, member, ref, entries):
@@ -422,9 +451,15 @@ def generate(cfg, project, member, *, observation=None, run_id=None, evidence_in
         if run_id:
             if not tracking_uri(cfg):
                 raise KeyError(run_id)
+            previous = run_archive.previous_rows(db,pid,uid,run_id)
             run = Reader(cfg,pid,uid).check_run(run_id)
             ref = run_reference(run)
-            return materialize(cfg,db,project,member,ref,book_entries(cfg,pid,uid))
+            entries = book_entries(cfg,pid,uid)
+            result = materialize(cfg,db,project,member,ref,entries)
+            fields = run_archive.summary(pid,uid,run,selected_metrics)
+            candidates = {run_id:(ref,fields)} if fields is not None else {}
+            index_archived_book(cfg,db,project,member,candidates,entries,previous,only_run=run_id)
+            return result
         from .experiment_observations import cached_book_visible
         use_current = not notebook_path(cfg,pid,uid).is_file() or not cached_book_visible(cfg,pid,uid)
         refs,collectors,status = references(cfg,pid,uid,allow_unavailable=catalog_page is None and use_current)
@@ -455,7 +490,9 @@ def publish(cfg, *, batch_size=256, drain=False):
         for project,member in books:
             pid,uid = project['id'],member['id']
             try:
-                refs,collectors,status = references(cfg,pid,uid,allow_unavailable=True)
+                previous = run_archive.previous_rows(db,pid,uid)
+                candidates = {}
+                refs,collectors,status = references(cfg,pid,uid,allow_unavailable=True,archive_candidates=candidates)
                 entries = book_entries(cfg,pid,uid)
                 # An outage must neither erase the last combined catalogue nor block filesystem-only capture.
                 if status=='unavailable':
@@ -486,6 +523,8 @@ def publish(cfg, *, batch_size=256, drain=False):
                     except (OSError, KeyError, ValueError, TrackingUnavailable, RunNotFound) as exc:
                         counts['failed'] += 1
                         print(f'{pid}/{uid}/{ident} {type(exc).__name__}',flush=True)
+                if status in ('ok', 'no_experiment'):
+                    index_archived_book(cfg,db,project,member,candidates,entries,previous)
             except (OSError, KeyError, ValueError, TrackingUnavailable, RunNotFound) as exc:
                 counts['failed'] += 1
                 print(f'{pid}/{uid} {type(exc).__name__}',flush=True)

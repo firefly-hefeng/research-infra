@@ -376,6 +376,19 @@ def discovered_notebook(project_id):
     return response
 
 
+def context_response(cfg, project_id, data, offset, limit):
+    from .run_archive import page
+    archive = page(cfg, project_id, offset, limit)
+    total = archive.pop('total')
+    data.update(archive)
+    data['counts']['mlflow_runs'] = total
+    if offset + limit < total:
+        data['next_offset'] = offset + limit
+    response = jsonify(data)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
 @blueprint.get('/<project_id>/context')
 def project_context(project_id):
     """Return one shared project with versioned, paged evidence from its published card."""
@@ -388,16 +401,18 @@ def project_context(project_id):
         abort(400, '分页参数须为整数')
     if offset < 0 or not 1 <= limit <= 50:
         abort(400, 'offset 须为非负数，limit 范围为 1–50')
+    from .shared_progress import shared_config
+    cfg = shared_config()
     payload = published_cards()
     card = next((row for row in payload['projects'] if row['id'] == project_id), None)
     from .project_context import discoveries, directory_context, notebook_contexts
-    discovered = discoveries(current_app.config['RESEARCH']).get(project_id)
+    discovered = discoveries(cfg).get(project_id)
     activity = directory_context(discovered, offset, limit) if discovered else None
     if card is None:
-        notebooks = notebook_contexts(current_app.config['RESEARCH'], project_id, offset, limit)
+        notebooks = notebook_contexts(cfg, project_id, offset, limit)
         if not notebooks:
             if activity:
-                return jsonify(activity)
+                return context_response(cfg, project_id, activity, offset, limit)
             abort(404, '未找到已发布项目或已归属的团队项目目录')
         if activity:
             record = notebooks[0]
@@ -405,7 +420,7 @@ def project_context(project_id):
             record['counts'].update(activity['counts'])
             record['next_offset'] = record['next_offset'] or activity['next_offset']
             record['activity_revision'] = activity['revision']
-        return jsonify(notebooks[0])
+        return context_response(cfg, project_id, notebooks[0], offset, limit)
     summary_keys = ('id', 'name', 'owners', 'members', 'level', 'section', 'stage', 'version',
                     'as_of', 'overview', 'progress', 'methods', 'results', 'limitations',
                     'next_steps', 'coverage', 'abstract')
@@ -423,13 +438,12 @@ def project_context(project_id):
         pages['directory_activity'] = activity['directory_activity']
         pages['activity_revision'] = activity['revision']
         counts.update(activity['counts'])
-    response = jsonify(schema_version=1, revision=payload['revision'], mode=payload['mode'],
+    data = dict(schema_version=1, revision=payload['revision'], mode=payload['mode'],
                        project=summary, evaluation=evaluation, **pages, counts=counts, offset=offset, limit=limit,
                        next_offset=offset + limit if any(n > offset + limit for n in counts.values()) else None,
                        project_url='/progress/#project?id=' + project_id,
                        notebooks_url='/progress/api/notebooks')
-    response.headers['Cache-Control'] = 'private, no-cache'
-    return response
+    return context_response(cfg, project_id, data, offset, limit)
 
 
 @blueprint.get('/images/<revision>/<digest>')

@@ -7,7 +7,7 @@
 | `platform_overview()` | 三类资产计数、规范地址及中心工具名。 |
 | `asset_catalog(kind="bench", query="ADBench")` | 团队公开资源摘要；用返回的 asset_id 单独查详情。 |
 | `asset_catalog(kind="dataset", limit=50, offset=0)` | 查看完整清单时按同一 `revision` 逐页跟随 `next_offset`，到空值结束并与 `total` 对账；版本变化时重读该库。详情只传 `asset_id`。 |
-| `project_context(project_id="AD-S20", offset=0, limit=20)` | 已有项目背景、关键结果、证据和观测缺口。省略编号时用 query 按方向或名称检索项目。 |
+| `project_context(project_id="AD-S20", offset=0, limit=20)` | 读取项目背景、关键结果、证据和已归档团队 MLflow 运行。用 `project_context(query="研究方向或项目名")` 先检索编号。 |
 | `member_reports(week="2026-W50")` | 对应周的团队成员日报与周报；可按 member 编号过滤。 |
 | `literature_digest(direction="audio_llm")` | 方向近期论文；省略方向取团队精选。 |
 
@@ -22,6 +22,14 @@
 > 配置 data/share/tools/sounex-skill
 
 服务器 Agent 使用回环服务。从个人电脑发起时，沿用成员已有的 SSH 在目标服务器执行配置与查询；个人电脑无需安装或登记连接。接口与部署细节见[回环设计](mcp-loopback-design.md)。
+
+## 从项目进展找到一次训练
+
+先按名称或方向检索，再把返回的项目 ID（含自动发现的 `auto-…`）传给 `project_context`。查看 `data.counts.mlflow_runs` 获取该项目当前可见成员的已归档终态运行总数。用 `data.mlflow_runs` 读取本页；按结束时间从近到远排列，并列时按 Run ID 稳定排序。翻下一页时核对 `mlflow_revision`，发生变化从首页重读。若 `mlflow_archive_status` 为 `unavailable` 或 `not_indexed`，当前条数不足以判断是否已有团队运行。
+
+每条记录含 `run_id`、`member_id`、`status`、`start_time`、`end_time`、`metrics`、`notebook_url`。起止时间单位为 Unix 毫秒。指标沿用实验本选取的至多四项，优先验证指标和损失；值为零也是实测值。需要核对单次运行时，打开该条记录自己的 `notebook_url`。原有的 `experiments`、项目级 `metrics` 和 `result_evidence` 仍分别描述科研实验、项目指标和结论依据。
+
+单项目每页可取 1–50 条，默认 20 条。从 `offset=0` 开始，用响应的 `next_offset` 继续请求同一项目，到空值停止。该游标同时服务目录活动等证据，本页运行列表为空时也应遵循 `next_offset`。新完成的作业要等团队实验本归档才出现在这里；节点上的账号私有运行按原权限保留。需要查看仍在运行的任务时使用获准的服务器训练入口。
 
 ## 工具速查
 

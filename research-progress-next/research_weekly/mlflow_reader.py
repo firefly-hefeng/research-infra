@@ -223,6 +223,7 @@ def project_run(run, public_url=None):
         "params": entities(data.get("params")),
         "metrics": {key: value for key, value in entities(data.get("metrics")).items() if finite(value)},
         "project_id": tags.get("research.project_id"), "member_id": tags.get("research.member_id"),
+        **({"tracking_scope": tags["research.scope"]} if tags.get("research.scope") else {}),
         "experiment_id": tags.get("research.experiment_id"), "owner": tags.get("research.owner"),
         "research_direction": tags.get("research.research_direction"), "hypothesis": tags.get("research.hypothesis"),
         "data_version": tags.get("research.data_version"), "data_split": tags.get("research.data_split"),
