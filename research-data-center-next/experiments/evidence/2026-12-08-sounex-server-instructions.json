@@ -1,0 +1,97 @@
+{
+  "as_of_date": "2026-12-08",
+  "distribution": {
+    "version": "2026.12.08.3",
+    "sha256": "2a98afb578d63d8991aef1ef62cbb2120ffbf5a4301081cc18026fa1f4d68146",
+    "archive": "packages/2a98afb578d63d8991aef1ef62cbb2120ffbf5a4301081cc18026fa1f4d68146.zip",
+    "source_commit": "9dd6de8e83f5087e2cdcd75d6cb8593211716e8b"
+  },
+  "member_global_targets": {
+    "101": 18,
+    "47": 18
+  },
+  "project_locations": {
+    "101_local": 65,
+    "47_local": 31,
+    "shared": 14
+  },
+  "project_files": {
+    "created": 92,
+    "existing_merged": 18
+  },
+  "final_readback": {
+    "101": {
+      "checked": 97,
+      "unchanged": 97,
+      "conflicts": 0
+    },
+    "47": {
+      "checked": 49,
+      "unchanged": 49,
+      "conflicts": 0
+    }
+  },
+  "official_cli_discovery": {
+    "101": {
+      "version": "codex-cli 0.164.0-alpha.11.1",
+      "ordinary_member": true,
+      "offline": true,
+      "markers": {
+        "global": {
+          "begin": 1,
+          "end": 1
+        },
+        "project": {
+          "begin": 1,
+          "end": 1
+        }
+      },
+      "both_visible": true,
+      "debug_exit": 0
+    },
+    "47": {
+      "version": "codex-cli 0.164.0-alpha.11.1",
+      "ordinary_member": true,
+      "offline": true,
+      "markers": {
+        "global": {
+          "begin": 1,
+          "end": 1
+        },
+        "project": {
+          "begin": 1,
+          "end": 1
+        }
+      },
+      "both_visible": true,
+      "debug_exit": 0
+    }
+  },
+  "scope_snapshot": {
+    "registered_roots": 129,
+    "reviewed_workspaces": 110,
+    "distribution_or_data": 10,
+    "release_container": 1,
+    "undetermined": 7,
+    "explicit_personal_scope": 1,
+    "scope_file_sha256": "ce2ab4d7148b114a30e3a392c134ba188b3984bf1f67ee11d7b70d853c69f4b4",
+    "seed_manifest_sha256": "f1e813a9fff184a8d205c2ee1261eadc9b4316fddfa57d152bc0c0558dcbd0cd",
+    "last_review_delta_sha256": "4c3e34e22ef1a6dbf31ff70016202212069672a9875d2a7670bd8f1e99348a3b"
+  },
+  "official_member_configuration": {
+    "release": "2026.12.08.3",
+    "cases": 6,
+    "repetitions_per_case": 2,
+    "successful_runs": 12,
+    "tools_list_count": 15,
+    "platform_overview": {
+      "dataset": 338,
+      "model": 51,
+      "bench": 1
+    },
+    "registered_immutable_distribution": "skipped/project_outside_rule_scope",
+    "shared_delta_on_both_nodes": "unchanged on both attempts on both nodes",
+    "temporary_workspaces_cleaned": 6,
+    "source_receipt_sha256": "41d11fa5c643505b8b78d18ae21b3bd1a34110d347b3071bdcd0970699bbccd0"
+  }
+}

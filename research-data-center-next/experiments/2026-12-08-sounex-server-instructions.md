@@ -23,3 +23,9 @@
 ## 周报与成员操作
 
 成员在报告页点「自动撰写」才生成草稿，核对后另行保存。定时采集只更新证据。双机采集额外排除 Agent 指令文件的更新，避免把维护操作归为成员研究产出。[本周、上周的来源与交互核验](../../research-progress-next/experiments/2026-12-08-member-weekly-draft.md) · [成员连接说明](../../skills/sounex-skill/references/connect.md)
+
+## 最终发行回读
+
+两机共享发行指针与 ZIP 均为 `2026.12.08.3`，源码提交 `9dd6de8e83f5087e2cdcd75d6cb8593211716e8b`，ZIP SHA-256 为 `2a98afb578d63d8991aef1ef62cbb2120ffbf5a4301081cc18026fa1f4d68146`。发布后重新用正式规则预检 146 个位置，全部返回 `unchanged`。检查期间的候选目录已清理。[去标识化的验收摘要](evidence/2026-12-08-sounex-server-instructions.json)
+
+正式版另做 6 组成员配置，每组运行两次。12 次均发现 15 个 MCP 工具，并从服务读到 338 张数据卡、51 张模型卡和 1 张 Bench 卡。服务器默认 Codex 配置第二次保留原文、规则块和 MCP 设置。对新共享工作区，两机实际属主使用通用客户端各两次返回无需修改；对有 MLflow 登记但处于投放范围外的发行目录，两次均跳过并保持原样。
