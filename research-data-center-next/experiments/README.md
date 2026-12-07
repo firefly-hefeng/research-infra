@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-07 | [Sounex Skill 2026.12.07.8 成员安装与验收](2026-12-07-sounex-skill-member-install.md) | 空白 Windows 工作台一句话接入、五条 MCP 路径、双机账户与模板覆盖、分页和 MLflow 分项证据 |
 | 2026-12-07 | [普通成员 Agent 验收](2026-12-07-member-workflow-acceptance.md) | 双机 15 项 MCP、桌面接入、390 张资产卡、项目归属、文献与实验本 |
 | 2026-12-07 | [Sounex 平台集成验收](2026-12-07-sounex-integration.md) | 三库、台账、自动项目与报告、MCP、个人设备、飞书登录、GPU 及上线回退 |
 | 2026-12-07 | [三库入库、旧接收区与 Bench 验收](2026-12-07-three-libraries.md) | 双机权限与文件树、11 项同卷移动、飞书 4 项、真实 MCP 版本查询 |

@@ -78,3 +78,47 @@
 | 实验本生成 | 项目实验本包含 2 个单元。科研管理端为同一运行生成 6 个单元的 Jupyter 实验本，运行链接通过校验，成员使用 `verify --output-dir` 下载的实验本与跟踪服务存储的实验本在解析后逐项一致。 |
 | 首轮差异与复跑 | 首轮测试配置漏传管理端常规参数 `timezone`，实验本生成阶段停止。补入 `Asia/Shanghai`，在全新的临时目录和跟踪服务重跑所有步骤。复跑单元 `sonics-member-mlflow-47-verified-20261207.service` 的 `ExecMainStatus=0`、`Result=success`。管理员可用 `journalctl -u sonics-member-mlflow-47-verified-20261207.service` 复核执行摘要。 |
 | 清理回读 | 23:05:41（北京时间），101、47 分别确认本次共享临时目录 `/data/share/bench/.sonics-runtime-qa-YST435Ff` 已清理。47 两轮专用临时目录及本轮两机的资产检查临时目录均已清理，两个测试端口均已释放。101 及工作站上的本轮代码传递压缩包均已清理，101 其他任务共用的暂存父目录保留。 |
+
+## 统一包内 MLflow 与成员编写训练程序的独立验收
+
+2026-12-07，47 的普通成员读取 .7 正式包，核实包内缺少包装器实际执行的 `tracking.py`。上节 47 的实验使用了服务器提供的同版跟踪器。两节点默认 shell 可选到 Python 3.6.8，团队 MLflow 3.18.0 要求 Python 3.10 或更高版本。本轮候选补全了跟踪器，对不支持的解释器和缺少跟踪器的安装保留原训练入口与退出码。
+
+101 的普通成员 `bailu`（UID 1015，补充组 992）在本机隔离的 MLflow 3.18.0 服务和临时清册中执行测试。候选 ZIP 的 SHA-256 为 `76b0cf544ee46b6a7374abf405aaa5fdc3a88da28acf0d7c16578bc0908d64da`，包内包装器为 `4e7b86ecab1ad7aeaa4fc2bf4f8605c4033410f7513a696d58bbd123eaff1e72`。用成员身份新建的[训练脚本](evidence/2026-12-07-member-mlflow-train.py)独立保留了原字节，SHA-256 为 `209e29562b8b7f2cf1c0c545dcfcb05b0beed8374b09b293886522776738c821`。训练使用 CPU，以 17 为随机种子，在直线 `y=2x+1` 上进行全批梯度下降；中间 6 点训练，两端 2 点验证。先通过只读代码检查，再由成员在 Python 3.13.18 中运行。一次直接调用包内 CLI，另一次使用节点实际的 shell 启动器。在隔离单元中将 CLI 的配置和依赖指向本次测试，正式 Tracking 服务未接收测试运行。
+
+| 验证 | 正常完成 | 第 2 轮主动退出 |
+| --- | --- | --- |
+| Run ID | `86fde231ebc0450289b05a4f7ac651ba` | `ed185b82ecaa4f348a8d6920da53982e` |
+| 原程序启动次数、退出码、MLflow 状态 | 1 次，0，`FINISHED` | 1 次，7，`FAILED` |
+| 实测指标 | 6 个步号，训练 MSE 从 1.45716581 降至 0.40094708，末次留出 MSE 为 1.34106114 | 2 个步号，末次训练 MSE 为 1.04541666，留出 MSE 为 3.00118568 |
+| 日志和保存 | 控制台、本地日志和 MLflow 两组逐步指标逐值相等；已显式许可上传的聚合日志与下载内容字节一致 | 控制台、本地日志及两组指标逐值相等；MLflow 记录异常类别 `SystemExit` |
+| 恢复与归档 | 一份 `last.json`，重载权重后重算留出 MSE 一致。项目本 2 单元、管理端本 6 单元 | 一份 `last.json`，重算一致。项目本 2 单元、管理端本 6 单元 |
+
+两次都核对了训练入口、成员、项目、Git 提交、随机种子、轮数和保存上限。101 使用科研平台实际管理账号和进度服务解释器生成两份实验本，普通成员随后用包内 `verify RUN_ID --output-dir` 导出，解析结果与管理端文件、跟踪服务产物均逐项一致。另用系统 Python 3.6.8 执行原 shell 入口，缺少兼容环境时，测试脚本照常执行 1 次并返回 7。
+
+复核日志保存在 101 上的 `sounex-unified-member-mlflow-train-101.service` 和 `sounex-unified-member-mlflow-verify-101.service` 的 systemd journal。23:30:49 已关闭本次服务，检查成员与管理账号专用目录的绝对路径、所有者和 inode 后清理，确认临时端口释放。复跑使用独立跟踪服务、独立清册及可写输出目录，将上述脚本保存为 `train.py`，运行 `lab-mlflow run -- train.py --seed 17 --epochs 6 --output /测试目录/成功`。失败用例指定第二个输出目录，附加 `--fail-after 2`。
+
+### 正式 2026.12.07.8 在 47 训练、101 联网归档、47 导出
+
+47 上由 UID 1015 完整读取正式 ZIP，SHA-256 为 `4af6589908b4776d7925a04a5ed2cc841b3ab7d1436b8a10e946c577ca6bb392`。复用上节留存的训练代码，使用正式 `/opt/lab-mlflow/runtime/bin/python` 和 `/data/share/tools/sounex-skill/dependencies/lab-mlflow/scripts/lab_mlflow.py`。47 的成员默认环境缺少 Git。首次在创建测试仓库时退出，训练尚未启动。随后使用统一包的 `machine.py` 计算入口 SHA-256，得到与 101 相同的 `209e2956…38c821`；跟踪记录的 Git 提交确实为空，工作树状态为 `unknown`。
+
+| 47 成员执行 | Run ID | 实际结果 |
+| --- | --- | --- |
+| 正式包直接入口 | `0eb37549656e4664951ec5cdb5444f07` | 6 个步号，退出码 0、FINISHED，末次训练及留出 MSE 为 0.40094708、1.34106114。 |
+| 节点实际 shell 入口 | `f8f71450a4af488bb645dabde7927455` | 第 2 步后退出码 7、FAILED，对应 MSE 为 1.04541666、3.00118568。 |
+
+每个原程序仅执行 1 次，参数和逐步数值与 101 对齐。各自保留一份可恢复权重和 2 单元项目实验本。101 的进度服务账号通过临时、仅监听回环的 SSH 转发，使用正式管理代码读取 47 的隔离跟踪服务，给两次运行分别归档 6 单元实验本。47 成员用 `verify --output-dir` 在正式包中导出并逐项比较，两份均与 101 管理端生成的实验本、47 跟踪服务中的产物一致。101 另以 HTTP 200 读取成功运行的聚合训练日志，与 47 原文件 SHA-256 同为 `660e988ff32859d272bfe8a95d33f8582bf57165af5bd55c11f72c9d64039322`。
+
+另用该账号在 47 查询自己已登记的真实共享项目，实际 5050 常驻连接健康端点返回 HTTP 200，成员和项目自动匹配；此项目当时尚无正式实验。联测的两个合成实验只写入隔离数据库。23:37:30 双机实测各自临时目录已移除、两端监听端口释放，工作站转发进程退出。47 的执行与导出摘要可用 `journalctl -u sounex-final-member-mlflow-train-47-v2.service -u sounex-final-member-mlflow-verify-47.service` 复查。
+
+最终以 UID 1015 从 101、47 各自读取 90,074 字节的正式 ZIP 并校验完整 SHA-256。两端分别对照 ZIP、共享发布目录和本机 `/opt/lab-mlflow`，四个文件 `SKILL.md`、`lab_mlflow.py`、`team_access.py`、`tracking.py` 逐字节相等。两端正式 Tracking 健康检查均为 HTTP 200。
+
+### 101 通过正式 2026.12.07.8 共享入口复跑
+
+101 的成员 `bailu`（UID 1015）在新的隔离清册和跟踪库中，用 `/opt/lab-mlflow/runtime/bin/python /data/share/tools/sounex-skill/dependencies/lab-mlflow/scripts/lab_mlflow.py run --` 实际启动成功和失败用例。运行前完整校验正式 ZIP（SHA-256 同上），使用相同的训练脚本、种子、数据和参考环境。Git 提交为 `34a53fe274e8b99015c2887d3dd49fe142d324d6`，两条 MLflow 记录都回读到该提交、原参数、当前成员和正确项目。
+
+| 101 正式入口实际运行 | Run ID | 训练／留出 MSE | 保存和实验本 |
+| --- | --- | --- | --- |
+| 6 步，FINISHED，退出 0 | `fd57cb1c3c6a42f3879e53035b718d8c` | 0.40094708／1.34106114 | 1 个可恢复的末步检查点，项目本 2 单元，管理端本 6 单元 |
+| 第 2 步退出 7，FAILED | `5e23992eac39447ab3c45e68c62d43f8` | 1.04541666／3.00118568 | 1 个可恢复的第 2 步检查点，项目本 2 单元，管理端本 6 单元 |
+
+逐步日志与 MLflow 数值一致，两个原程序各启动一次，恢复检查点后重算的留出误差一致。成员用正式包的 `verify --output-dir` 导出后，与跟踪端产物及管理程序实际生成的两份实验本分别相等。101 的 `sounex-official-member-train-101.service` 和 `sounex-official-member-verify-101.service` 保留执行日志。23:41:50 已按所有者、绝对路径和 inode 校验并移除本次两个临时目录，确认跟踪进程停止、回环端口释放。
