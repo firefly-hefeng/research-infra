@@ -51,6 +51,19 @@ with tempfile.TemporaryDirectory() as folder:
 
 Codex 默认使用当前 `CODEX_HOME` 或个人 `.codex` 下的技能目录，配置的 MCP 名为 `sounex`。若指定其他服务入口时发现同名连接已存在，先向成员核对要使用的连接。已设置的工具访问限制、其他 MCP 和个人修改过的同名技能均应保留。服务器上已有的受管链接只需核对内容。个人电脑上由旧安装器生成且内容完整的历史版本会在新连接验收后移出技能发现目录，归档位置见输出的 `prior_skills`。有个人修改的旧版本继续保留。
 
+## 服务器成员和项目规则
+
+101、47 用成员 Codex 配置目录内的 `AGENTS.md` 提供通用科研规范，用团队项目根的 `AGENTS.md` 提供该项目的实验记录约定。通过 `--local` 完成配置后，配置器按已核验的个人登录身份维护其家目录内实际使用的 Codex 全局规则。如果当前工作目录所属的团队项目通过项目归属和文件权限核对，还会维护这一项目根的规则。个人电脑通过 `--host` 或 `--url` 接入时只配置个人 Skill 和 MCP。
+
+维护者使用发行包内的 `scripts/agent_rules.py`。全局模板为 `assets/agents-global.md`，项目模板为 `assets/agents-project.md`。在相应目标身份下先检查，再对明确授权的目录应用。全局目标是该服务器成员**实际的 Codex 配置目录**（通常为 `~/.codex`），项目目标是该成员有权维护的**团队项目根**。以下命令中的目录需替换成真实绝对路径。
+
+```sh
+/data/services/miniforge3/bin/python3 /data/share/tools/sounex-skill/scripts/agent_rules.py --scope global --directory /成员的Codex配置目录 --check
+/data/services/miniforge3/bin/python3 /data/share/tools/sounex-skill/scripts/agent_rules.py --scope project --directory /已授权的团队项目根 --check
+```
+
+检查结果与预期相符时，把同一条命令的 `--check` 换为 `--apply`，然后再检查一次。工具追加或更新带标记的规则段，保留已有项目说明和成员手写内容。配置器在 `agent_rules` 中逐项列出规则处理结果。目标文件有冲突时，已配置的 Skill 和 MCP 仍可使用，维护者可单独复核该文件。
+
 ## 完成判定
 
 安装器核对发行包 SHA-256 和逐文件清单，实际执行初始化、列工具、读取概览，输出版本、工具数与三库实时条数。再由当前 Agent 调用 `platform_overview`；找某一方向的资源或项目时，接着调用 `asset_catalog`、`project_context`、`member_reports` 或 `literature_digest`。当前客户端尚未刷新技能和 MCP 清单时，在同一台设备新开一次会话后复查。训练任务仍在选定的服务器按其本机 MLflow 说明执行。

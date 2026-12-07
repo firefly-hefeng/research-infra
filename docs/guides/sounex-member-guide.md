@@ -4,6 +4,8 @@
 
 在 101、47 上照常写代码、训练和评测。平台把已有的团队项目、实验记录、共享资产和论文连在一起。成员可以直接在门户查，也可以让自己的 Agent 按项目、方向或资源版本查询。团队项目的证据在实验室范围内共享；个人私有目录和限阅原件按原权限使用。
 
+在 101 和 47 上，Codex 从成员的 `~/.codex/AGENTS.md` 以及已接入项目根目录的 `AGENTS.md` 读取实验室规则。打开新的项目会话即可加载。个人电脑通过 SSH 安装 Skill 时，规则留在服务器对应的作用范围。
+
 ## 从科研问题进入平台
 
 - **找数据、模型与基准。** 在[科研工作台](https://rmp.wuwangwo.top/)打开数据管理中心，分别查数据集、模型、Bench。选定资源后核对版本、许可、量纲和共享路径。Bench 集只收录 `/data/share/bench/` 下的套件，同一套件的多个版本共用一条记录。ADBench 的正式位置为 `/data/share/bench/adbench/`，复现实验时固定具体版本。飞书台账可按名称查用途、版本、共享位置和使用限制。[模型集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblrgUauqxBr0Sb5&view=vewY69pJuY) · [Bench 集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblb9Clct6Rl6eP0&view=vewexmApvU)

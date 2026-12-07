@@ -8,8 +8,10 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 from queue import Empty, Queue
 from threading import Thread
@@ -412,6 +414,11 @@ def main():
             legacy = retire_old_skills(location.parent)
             if legacy:
                 result["prior_skills"] = legacy
+            if args.local and sys.platform.startswith("linux") and os.geteuid()!=0:
+                helper = location/"scripts"/"agent_rules.py"
+                if helper.is_file():
+                    rules = runpy.run_path(str(helper))["after_local_configuration"]
+                    result["agent_rules"] = rules(home if client else None, Path.cwd())
     if not client and command:
         result["mcp"] = {"command":command[0],"args":command[1:],"env":ssh_env}
     elif not client:

@@ -13,6 +13,8 @@ description: 配置成员电脑或服务器上的 Sounex 科研平台连接，�
 
 查询资料、进展或论文时，按 [平台查询与资料流程](references/platform.md) 处理。保持现有 MCP 连接和来源权限；这些查询不需要改训练代码。
 
+在 101、47 上按成员 Codex 配置目录和当前团队项目根的 `AGENTS.md` 工作。维护受管规则段时使用[服务器成员和项目规则](references/connect.md#服务器成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
+
 ## 上传数据、模型与检查代码
 
 - 上传公开数据集或模型：使用 [lab-asset-submit](stages/lab-asset-submit/SKILL.md)，读取 [上传规范](references/upload-standard.md)。核对 Data sheet／资料卡的实际目录、许可与已有版本，准备人读说明和现有平台清单，核验后发布到 datasets 或 models。
@@ -29,6 +31,8 @@ python3 <本 Skill 目录>/scripts/machine.py --project-root /实际项目目录
 它核对主机名、本机 `/etc/lab-mlflow.json` 和已安装的训练 Skill，调用只读的 `lab-mlflow status` 确认项目和成员。优先读取返回的 `lab_mlflow.skill`，使用返回的本机入口；不要用包内副本覆盖正在使用的服务。个人电脑返回 `remote_required` 时，通过成员已有的 SSH 连接在目标节点执行。机器未知、配置冲突或归属不清时只补该项信息，不猜节点、成员或 Run ID。
 
 已确认的共用账号身份可传 `--member 实际成员ID`；多个项目歧义可传 `--project 实际项目ID`。这些参数交给现有 lab-mlflow 核验，不授予访问权限。
+
+本机 `lab-mlflow status` 已自动匹配项目和成员时，可直接按训练说明追踪运行。成员明确要求保存项目选择时才使用 `lab-mlflow bind`。它写入 `.research-notebook.json` 并在当前项目追加 MLflow 实验记录说明。日常科研规则由上面的成员和项目规则工具维护。
 
 ## 训练、代码与实验记录
 

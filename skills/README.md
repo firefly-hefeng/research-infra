@@ -7,6 +7,7 @@
 | sounex-skill/SKILL.md | 总入口、按需查询工具和阶段，references/connect.md 给出服务器与远程连接示例。 |
 | sounex-skill/scripts/bundle.py | 构建和校验带来源清单的 ZIP。 |
 | install.py、deploy-team.py | 当前 Linux 账号或两节点中央发行，保留既有客户端和发行版本。 |
+| sounex-skill/scripts/agent_rules.py、sounex-skill/assets/agents-*.md | 在实验室服务器上用已授权账号维护全局或项目 `AGENTS.md` 中的 Sounex 段落。脚本按指定目录预检或应用，模板随 Skill 发行。 |
 | configure.py、mcp_stdio.py | 个人设备配置与 SSH stdio 接入，仅向平台回环只读 MCP 转发。 |
 | sounex-skill/tests/ | 打包、冲突保护、重复安装、服务端隔离演练。 |
 
