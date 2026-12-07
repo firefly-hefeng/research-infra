@@ -24,6 +24,8 @@
 
 在启动训练的同一台服务器使用原 Linux 账号，运行 `lab-mlflow verify RUN_ID --store private --save`。返回结果列出参数、最新指标、产物和账号目录内的实验本路径。两台服务器各有独立的私有库，位置为节点数据盘的 `/data/services/lab-mlflow-private/<数字 UID>/`。管理员新增训练账号后，可在该节点用管理员权限运行发布源码中的 `python3 research-progress-next/deploy/install-lab-mlflow.py provision-private`。该命令为新 UID 准备目录并核对已有目录的权限。多人共用一个 Linux 登录名时，共用该账号的人也能读取这些记录。
 
+训练脚本自行写出的结果、控制台日志和 checkpoint 由脚本的输出路径决定。需要账号私有时，将这些输出也定向到同一 UID 专区下的项目子目录。两台服务器会定期开放 `/data/users` 工作区的读取权限。
+
 账号私有库不参与中央索引。后来绑定项目不会补发先前的运行。如需发布历史结果，由成员和项目负责人先核对项目、成员、原始 Run ID 及允许分享的指标和材料，再由管理员按历史实验补录流程登记。补录获得独立的团队 Run ID，应保留与原私有 Run ID 的对应关系。[历史实验补录入口](https://github.com/firefly-hefeng/research-infra/blob/main/research-progress-next/examples/depalign_backfill.py)
 
 ## 已确认归属的团队接入
