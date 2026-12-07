@@ -1,22 +1,51 @@
 #!/usr/bin/env python3
-"""Install a verified workflow release for the current user. Python 3.9+, no sudo."""
+"""Install a verified workflow release for the current account on nodes 101 and 47."""
 import argparse
 from contextlib import contextmanager
 try:
     import fcntl
 except ImportError:
-    fcntl = None  # Personal Windows clients use the package verifier via configure.py.
+    fcntl = None  # Offline verification also works outside the lab servers.
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import socket
+import sys
 import stat
 import tempfile
 import zipfile
 
 BASE = Path(__file__).resolve().parent
 SHARED = Path('/data/share/tools/sounex-skill/current')
+
+
+# Bootstrap scripts must also work before the first shared release is activated.
+SERVER_HOSTS = {'izuf6jc6bqdgxmhcci4k3wz': '101', 'izuf6hoqxac6cp0ymyoqkbz': '47'}
+SERVER_CONFIG = Path('/etc/lab-mlflow.json')
+REMOTE_HINT = '仅支持在已核验的 101 或 47 上配置。请通过本人已有 SSH 连接在目标服务器运行共享盘配置器。'
+
+
+def require_server():
+    if not sys.platform.startswith('linux'):
+        raise ValueError(REMOTE_HINT)
+    node = SERVER_HOSTS.get(socket.gethostname().casefold())
+    if not node:
+        raise ValueError(REMOTE_HINT)
+    try:
+        fd = os.open(SERVER_CONFIG, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                raise ValueError(REMOTE_HINT)
+            record = json.load(source)
+    except (OSError, ValueError) as exc:
+        raise ValueError(REMOTE_HINT) from exc
+    if (not isinstance(record, dict) or record.get('node') != node or
+            record.get('tracking_uri') != 'http://127.0.0.1:5050'):
+        raise ValueError(REMOTE_HINT)
+    return node
 
 
 def sha(raw):
@@ -211,6 +240,7 @@ def main():
     if bool(args.archive) != bool(args.sha256):
         parser.error('--archive 与 --sha256 须一起提供')
     try:
+        require_server()
         if args.archive:
             archive,expected = args.archive,args.sha256
         else:

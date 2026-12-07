@@ -17,11 +17,11 @@
 
 ## 成员接入
 
-在服务器或个人电脑上对 Agent 说：
+在 101 或 47 的成员会话中对 Agent 说：
 
 > 配置 data/share/tools/sounex-skill
 
-服务器 Agent 使用回环服务，个人电脑由配置器通过成员已有的 SSH 连接访问。接口与部署细节见[回环设计](mcp-loopback-design.md)。
+服务器 Agent 使用回环服务。从个人电脑发起时，沿用成员已有的 SSH 在目标服务器执行配置与查询；个人电脑无需安装或登记连接。接口与部署细节见[回环设计](mcp-loopback-design.md)。
 
 ## 工具速查
 

@@ -153,6 +153,7 @@ def publish_distribution(base, archive, expected, manifest, contents):
 def deploy(archive, expected, apply=False):
     if os.geteuid()!=0:
         raise ValueError('团队部署须由维护者以 root 执行；成员使用 install.py')
+    install.require_server()
     contents,manifest,names=install.package(archive,expected)
     product=manifest['name']
     if product != 'sounex-skill':

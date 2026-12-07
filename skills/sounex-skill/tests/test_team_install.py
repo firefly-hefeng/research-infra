@@ -92,7 +92,8 @@ class TeamInstallTests(unittest.TestCase):
 
     def test_one_click_prefers_shared_and_refuses_descriptor_mismatch(self):
         (self.base/'release.json').write_text(json.dumps(dict(archive='release.zip',sha256=self.digest)))
-        with patch.object(install,'BASE',self.base),patch.object(install,'SHARED',self.root), \
+        with patch.object(install,'require_server',return_value='101'), \
+             patch.object(install,'BASE',self.base),patch.object(install,'SHARED',self.root), \
              patch.object(Path,'home',return_value=self.home),patch.object(sys,'argv',['install.py']), \
              contextlib.redirect_stdout(io.StringIO()):
             install.main()

@@ -4,7 +4,7 @@
 
 > 配置 data/share/tools/sounex-skill
 
-服务器使用本机回环 MCP，远端使用本人的实验室 SSH 连接。配置细节见[连接说明](connect.md)。配置后先检查 `tools/list` 和 `platform_overview()`，日常只读取当前问题需要的中心。新研究从[项目初始化](../stages/lab-project-init/SKILL.md)选资源、查同方向已有结果并确定评测口径。
+101、47 使用服务器回环 MCP。从个人电脑发起时，由本人已有 SSH 会话在服务器执行查询。配置细节见[连接说明](connect.md)。配置后先检查 `tools/list` 和 `platform_overview()`，日常只读取当前问题需要的中心。新研究从[项目初始化](../stages/lab-project-init/SKILL.md)选资源、查同方向已有结果并确定评测口径。
 
 | 成员的需求 | 查询顺序与依据 |
 | --- | --- |

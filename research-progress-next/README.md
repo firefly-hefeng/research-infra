@@ -244,7 +244,7 @@ python -m research_weekly.cli --config config.server.json refresh-project-cards
 
 ### 实验记录本的数据来源
 
-101 和 47 上，成员在训练项目内请 Agent「接入 lab-mlflow skill」。[技能入口](skills/lab-mlflow/SKILL.md)解释如何绑定及接入日常命令；[操作指南](deploy/knowledge/mlflow.md)说明训练、管理端归档和本地取回的关系。与项目一起维护的 `.research-notebook.json` 只保存项目编号，实际成员在每次启动时核对。
+101 和 47 上，成员在训练项目内请 Agent「接入 lab-mlflow skill」。[技能入口](skills/lab-mlflow/SKILL.md)解释如何绑定及接入日常命令；[操作指南](deploy/knowledge/mlflow.md)说明训练、管理端归档和本地取回的关系。与项目一起维护的 `.research-notebook.json` 只保存项目编号，实际成员在每次启动时核对。 归属待确认时，服务器按当前 Linux 账号记录真实运行。可在原节点用 `lab-mlflow verify RUN_ID --store private --save` 回查并导出私有实验本。确认归属后，团队新运行按项目归档，历史记录由负责人审核后补录。
 
 维护时用 [部署工具](deploy/install-lab-mlflow.py) 分发技能及同版本的 `tracking.py`。现有导入定时任务通过 `training_directory.py` 从登记目录、项目归并和成员表刷新双机共用的目录文件。47 的传输账户只允许从指定内网地址用固定公钥连接 101 的 5050；47 端监听回环。管理端 `mlflow_record.py` 将已接入运行的原生字段、逐页指标和递归产物目录加入终态实验本，读到的凭据字段作遮盖。新服务器安装顺序及验证见[本次验收记录](experiments/2026-12-02-lab-mlflow.md)。
 

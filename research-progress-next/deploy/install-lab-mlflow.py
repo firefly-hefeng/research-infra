@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ LINK_HOME = Path("/var/lib") / REMOTE
 CONFIG = Path("/etc/lab-mlflow.json")
 UNIT = Path("/etc/systemd/system")
 SHARED = Path("/data/share/public/rmp/lab-mlflow")
+PRIVATE_ROOT = Path("/data/services/lab-mlflow-private")
 PYTHON = "/data/services/miniforge3/bin/python"
 DISCOVERY = (".agents/skills", ".codex/skills", ".claude/skills")
 
@@ -62,7 +64,49 @@ def discover(home):
         target.symlink_to(DEST,target_is_directory=True)
 
 
+def training_users():
+    return [u for u in pwd.getpwall() if 1000 <= u.pw_uid < 65534
+            and not u.pw_shell.endswith(("false", "nologin"))
+            and (Path("/data/users", u.pw_name).is_dir() or u.pw_name == "rmp")]
+
+
+def provision_private():
+    """Prepare UID-owned work areas on the local data disk, outside shared ACL jobs."""
+    parent = PRIVATE_ROOT.parent
+    if os.geteuid() != 0 or parent.resolve(strict=True) != parent:
+        raise ValueError("Expected root and the canonical service directory")
+    for ancestor in (parent, *parent.parents):
+        info = ancestor.stat()
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError("Unsafe private-store ancestor: " + str(ancestor))
+    mount = subprocess.check_output(["findmnt", "-nr", "-T", str(parent), "-o", "TARGET,FSTYPE"],
+                                    universal_newlines=True).strip().split()
+    if len(mount) != 2 or mount[0] != "/data" or mount[1] not in {"ext4", "xfs", "btrfs", "zfs"}:
+        raise ValueError("Expected a mounted local /data disk")
+    if not os.path.lexists(PRIVATE_ROOT):
+        PRIVATE_ROOT.mkdir(mode=0o711)
+        PRIVATE_ROOT.chmod(0o711)
+    info = PRIVATE_ROOT.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or (info.st_uid, info.st_gid) != (0, 0)
+            or stat.S_IMODE(info.st_mode) != 0o711
+            or "system.posix_acl_default" in os.listxattr(PRIVATE_ROOT)
+            or "system.posix_acl_access" in os.listxattr(PRIVATE_ROOT)):
+        raise ValueError("Unexpected ownership, permissions or ACL on " + str(PRIVATE_ROOT))
+    accounts = training_users()
+    for user in accounts:
+        target = PRIVATE_ROOT / str(user.pw_uid)
+        if not os.path.lexists(target):
+            target.mkdir(mode=0o700)
+            os.chown(target, user.pw_uid, user.pw_gid)
+        info = target.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or (info.st_uid, info.st_gid) != (user.pw_uid, user.pw_gid)
+                or stat.S_IMODE(info.st_mode) != 0o700 or target.stat().st_dev != PRIVATE_ROOT.stat().st_dev):
+            raise ValueError("Unexpected ownership, permissions or mount on " + str(target))
+    return len(accounts)
+
+
 def install(node, source):
+    provision_private()
     skill = source/"skills"/"lab-mlflow"
     put(DEST/"SKILL.md",(skill/"SKILL.md").read_bytes())
     put(DEST/"scripts"/"lab_mlflow.py",(skill/"scripts/lab_mlflow.py").read_bytes())
@@ -82,10 +126,9 @@ def install(node, source):
     import inspect
     code += inspect.getsource(discover)+"\ndiscover(sys.argv[1])"
     users = []
-    for u in pwd.getpwall():
-        if 1000 <= u.pw_uid < 65534 and not u.pw_shell.endswith(("false","nologin")) and (Path("/data/users",u.pw_name).is_dir() or u.pw_name=="rmp"):
-            invoke("runuser","-u",u.pw_name,"--","/usr/bin/python3","-c",code,u.pw_dir)
-            users.append(u.pw_name)
+    for u in training_users():
+        invoke("runuser","-u",u.pw_name,"--","/usr/bin/python3","-c",code,u.pw_dir)
+        users.append(u.pw_name)
     discover("/etc/skel")
     if node=="101":
         invoke("runuser","-u","rmp","--","mkdir","-p","-m","0755",str(SHARED))
@@ -152,11 +195,13 @@ if __name__=="__main__":
     install_cmd=sub.add_parser("install")
     install_cmd.add_argument("--node",choices=["101","47"],required=True)
     install_cmd.add_argument("--source",type=Path,required=True)
+    sub.add_parser("provision-private", help="Prepare isolated data-disk storage for current local training accounts")
     sub.add_parser("prepare-peer")
     for mode in ("authorize-peer","activate-peer"):
         c=sub.add_parser(mode);c.add_argument("--address",required=True);c.add_argument("--public-key",required=True)
     args=parser.parse_args()
     if args.action=="install":install(args.node,args.source)
+    elif args.action=="provision-private":print(json.dumps({"accounts":provision_private(),"root":str(PRIVATE_ROOT)}))
     elif args.action=="prepare-peer":prepare()
     elif args.action=="authorize-peer":authorize(args.address,args.public_key)
     elif args.action=="activate-peer":activate(args.address,args.public_key)

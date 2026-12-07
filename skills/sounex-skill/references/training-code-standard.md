@@ -32,7 +32,7 @@ python3 /data/share/tools/sounex-skill/current/scripts/machine.py --project-root
 python3 /data/share/tools/sounex-skill/current/scripts/code_audit.py --root /实际项目
 ```
 
-训练前使用[随包的 MLflow 工作流程](../dependencies/lab-mlflow/SKILL.md)核对成员归属和原项目解释器。普通 shell 的 `python3` 可用于上述只读检查；训练沿用项目日常使用的 Python 环境。团队 SDK 3.18.0 需要 Python 3.10 或更高版本，以训练环境中实际导入的版本为准。
+训练前使用[随包的 MLflow 工作流程](../dependencies/lab-mlflow/SKILL.md)核对成员归属和原项目解释器。普通 shell 的 `python3` 可用于上述只读检查；训练沿用项目日常使用的 Python 环境。团队 SDK 3.18.0 需要 Python 3.10 或更高版本，以实际记录运行的 Python 能导入的 SDK 版本为准。已有明确团队归属的实验沿用团队归档。未确认项目和成员归属的实验一律先按当前节点的 Linux 账号私有记录，确认归属后方可发布到团队。本节点私有库位于 `/data/services/lab-mlflow-private/<UID>/`，由该实际 Linux 账号访问。共用登录的多人共用同一 UID，其他普通账号无权读取。自填姓名、`--member` 或 `LAB_MLFLOW_MEMBER` 不能单独确认实名团队归属。执行前读取 status 的范围，结束后用 verify 核对真实 Run ID 的可见性。
 
 新项目或成员选用的短测试可直接使用两节点的 `/opt/lab-mlflow/runtime/bin/python`（Python 3.13.18，MLflow 3.18.0）。运行既有项目时保留其解释器、依赖和原启动参数。
 

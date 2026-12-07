@@ -1,6 +1,6 @@
 ---
 name: sounex-skill
-description: 配置成员电脑或服务器上的 Sounex 科研平台连接，查询数据、模型、Bench、团队项目、报告与文献，按规范上传共享资源，并在 101、47 接入训练记录。
+description: 在实验室 101、47 服务器配置 Sounex 科研平台连接，查询数据、模型、Bench、团队项目、报告与文献，按规范上传共享资源，并在 101、47 接入训练记录。
 ---
 
 # Sounex Skill
@@ -9,11 +9,11 @@ description: 配置成员电脑或服务器上的 Sounex 科研平台连接，�
 
 > 配置 data/share/tools/sounex-skill
 
-在实际启动个人 Agent 的电脑执行[成员接入](references/connect.md)。这里的路径是实验室共享盘 `/data/share/tools/sounex-skill`。采用成员已授权的连接，安装并核验 `sounex-skill`，再通过 `platform_overview` 读回实时库藏。
+在成员自己的 101 或 47 会话中执行[服务器接入](references/connect.md)。从个人电脑发起时通过已有的 SSH 在目标服务器执行，配置和凭据均不写入个人电脑。路径是实验室共享盘 `/data/share/tools/sounex-skill`。采用成员已授权的连接，安装并核验 `sounex-skill`，再通过 `platform_overview` 读回实时库藏。
 
 查询资料、进展或论文时，按 [平台查询与资料流程](references/platform.md) 处理。保持现有 MCP 连接和来源权限；这些查询不需要改训练代码。
 
-Codex 配置时将科研指引写入成员设备的全局 `AGENTS.md`，并在选定项目的规则文件维护项目段。新项目会话会继承全局指引。研究起步时使用[新项目与交接](stages/lab-project-init/SKILL.md)；规则范围和安装结果见[成员和项目规则](references/connect.md#成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
+Codex 配置时将科研指引写入服务器上该成员的全局 `AGENTS.md`，并在选定项目的规则文件维护项目段。新项目会话会继承全局指引。研究起步时使用[新项目与交接](stages/lab-project-init/SKILL.md)；规则范围和安装结果见[成员和项目规则](references/connect.md#成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
 
 ## 上传数据、模型与检查代码
 
@@ -28,11 +28,11 @@ Codex 配置时将科研指引写入成员设备的全局 `AGENTS.md`，并在�
 python3 <本 Skill 目录>/scripts/machine.py --project-root /实际项目目录
 ```
 
-它核对主机名、本机 `/etc/lab-mlflow.json` 和已安装的训练 Skill，调用只读的 `lab-mlflow status` 确认项目和成员。优先读取返回的 `lab_mlflow.skill`，使用返回的本机入口；不要用包内副本覆盖正在使用的服务。个人电脑返回 `remote_required` 时，通过成员已有的 SSH 连接在目标节点执行。机器未知、配置冲突或归属不清时只补该项信息，不猜节点、成员或 Run ID。
+它核对主机名、本机 `/etc/lab-mlflow.json` 和已安装的训练 Skill，调用只读的 `lab-mlflow status` 确认项目和成员。优先读取返回的 `lab_mlflow.skill`，使用返回的本机入口；不要用包内副本覆盖正在使用的服务。从个人电脑发起时，通过成员已有的 SSH 在目标节点执行。机器未知、配置冲突或归属不清时只补该项信息，不猜节点、成员或 Run ID。
 
-已确认的共用账号身份可传 `--member 实际成员ID`；多个项目歧义可传 `--project 实际项目ID`。这些参数交给现有 lab-mlflow 核验，不授予访问权限。
+`--project`、`--member` 和 `LAB_MLFLOW_MEMBER` 只提供筛选线索。共用登录、目录名或自填成员 ID 都不能独立确认实名归属；只有当前节点、实际 UID、项目目录权限与已发布的成员归属依据相符，才使用团队归档。
 
-本机 `lab-mlflow status` 已自动匹配项目和成员时，可直接按训练说明追踪运行。成员明确要求保存项目选择时才使用 `lab-mlflow bind`。它写入 `.research-notebook.json` 并在当前项目追加 MLflow 实验记录说明。日常科研规则由上面的成员和项目规则工具维护。
+先读服务器 `lab-mlflow status` 的项目归属、记录范围和归档位置，再按训练说明追踪。未确认项目和成员归属的实验一律先按当前节点的 Linux 账号私有记录，仅在确认归属后才可发布到团队范围。已有明确团队归属的实验按其团队入口核对。成员明确要求保存项目选择时才使用 `lab-mlflow bind`。它写入 `.research-notebook.json` 并在当前项目追加 MLflow 实验记录说明。日常科研规则由上面的成员和项目规则工具维护。
 
 ## 训练、代码与实验记录
 

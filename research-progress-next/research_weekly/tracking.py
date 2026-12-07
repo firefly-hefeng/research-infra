@@ -118,14 +118,14 @@ def notebook_run(project_id, member_id, *, repository=".", name=None, data_versi
 
     if not os.environ.get("MLFLOW_TRACKING_URI"):
         raise ValueError("请将 MLFLOW_TRACKING_URI 设为实验室的 MLflow Tracking 地址")
-    experiment_path = experiment_name(project_id, member_id)
     fields = dict(experiment_id=experiment_id, owner=owner, research_direction=research_direction,
                   hypothesis=hypothesis, data_version=data_version, code_version=code_version,
                   environment=environment, eln_path=eln_path, conclusion=conclusion,
                   evaluation_protocol=evaluation_protocol, data_split=data_split, backfill=backfill)
     active = mlflow.active_run()
     if active and active.data.tags.get("research.capture") == "autolog":
-        if (active.data.tags.get("research.project_id"), active.data.tags.get("research.member_id")) != (project_id, member_id):
+        if (active.data.tags.get("research.scope") != "node-private" and
+                (active.data.tags.get("research.project_id"), active.data.tags.get("research.member_id")) != (project_id, member_id)):
             raise ValueError("训练启动器与脚本指定的项目或成员不一致")
         supplied = research_tags(project_id, member_id, **fields)
         supplied.pop("research.project_id", None)
@@ -138,7 +138,7 @@ def notebook_run(project_id, member_id, *, repository=".", name=None, data_versi
             record_failure(mlflow, exc)
             raise
         return
-    experiment = mlflow.set_experiment(experiment_path)
+    experiment = mlflow.set_experiment(experiment_name(project_id, member_id))
     provenance = git_tags(repository)
     if fields["code_version"] is None:
         fields["code_version"] = provenance.get("mlflow.source.git.commit")
@@ -338,12 +338,37 @@ def enable_training_autolog(mlflow):
         register_post_import_hook(configure, library)
 
 
-def start_capture(project, member, repository, command, metadata=None):
+def start_capture(project, member, repository, command, metadata=None, private_store=None):
     import mlflow
 
     if not os.getenv("MLFLOW_TRACKING_URI"):
         raise ValueError("缺少 MLFLOW_TRACKING_URI")
-    experiment = mlflow.set_experiment(experiment_name(project, member))
+    if private_store is None:
+        experiment = mlflow.set_experiment(experiment_name(project, member))
+    else:
+        # Serialize first-time SQL schema migration and experiment creation in this account.
+        import fcntl
+        import pwd
+        import stat
+        user = pwd.getpwuid(os.getuid())
+        artifacts = (private_store / "artifacts").as_uri()
+        for directory in (private_store, private_store / "artifacts"):
+            info = directory.lstat()
+            if (directory.resolve() != directory or not stat.S_ISDIR(info.st_mode) or
+                    info.st_uid != user.pw_uid or stat.S_IMODE(info.st_mode) != 0o700):
+                raise ValueError("私有跟踪目录未通过本账号权限核查。")
+        if (os.getenv("MLFLOW_TRACKING_URI") != "sqlite:///" + str(private_store / "tracking.sqlite3") or
+                os.getenv("_MLFLOW_SERVER_ARTIFACT_ROOT") != artifacts):
+            raise ValueError("私有跟踪库或产物路径配置不一致。")
+        fd = os.open(private_store/"init.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd,"rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            experiment = mlflow.get_experiment_by_name("node-private")
+            if experiment is None:
+                mlflow.create_experiment("node-private",artifact_location=artifacts)
+            experiment = mlflow.set_experiment("node-private")
+            if experiment.artifact_location != artifacts:
+                raise ValueError("现有私有实验使用其他产物路径。")
     is_module = command[0] == "-m"
     entry = command[1] if is_module else Path(command[0]).name
     params, datasets = launch_inputs(command[2:] if is_module else command[1:])
@@ -355,6 +380,10 @@ def start_capture(project, member, repository, command, metadata=None):
         fields["environment"] = capture_environment()
     tags = {**provenance, **research_tags(project, member, **fields),
             "research.capture": "autolog", "research.training.entry": entry}
+    if private_store is not None:
+        del tags["research.project_id"], tags["research.member_id"]
+        tags.update({"research.scope":"node-private","research.linux_account":user.pw_name,
+                     "research.linux_uid":str(user.pw_uid),"research.node":os.uname().nodename})
     if os.getenv("LAB_MLFLOW_INTEGRATION") == "lab-mlflow/v1":
         tags["research.integration"] = "lab-mlflow/v1"
     tags["research.git.commit"] = tags.get("mlflow.source.git.commit", "")
@@ -400,6 +429,8 @@ def main(arguments=None):
     parser.add_argument("--project", default=os.getenv("RESEARCH_PROJECT_ID"))
     parser.add_argument("--member", default=os.getenv("RESEARCH_MEMBER_ID"))
     parser.add_argument("--repository", default=".", help="记录 Git 提交的工作目录")
+    parser.add_argument("--private-store", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--account-fallback", type=Path, help=argparse.SUPPRESS)
     for field in STANDARD_TAG_FIELDS:
         if field == "environment":
             continue
@@ -419,7 +450,7 @@ def main(arguments=None):
     ranks = [rank] if rank is not None else [os.getenv("LOCAL_RANK", "0"), os.getenv("GROUP_RANK", "0"), os.getenv("NODE_RANK", "0")]
     if any(r.isdecimal() and int(r) > 0 for r in ranks):
         return run_target(command)
-    if not options.project:
+    if options.private_store is None and not options.project:
         binding = Path(options.repository) / ".research-notebook.json"
         if binding.is_file():
             try:
@@ -428,15 +459,19 @@ def main(arguments=None):
                 options.project = json.loads(binding.read_text(encoding="utf-8"))["project_id"]
             except (OSError, ValueError, TypeError, KeyError):
                 parser.error(".research-notebook.json 需要有效的 project_id")
-    try:
-        experiment_name(options.project, options.member)
-    except ValueError as exc:
-        parser.error(str(exc))
+    if options.private_store is None:
+        try:
+            experiment_name(options.project, options.member)
+        except ValueError as exc:
+            parser.error(str(exc))
     metadata = {field: getattr(options, field) for field in STANDARD_TAG_FIELDS
                 if field != "environment" and getattr(options, field) is not None}
     try:
         with initialization_environment():
-            if metadata:
+            if options.private_store is not None:
+                mlflow, run_id = start_capture(None, None, options.repository, command,
+                                               metadata=metadata, private_store=options.private_store)
+            elif metadata:
                 mlflow, run_id = start_capture(options.project, options.member, options.repository, command,
                                                metadata=metadata)
             else:
@@ -444,6 +479,11 @@ def main(arguments=None):
                 mlflow, run_id = start_capture(options.project, options.member, options.repository, command)
     except Exception as exc:
         # A tracker outage must not retry training or suppress the original program's exit status.
+        if options.private_store is None and options.account_fallback and options.account_fallback.is_file():
+            print("团队跟踪初始化未获确认（" + type(exc).__name__ + "）；转入本节点账号私有库，尚未执行训练。",
+                  file=sys.stderr, flush=True)
+            os.execv(sys.executable,[sys.executable,str(options.account_fallback),"run","--store","private",
+                                     "--root",str(options.repository),"--",*command])
         print("未连接到实验跟踪服务（" + type(exc).__name__ + "）。原训练将照常执行一次；本次自动运行记录不可用。",
               file=sys.stderr)
         return run_target(command)
@@ -484,7 +524,19 @@ def main(arguments=None):
                 if failure is not None:
                     record_failure(mlflow, failure)
                 mlflow.end_run(status=status)
-                if os.getenv("LAB_MLFLOW_INTEGRATION") == "lab-mlflow/v1":
+                if options.private_store is not None and options.account_fallback:
+                    try:
+                        import pwd
+                        account_cli = runpy.run_path(str(options.account_fallback))
+                        record = account_cli["private_report"](options.private_store, pwd.getpwuid(os.getuid()), run_id)
+                        if record is None:
+                            raise ValueError("私有运行尚未读回")
+                        path = account_cli["save_private_notebook"](options.private_store, record)
+                        print("本节点账号私有实验本 " + path, file=sys.stderr)
+                    except Exception as exc:
+                        print("私有实验本写入失败（" + type(exc).__name__ + "），可用 verify RUN_ID --store private --save 重建。",
+                              file=sys.stderr)
+                elif os.getenv("LAB_MLFLOW_INTEGRATION") == "lab-mlflow/v1":
                     try:
                         project_notebook(mlflow,run_id,options.project,options.member,options.repository)
                     except Exception as exc:

@@ -6,7 +6,7 @@
 
 统一 MCP 服务名为 `research-platform`，向服务器上的成员和 Agent 提供进度、数据存放、算力、文档、文献和实验记录的只读接口。唯一地址为 `http://127.0.0.1:8772/mcp`，传输为 Streamable HTTP、stateless、JSON response。服务不设置 OAuth、Bearer、Cookie 或 stdio 入口，公网不提供 MCP 路由。
 
-无验证仅指 MCP 不另设身份层。能力仍受以下边界限制：固定回环监听、Unix 服务账户、固定上游、只读工具、请求与响应上限、参数白名单。SSH 用户可自愿将本机端口转发到 `127.0.0.1:8772`，但管理员不得把该端口经公网 Nginx、反向 SSH 或非回环绑定开放。
+无验证仅指 MCP 不另设身份层。能力仍受以下边界限制：固定回环监听、Unix 服务账户、固定上游、只读工具、请求与响应上限、参数白名单。成员通过已有 SSH 在 101 或 47 调用该节点回环服务。该端口只在服务器回环监听，不经公网 Nginx、反向 SSH 或非回环绑定开放。
 
 普通前端、飞书登录、业务 API 和离线上下文下载独立于本设计，不随 MCP 改变。
 
@@ -93,6 +93,6 @@ systemd 使用低权限动态账户、`NoNewPrivileges`、`PrivateTmp`、`Protec
 
 ## 两节点运维核对
 
-101 上的 research-progress-mcp.service 监听 127.0.0.1:8772。47 上的 sounex-mcp-link.socket 监听本机同一端口，按连接启动同名模板服务。维护用的专门 SSH 身份只接受 47 的实验室内网来源；101 对其公钥设置来源限制、restrict 和到本机固定 MCP 端口的强制命令，47 单独固定 101 的 SSH 主机密钥。更换节点须由管理员从可信通道核对主机指纹和内网地址，并仅替换这一对服务的配置与公钥。成员个人 Agent 使用自己的 SSH 身份，远端只登记 stdio 命令或本机回环 HTTP 地址。
+101 上的 research-progress-mcp.service 监听 127.0.0.1:8772。47 上的 sounex-mcp-link.socket 监听本机同一端口，按连接启动同名模板服务。维护用的专门 SSH 身份只接受 47 的实验室内网来源；101 对其公钥设置来源限制、restrict 和到本机固定 MCP 端口的强制命令，47 单独固定 101 的 SSH 主机密钥。更换节点须由管理员从可信通道核对主机指纹和内网地址，并仅替换这一对服务的配置与公钥。成员通过自己的 SSH 身份在目标节点的 Agent 会话执行配置与查询。技能和 MCP 连接在服务器账号生效，个人电脑无需登记。
 
 发布后在两个节点各执行一次 MCP initialize、tools/list，以及一次 asset_catalog 和 project_context 查询。用 workspace_documents 读回运行规范和三库说明正文，从成员机器核对编目版本与 SSH 接入。只有单个业务来源故障时先回退对应服务；回环服务前一发行通过 /opt/research-progress-mcp/current 的前一目标恢复。47 的转发不参与 GPU 作业和训练状态管理。

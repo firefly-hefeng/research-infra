@@ -1,18 +1,18 @@
 # Sounex 科研平台 Skill
 
-`sounex-skill/` 是成员的统一入口，负责查询和意图路由。MCP 运行在服务器上，成员可选择 Codex、Claude 或其他支持 MCP 的 Agent。发行包完整收录 lab-mlflow 和 paper-curator 依赖。项目证据、实验本和文献由各中心定期刷新。个人日报、周报由成员在提交页点击自动撰写、核对后提交。
+`sounex-skill/` 是成员的统一入口，负责查询和意图路由。MCP 运行在服务器上，成员可在 101 或 47 使用 Codex、Claude 或其他支持 MCP 的 Agent。发行包完整收录 lab-mlflow 和 paper-curator 依赖。项目证据、实验本和文献由各中心定期刷新。个人日报、周报由成员在提交页点击自动撰写、核对后提交。
 
 | 位置 | 用途 |
 | --- | --- |
 | sounex-skill/SKILL.md | 总入口、按需查询工具和阶段，references/connect.md 给出服务器与远程连接示例。 |
 | sounex-skill/scripts/bundle.py | 构建和校验带来源清单的 ZIP。 |
 | install.py、deploy-team.py | 当前 Linux 账号或两节点中央发行，保留既有客户端和发行版本。 |
-| sounex-skill/scripts/agent_rules.py、sounex-skill/assets/agents-*.md | 在成员的 Codex 设备或实验室服务器上维护全局及选中项目 `AGENTS.md` 中的 Sounex 段落。脚本按指定目录预检或应用，模板随 Skill 发行。 |
+| sounex-skill/scripts/agent_rules.py、sounex-skill/assets/agents-*.md | 在 101 或 47 的成员账号中维护全局及选中项目 `AGENTS.md` 中的 Sounex 段落。脚本按指定目录预检或应用，模板随 Skill 发行。 |
 | sounex-skill/references/project-rule-scope.json | 服务器自动配置时可维护的已审核团队项目目录。成员在本人项目容器内显式选中的新建空项目由配置器另行核验。每项记录节点或共享挂载、目录属主 UID、规范化绝对路径的 SHA-256。项目调整时，先核对它是成员实际维护的工作区，再随发行更新。 |
-| configure.py、mcp_stdio.py | 个人设备配置与 SSH stdio 接入，仅向平台回环只读 MCP 转发。 |
+| configure.py、mcp_stdio.py | 核验服务器后配置当前账号。独立 stdio 代理在服务器上转发回环只读 MCP，不需要在个人电脑安装。 |
 | sounex-skill/tests/ | 打包、冲突保护、重复安装、服务端隔离演练。 |
 
-成员在已连接到实验室服务器的 Agent 中输入 **配置 data/share/tools/sounex-skill**。共享根目录的 SKILL.md 提供当前客户端的配置步骤。配置完成由实际 MCP 调用、三库查询和包内训练组件校验确认。个人电脑上的 Agent 使用已经建立的 SSH 连接或受支持的共享挂载与连接组合，服务器上的 Agent 使用本机入口。
+成员在已连接到实验室服务器的 Agent 中输入 **配置 data/share/tools/sounex-skill**。共享根目录的 SKILL.md 提供当前客户端的配置步骤。配置完成由实际 MCP 调用、三库查询和包内训练组件校验确认。从个人电脑发起时，使用已有的 SSH 在目标服务器执行，个人电脑无需安装、登记 MCP 或写入规则。
 
 维护者在仓库运行 `python skills/sounex-skill/scripts/bundle.py validate`，然后 `build --output <新发行.zip>`。用经过校验的 ZIP 和同版四个发布脚本在两节点运行 deploy-team.py，先预检再应用；脚本同步共享发行描述、根目录导航、成员发现入口和新账号模板。历史版本可由归档及哈希定位。成员运行规则来自 [统一规范](../docs/guides/research-workflow.md)，三库入库规则来自门户 docs/intake/，随包分发。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Maintain scoped Sounex instructions on a member's computer or a registered lab node."""
+"""Maintain scoped Sounex instructions on registered laboratory servers."""
 import argparse
 import errno
 import hashlib
@@ -109,18 +109,6 @@ def attrs(fd):
 
 def copy_permissions(original_fd, original, temp_fd):
     # Preserve the exact mode and ACL/security labels, including named-user restrictions.
-    if sys.platform == 'darwin':
-        import ctypes
-        libc = ctypes.CDLL(None, use_errno=True)
-        # Darwin fcopyfile(COPYFILE_METADATA) includes extended ACLs and xattrs.
-        if libc.fcopyfile(original_fd, temp_fd, None, 7) != 0:
-            err = ctypes.get_errno()
-            raise OSError(err, os.strerror(err))
-        info = os.fstat(temp_fd)
-        if (info.st_uid, info.st_gid, info.st_mode) != (original.st_uid, original.st_gid, original.st_mode):
-            raise Conflict('could_not_preserve_permissions')
-        os.utime(temp_fd, None)
-        return
     info = os.fstat(temp_fd)
     if (original.st_uid,original.st_gid)!=(info.st_uid,info.st_gid):
         os.fchown(temp_fd,original.st_uid,original.st_gid)
@@ -234,9 +222,8 @@ def change(directory, path, template, scope, apply):
 
 def maintain(path, scope, template, apply):
     path=Path(path)
-    if os.name == 'nt':
-        windows = runpy.run_path(str(Path(__file__).with_name('agent_rules_windows.py')))
-        return windows['maintain'](path, scope, template, apply, merge, check_names)
+    if os.name != 'posix':
+        raise Conflict('not_a_lab_server')
     directory=open_directory(path)
     try:
         for _ in range(5):
@@ -380,35 +367,6 @@ def selected_directory(path, codex_home, excluded_roots):
     return path.is_dir()
 
 
-def trusted_workspace(home, cwd):
-    if home is None or not cwd.is_absolute():
-        return None
-    try:
-        try:
-            import tomllib
-        except ImportError:
-            import tomli as tomllib
-        filename = Path(home) / 'config.toml'
-        if filename.resolve(strict=True) != filename or not stat.S_ISREG(filename.lstat().st_mode):
-            return None
-        with filename.open('rb') as config:
-            projects = tomllib.load(config).get('projects', {})
-        for folder in (cwd, *cwd.parents):
-            # Match Codex's explicit decision, including an untrusted nested workspace.
-            for raw_path, settings in projects.items():
-                if os.name == 'nt':
-                    raw_path = raw_path.replace('\\\\?\\UNC\\', '\\\\', 1) if raw_path.startswith('\\\\?\\UNC\\') else raw_path
-                    if raw_path.startswith('\\\\?\\'):
-                        raw_path = raw_path[4:]
-                if Path(raw_path) == folder:
-                    return folder if settings.get('trust_level') == 'trusted' else None
-            if (folder / '.git').exists():
-                return None
-    except (ImportError, OSError, ValueError, AttributeError, TypeError):
-        pass
-    return None
-
-
 def selected_server_project(path, user, spec, directory):
     try:
         known = project_root(path, user, spec, directory)
@@ -478,29 +436,11 @@ def after_configuration(codex_home, cwd, *, project_root=None, excluded_roots=()
         ctx = server_context()
     except (KeyError, OSError, ValueError):
         return {'state': 'server_registry_unavailable'}
-    if ctx is None and local:
+    if ctx is None:
         return {'state': 'not_a_lab_server'}
-    candidate = selected if selected is not None else (cwd if ctx is not None else trusted_workspace(home, cwd))
-    excluded = candidate is not None and not selected_directory(candidate, home, excluded_roots)
-    if ctx is not None:
-        return server_rules(home, cwd, ctx, selected, excluded)
-    targets = []
-    if home is not None:
-        if release_directory(home, excluded_roots):
-            targets.append(dict(directory=str(home), scope='global', status='conflict',
-                                reason='excluded_global_directory', applied=False))
-        else:
-            targets.append(safe_result(home, 'global', True))
-    if candidate is None:
-        project = skipped('no_selected_or_trusted_project')
-    elif excluded:
-        project = skipped('excluded_project_directory')
-    elif os.name == 'posix' and (candidate == Path('/data') or any(
-            base == candidate or base in candidate.parents for base in map(Path, ('/data/share','/data/share_cold','/data/users')))):
-        project = skipped('server_project_requires_local_verification')
-    else:
-        project = safe_result(candidate, 'project', True)
-    return {'state':'checked', 'targets':targets + [project]}
+    candidate = selected if selected is not None else cwd
+    excluded = not selected_directory(candidate, home, excluded_roots)
+    return server_rules(home, cwd, ctx, selected, excluded)
 
 
 def after_local_configuration(codex_home,cwd):

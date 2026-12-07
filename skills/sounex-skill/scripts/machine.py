@@ -62,10 +62,21 @@ def project_status(machine, root, project=None, member=None, runner=subprocess.r
             return dict(state='needs_information',exit_code=p.returncode,
                         detail=p.stderr.strip()[-3000:] or p.stdout.strip()[-3000:])
         value = json.loads(p.stdout)
-        if not isinstance(value,dict) or not all(isinstance(value.get(k),str) and value[k] for k in ['checkout','project','member']):
-            raise ValueError('MLflow 状态未返回可核对的项目和成员。')
-        return dict(state='verified',**{k:value.get(k) for k in
-                    ['checkout','project','member','bound','automatic','experiment_exists','notebook']})
+        if not isinstance(value, dict):
+            raise ValueError('无法核对 MLflow 状态。')
+        if value.get('scope') == 'private':
+            if (not isinstance(value.get('linux_account'), str) or not value['linux_account']
+                    or type(value.get('linux_uid')) is not int or value['linux_uid'] < 0
+                    or value.get('team_notebook') is not False):
+                raise ValueError('账号私有运行库缺少可核对的账号或范围。')
+            fields = ('linux_account', 'linux_uid', 'node', 'team_notebook', 'experiment_exists')
+            return dict(state='verified', scope='private', **{k:value.get(k) for k in fields})
+        # Earlier team wrappers returned project and member without an explicit scope.
+        if value.get('scope', 'team') != 'team' or not all(
+                isinstance(value.get(k), str) and value[k] for k in ('checkout','project','member')):
+            raise ValueError('MLflow 状态未返回可核对的项目、成员或记录范围。')
+        fields = ('checkout','project','member','bound','automatic','experiment_exists','notebook')
+        return dict(state='verified', scope='team', **{k:value.get(k) for k in fields})
     except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
         return dict(state='unavailable',detail=str(exc))
 
