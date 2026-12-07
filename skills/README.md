@@ -13,3 +13,5 @@
 服务器上的成员可以直接告诉 Agent “按 sounex-skill 查我的项目进度”。新建环境可执行 `python3 /data/share/tools/sounex-skill/install.py`。个人设备用已有 SSH 身份连接，见 [连接说明](sounex-skill/references/connect.md)。
 
 维护者在仓库运行 `python skills/sounex-skill/scripts/bundle.py validate`，然后 `build --output <新发行.zip>`。通过 Linux 测试并在两节点核对中央链接后发布同版发行描述。成员运行规则来自 [统一规范](../docs/guides/research-workflow.md)，三库入库规则来自门户 docs/intake/，随包分发。
+
+发行包中的 MLflow 包装器随附两节点使用的同版项目权限检查模块。成员在训练节点调用已安装的 `lab-mlflow`；远端个人 Agent 通过成员 SSH 会话核验项目与运行。

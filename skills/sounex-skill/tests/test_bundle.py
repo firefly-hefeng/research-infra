@@ -37,7 +37,7 @@ class PortablePackageTests(unittest.TestCase):
             value = json.loads(result.stdout)
             self.assertEqual(value['mode'], 'bundle')
             if command == 'context':
-                for key in ['policy', 'ingestion_protocol', 'lab_mlflow', 'paper_curator']:
+                for key in ['policy', 'ingestion_protocol', 'lab_mlflow', 'paper_curator', 'training_access']:
                     self.assertTrue(Path(value[key]).is_file())
                     self.assertTrue(Path(value[key]).is_relative_to(root))
                 self.assertEqual(len(value['stages']), 10)
@@ -50,6 +50,8 @@ class PortablePackageTests(unittest.TestCase):
         for key in ['lab_mlflow', 'paper_curator']:
             src, dst = Path(source[key]).parent, Path(packaged[key]).parent
             source_files = {p.relative_to(src): p.read_bytes() for p in bundle.files_in(src)}
+            if key == 'lab_mlflow':
+                source_files[Path('scripts/team_access.py')] = Path(source['training_access']).read_bytes()
             target_files = {p.relative_to(dst): p.read_bytes() for p in bundle.files_in(dst)}
             self.assertEqual(source_files, target_files)
         guide = Path(packaged['ingestion_protocol'])

@@ -61,6 +61,8 @@ def context(root=ROOT):
     for name, source in manifest['dependencies'].items():
         directory = inside(root, 'dependencies/' + name) if bundled else inside(repo, source)
         result[name.replace('-', '_')] = str(directory / 'SKILL.md')
+    result['training_access'] = str(root / 'dependencies/lab-mlflow/scripts/team_access.py' if bundled
+                                    else inside(repo, manifest['training_access_source']))
     return result
 
 
@@ -81,7 +83,7 @@ def validate(root=ROOT):
             raise ValueError('Skill name mismatch: ' + str(p))
         if not re.search(r'^description: \S.+$', text, re.M):
             raise ValueError('Missing skill description: ' + str(p))
-    for p in [info['policy'], info['ingestion_protocol'], root / 'references/execution.md',
+    for p in [info['policy'], info['ingestion_protocol'], info['training_access'], root / 'references/execution.md',
               root / 'assets/project-config.example.json', root / 'assets/stage-report.md', root / 'assets/receipt.example.json']:
         if not Path(p).is_file():
             raise ValueError('Missing required resource: ' + str(p))
@@ -132,6 +134,7 @@ def build(output, root=ROOT):
         dependency = Path(info[name.replace('-', '_')]).parent
         for p in files_in(dependency):
             contents['dependencies/' + name + '/' + p.relative_to(dependency).as_posix()] = p.read_bytes()
+    contents['dependencies/lab-mlflow/scripts/team_access.py'] = Path(info['training_access']).read_bytes()
     try:
         revision = subprocess.check_output(['git', '-C', str(root.parents[1]), 'rev-parse', 'HEAD'], text=True, stderr=subprocess.DEVNULL).strip()
         dirty = bool(subprocess.check_output(['git', '-C', str(root.parents[1]), 'status', '--porcelain'], text=True))
