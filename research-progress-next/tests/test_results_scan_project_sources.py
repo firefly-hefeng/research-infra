@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,6 +8,9 @@ from research_weekly.results_scan import safe_text, scan, table_text
 
 
 class ProjectSources(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+
     def test_balanced_accuracy_and_project_motivation_survive_extraction(self):
         text = ("# 项目\n"
                 "这个项目希望通过说话的声音发现认知风险。\n"

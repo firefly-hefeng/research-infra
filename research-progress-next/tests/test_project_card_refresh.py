@@ -2,6 +2,7 @@ import gzip
 import json
 
 import pytest
+from test_experiment_observations import public_files
 
 from research_weekly import project_card_edition as publication
 from research_weekly import project_card_inventory as inventory
@@ -95,7 +96,7 @@ def test_snapshot_selection_grounded_in_registered_team_text(tmp_path, monkeypat
     assert requests == [{"project_id": "TEST", "候选原文": [note], "可选编号": {"items": [0]}}]
 
 
-def test_registered_run_identity_and_interrupted_state(tmp_path):
+def test_registered_run_identity_and_interrupted_state(tmp_path, public_files):
     root = tmp_path / "project"
     run = root / "run"
     run.mkdir(parents=True)
@@ -452,6 +453,22 @@ def test_successful_project_publishes_despite_later_failure_and_failed_project_r
     assert calls == ["Q"]
     assert len(list((tmp_path / "project-card-reading-choices").glob("*.json"))) == 2
     assert all(p["overview"] == "核对新机器上的模型结果。" for p in build_cards(workbook)["projects"])
+
+
+def test_strict_model_failure_never_replays_prose_from_an_older_input_set(tmp_path,monkeypatch):
+    cfg={'roots':{'state':tmp_path},'summary':{'model':'test'},'results_agent':{'required_visibility_filter_version':3}}
+    project={'id':'P','name':'项目','stage':'验证','overview':'本轮核对记录。','results':[],
+             'experiments':[],'progress':'本轮项目进展。'}
+    captured=[]
+    def unavailable(_settings,messages,**options):
+        captured.append(str(messages))
+        return {'overview':[999]}
+    monkeypatch.setattr(publication,'complete_json',unavailable)
+    old={'P':{'article':{'old':'无依据的旧稿标记'}}}
+    outcomes={}
+    result=publication._choose(cfg,[project],previous=old,outcomes=outcomes)
+    assert outcomes['P']['status']=='source_only' and len(captured)==4
+    assert '无依据的旧稿标记' not in str(result) and '无依据的旧稿标记' not in str(captured)
 
 
 def test_reading_cache_binds_input_model_options_and_force(tmp_path, monkeypatch):

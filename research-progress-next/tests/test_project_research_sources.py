@@ -1,5 +1,6 @@
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +11,8 @@ from research_weekly.project_research_sources import _mlflow, _reviewed, _roots,
 
 class ReviewedProjectEvidence(unittest.TestCase):
     def setUp(self):
+        old_mask = os.umask(0o022)
+        self.addCleanup(os.umask,old_mask)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / "registered"
@@ -106,8 +109,55 @@ class ReviewedProjectEvidence(unittest.TestCase):
         self.assertEqual(self.collect(entry), [])
         self.assertTrue(self.diagnostics)
 
+    def test_reviewed_sources_require_current_team_permissions_for_every_component(self):
+        self.runtime.chmod(0o600)
+        entry = self.metric_source()
+        self.assertEqual(self.collect(entry), [])
+        self.runtime.chmod(0o644)
+        folder = self.root/'shared'
+        folder.mkdir(mode=0o755)
+        (folder/'metrics.json').write_bytes(self.aggregate.read_bytes())
+        alias = self.root/'alias'
+        alias.symlink_to(folder, target_is_directory=True)
+        for branch in (alias, folder):
+            entry['path'] = str(branch/'metrics.json')
+            if branch == folder:
+                (folder/'sounex-project.json').write_text('{"visibility":"private"}')
+            self.assertEqual(self.collect(entry), [])
+
+    def test_strict_snapshot_candidates_must_still_match_current_authorized_source(self):
+        from research_weekly import project_inventory_evidence as evidence
+        from research_weekly.results_scan import safe_text
+        text = '在相同的开发集上，迁移前后的两组验证结果一致。'
+        source = self.root/'README.md'
+        source.write_text(text)
+        body=source.read_bytes()
+        snap={'host':'101','coverage':{'visibility_filter_version':2},'roots':[{'root':str(self.root),
+              'project_id':'P','status':'partial','sources':[{'path':str(source),'status':'verified',
+              'sha256':sha256(body).hexdigest(),'text':safe_text(body,1000)}]}]}
+        cfg={'results_agent':{'snapshots':['fixture'],'required_visibility_filter_version':2},
+             'project_cards':{'mode':'api'}}
+        prior={'P':[{'text':'之前的验证结果优于基线，但源文件现在已受限。'}]}
+        def read(d):
+            with mock.patch.object(evidence,'read_snapshot',return_value=d), mock.patch.object(
+                    evidence,'_selection',side_effect=lambda cfg,pid,lines:lines) as model:
+                findings=evidence.project_evidence(cfg,{'P'},{},prior)['P']['items']
+                return [f['text'] for f in findings],model.call_count
+        self.assertEqual(read(snap),([text],1))
+        snap['coverage']['visibility_filter_version']=1
+        self.assertEqual(read(snap),([],0))
+        snap['coverage']['visibility_filter_version']=2
+        source.chmod(0o600)
+        self.assertEqual(read(snap),([],0))
+        source.chmod(0o644)
+        source.write_text(text+'研究已经更新。')
+        self.assertEqual(read(snap),([],0))
+        snap['roots'][0]['status']='rejected'
+        self.assertEqual(read(snap),([],0))
+
     def test_context_ignores_outside_and_copied_dependency_readmes(self):
         context = "这个项目希望通过说话的声音发现认知风险，帮助理解声音所包含的信息。"
+        (self.root/'README.md').write_text(context)
         sources = [{"path": str(path), "status": "verified", "sha256": "fixture",
                     "text": "3: " + context} for path in [self.root / "README.md",
                     self.root / "vendor" / "README.md", self.root / "source_snapshot" / "pkg" / "README.md",
@@ -136,6 +186,7 @@ class ReviewedProjectEvidence(unittest.TestCase):
 
     def test_mixed_readme_context_keeps_only_original_research_sentence(self):
         objective = "这个项目希望结合说话的声音和语言线索识别认知风险，研究不同信息能否改善判断。"
+        (self.root/'README.md').write_text(objective)
         operational = "本次任务是把研究模型迁移到新服务器并核对推理输出。"
         instruction = "用户要求禁止恢复以前的研究任务，接下来只执行搬迁验收。"
         file_location = "研究结果保存在 /data/project/private/result.json 文件中，使用前先阅读项目命令。"

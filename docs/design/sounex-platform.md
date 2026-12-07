@@ -1,6 +1,6 @@
 # Sounex 科研平台实施设计与文书体系
 
-版本 2026-12-07。基础代码为 origin/main 的 a102c69。此文区分现网事实、实施合同与待决策事项。实际部署、读回与例外见[集成验收记录](../../research-data-center-next/experiments/2026-12-07-sounex-integration.md)，成员使用说明见[飞书指南](https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0)。
+版本 2026-12-07。基础代码为 origin/main 的 a102c69。本文记录实施前的现网状况、已确认的团队可见范围和各项验收标准。实际部署、读回与例外见[集成验收记录](../../research-data-center-next/experiments/2026-12-07-sounex-integration.md)，成员使用说明见[飞书指南](https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0)。
 
 ## 成员的一天
 

@@ -309,6 +309,8 @@ def refresh_inventory(cfg, *, output=None):
         if snapshots:
             sources.append("snapshots")
         scan_evidence = project_evidence(cfg, set(projects), aliases, previous_scans)
+        from .project_research_sources import required_scope
+        enforce_scope = bool(required_scope(cfg))
         research_sources = collect_research_sources(cfg, projects, aliases)
         experiments, metrics, figures, coverage = collect_observations(cfg, set(projects), aliases, material_paths)
         active = defaultdict(set)
@@ -316,7 +318,7 @@ def refresh_inventory(cfg, *, output=None):
             active[row["project_id"]].add(row["experiment_id"])
         for pid in old_observed.keys() & projects.keys():
             note = coverage.get(pid, "")
-            if old_observed[pid] - active[pid] and (not note or any(status in note for status in
+            if not enforce_scope and old_observed[pid] - active[pid] and (not note or any(status in note for status in
                     ("部分可读", "暂不可读", "待采集"))):
                 raise ValueError(f"项目 {pid} 的节点采集不完整，保留已有实验")
         # ELN and a run manifest may intentionally share an experiment ID. Keep the reviewed
@@ -377,9 +379,9 @@ def refresh_inventory(cfg, *, output=None):
                 **research_sources.get(pid, {}),
                 overview=project.get("description") or raw["purpose"],
                 methods=_lines(project.get("route"), [r.get("model") for r in by_id]),
-                progress=raw["result"] or _join([r["progress"] for r in linked[pid]]),
+                progress=raw["result"] or ("" if enforce_scope else _join([r["progress"] for r in linked[pid]])),
                 results=_lines(project.get("conclusion"), [r.get("claim") for r in by_id], other_results,
-                               [r["result"] for r in linked[pid]], [evidence_caption(item) for item in excerpts]),
+                               [] if enforce_scope else [r["result"] for r in linked[pid]], [evidence_caption(item) for item in excerpts]),
                 limitations=_lines(raw["limit"], project.get("limits")), next_steps=_lines(raw["next"]),
                 as_of=max(framework_date, catalogue_date), coverage=_join(*dates, coverage_note, scanned.get("coverage")), sources=sources, scan_evidence=excerpts))
         workbook = update_parts(original, records)

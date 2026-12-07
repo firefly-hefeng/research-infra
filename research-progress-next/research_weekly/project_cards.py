@@ -337,11 +337,15 @@ def context_index():
     for entry in notebook_contexts(current_app.config['RESEARCH']):
         projects.setdefault(entry['id'], entry)
     for pid, entry in discoveries(current_app.config['RESEARCH']).items():
-        projects.setdefault(pid, {**{k:entry[k] for k in ('id','name','members','as_of','pending_merge')},
-                                  'basis': 'discovered_project'})
+        project = projects.setdefault(pid, {**{k:entry[k] for k in ('id','name','members','as_of','pending_merge')},
+                                            'basis': 'discovered_project'})
+        project['contributors'] = entry.get('contributors', [])
     items = [p for p in projects.values() if not query or query in ' '.join(
-        [p['id'], p['name'], p.get('section', ''), *p.get('members', [])]).casefold()]
-    return jsonify(schema_version=1, revision=payload['revision'], count=len(items), projects=items)
+        [p['id'], p['name'], p.get('section', ''), *p.get('members', []),
+         *(m['id'] for m in p.get('contributors', []))]).casefold()]
+    version = sha256(json.dumps([payload['revision'], list(projects.values())], ensure_ascii=False,
+                                sort_keys=True).encode()).hexdigest()
+    return jsonify(schema_version=1, revision=version, count=len(items), projects=items)
 
 
 @blueprint.get('/<project_id>/notebook.ipynb')
@@ -357,7 +361,8 @@ def discovered_notebook(project_id):
     history = journal_entries(cfg, entry)
     for event in history:
         counts = '、'.join(f'{key} {n} 份' for key,n in sorted(event['files'].items()))
-        lines.append(f"- {event['date']} · {event['node']} · {counts} · 来源 {event['source_id']} · 修订 {event['revision']} · 观测于 {event['observed_at']}")
+        identity = f" · 来源账号编号 {event['source_account_id']}" if event.get('source_account_id') else ''
+        lines.append(f"- {event['date']} · {event['node']} · {counts} · 来源 {event['source_id']}{identity} · 修订 {event['revision']} · 观测于 {event['observed_at']}")
     if not history:
         lines.append('目前没有可核实的文件更新。')
     lines.extend(['', '## 证据边界', '', '日期为文件修改日。科学结论需要独立的实验和评测来源。'])

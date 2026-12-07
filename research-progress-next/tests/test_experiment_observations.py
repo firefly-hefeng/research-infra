@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import sqlite3
 
@@ -10,7 +11,13 @@ from research_weekly.experiment_formats import parse_record
 
 
 @pytest.fixture
-def example(tmp_path):
+def public_files(request):
+    old_mask=os.umask(0o022)
+    request.addfinalizer(lambda: os.umask(old_mask))
+
+
+@pytest.fixture
+def example(tmp_path, public_files):
     root = tmp_path/"project"
     run = root/"baseline"
     run.mkdir(parents=True)
@@ -23,6 +30,52 @@ def example(tmp_path):
 
 def write(path, value):
     path.write_text(json.dumps(value),encoding="utf-8")
+
+
+def test_revoked_team_inputs_never_parse_and_prior_versions_stay_private(example, monkeypatch):
+    cfg,rules,run,snapshot,cache=example
+    def refresh():
+        collector.scan(rules,'101',cache,snapshot)
+        index.import_snapshot(cfg,rules,snapshot)
+    target=run/'metrics.json'
+    write(target,{'loss':0.5})
+    refresh()
+    oid=index.observation_references(cfg,'H-1','m1')['observations'][0]['id']
+    parsed=[]
+    original=collector.read_record
+    def observe(*args):
+        parsed.append(args[2])
+        return original(*args)
+    monkeypatch.setattr(collector,'read_record',observe)
+    target.chmod(0o600)
+    refresh()
+    assert str(target) not in parsed and index.observation_detail(cfg,'H-1','m1',oid) is None
+    assert index.observation_versions(cfg,'H-1','m1',oid) is None
+    assert not index.cached_book_visible(cfg,'H-1','m1')
+    from research_weekly.period_reports import auto_path, visible_auto_path
+    cfg['summary']={'max_report_bytes':65536}
+    report=auto_path(cfg,'m1','daily','2026-12-07')
+    report.parent.mkdir(parents=True)
+    report.write_text(f'[观测 {oid}，版本 1](/progress/api/notebooks/H-1/m1?observation={oid})')
+    assert visible_auto_path(cfg,'m1','daily','2026-12-07') is None
+    with sqlite3.connect(index._database(cfg)) as db:
+        assert db.execute('SELECT count(*) FROM withdrawn_observations').fetchone()[0]==1
+    target.chmod(0o644)
+    refresh()
+    assert [v['revision'] for v in index.observation_versions(cfg,'H-1','m1',oid)['versions']]==[2]
+    assert visible_auto_path(cfg,'m1','daily','2026-12-07') is None
+    (run/'sounex-project.json').write_text('{"visibility":"private"}')
+    parsed.clear()
+    refresh()
+    assert not parsed and index.observation_counts(cfg)=={}
+    (run/'sounex-project.json').unlink()
+    run.chmod(0o700)
+    refresh()
+    assert not parsed
+    run.chmod(0o755)
+    (run.parent/'sounex-project.json').write_text('{"visibility":"private"}')
+    refresh()
+    assert not parsed and not index.recent_observations(cfg)['items']
 
 
 def test_incremental_capture_and_versions(example):

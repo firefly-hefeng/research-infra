@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 
 from .core import read_text
-from .experiment_collector import digest, encoded, object_file
+from .experiment_collector import digest, encoded, object_file, scope_file, scope_token
 
 DB_NAME = "experiment-observations.sqlite3"
 MAX_OBJECT = 192 * 1024 * 1024
@@ -41,6 +41,11 @@ def _schema(db):
         CREATE INDEX IF NOT EXISTS observations_by_updated ON observations(updated DESC,id);
         CREATE TABLE IF NOT EXISTS revisions(
             id TEXT, version INTEGER, seen TEXT, sha TEXT, data BLOB, PRIMARY KEY(id,version));
+        CREATE TABLE IF NOT EXISTS visibility_receipts(root TEXT PRIMARY KEY, sha TEXT, hidden INTEGER);
+        CREATE TABLE IF NOT EXISTS withdrawn_observations(
+            id TEXT, root TEXT, version INTEGER, seen TEXT, sha TEXT, data BLOB,
+            present INTEGER, withdrawn_at TEXT, PRIMARY KEY(id,version));
+        CREATE INDEX IF NOT EXISTS withdrawn_by_root ON withdrawn_observations(root,withdrawn_at);
     """)
 
 
@@ -56,7 +61,8 @@ def _register(db, rules):
     for r in rules:
         db.execute("INSERT OR IGNORE INTO roots(id,node,project,member,path,active) VALUES(?,?,?,?,?,1)",
                    (r["root_id"],r["node"],r["project_id"],r["member_id"],r["path"]))
-        db.execute("UPDATE roots SET active=1 WHERE id=?", (r["root_id"],))
+        db.execute("UPDATE roots SET active=1-coalesce((SELECT hidden FROM visibility_receipts WHERE root=roots.id),0) WHERE id=?",
+                   (r["root_id"],))
 
 
 def _load_object(path, rule, report):
@@ -93,11 +99,61 @@ def _save(db, rule, items, observed, status):
         if previous and previous[0] == sha:
             db.execute("UPDATE observations SET seen=?,present=1 WHERE id=?", (observed,item["id"]))
             continue
-        version = previous[1] + 1 if previous else 1
+        last = previous[1] if previous else db.execute(
+            'SELECT coalesce(max(version),0) FROM withdrawn_observations WHERE id=?', (item['id'],)).fetchone()[0]
+        version = last+1
         if previous:
             db.execute("INSERT INTO revisions SELECT id,version,seen,sha,data FROM observations WHERE id=?", (item["id"],))
         db.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?,?,?,?)",
                    (item["id"],root,item["title"],item["updated_at"],observed,1,sha,version,blob))
+
+
+def _load_scope(path, rule, sha):
+    with gzip.open(scope_file(path,rule['node'],rule['root_id']),'rb') as file:
+        data = file.read(8*1024*1024+1)
+    if len(data)>8*1024*1024 or digest(data)!=sha:
+        raise ValueError('未能验证节点权限清单')
+    items = json.loads(data)
+    if not isinstance(items,list) or not all(isinstance(v,str) and len(v)==32 for v in items):
+        raise ValueError('节点权限清单格式无效')
+    return set(items)
+
+
+def _withheld(rule, directory, sources, denied):
+    rel = Path(directory).relative_to(rule['path'])
+    return (any(scope_token('dir',p) in denied for p in (rel,*rel.parents))
+            or any(scope_token('file',rel/source['name']) in denied for source in sources))
+
+
+def _withdraw(db, rule, denied, observed):
+    """Move every version of a withdrawn source into the private audit table in one transaction."""
+    if not denied:
+        return
+    root = rule['root_id']
+    rows = db.execute('''SELECT id,json_extract(data,'$.directory'),json_extract(data,'$.sources') FROM observations WHERE root=?
+        UNION ALL SELECT v.id,json_extract(v.data,'$.directory'),json_extract(v.data,'$.sources')
+        FROM revisions v JOIN observations o ON o.id=v.id WHERE o.root=?''',(root,root))
+    hidden = {ident for ident,directory,sources in rows
+              if _withheld(rule,directory,json.loads(sources),denied)}
+    for ident in hidden:
+        db.execute('''INSERT INTO withdrawn_observations SELECT id,root,version,seen,sha,data,present,?
+                      FROM observations WHERE id=?''',(observed,ident))
+        db.execute('''INSERT INTO withdrawn_observations SELECT id,?,version,seen,sha,data,NULL,?
+                      FROM revisions WHERE id=?''',(root,observed,ident))
+        db.execute('DELETE FROM revisions WHERE id=?',(ident,))
+        db.execute('DELETE FROM observations WHERE id=?',(ident,))
+
+
+def cached_book_visible(cfg, project, member):
+    database = _database(cfg)
+    if not database.is_file():
+        return True
+    with closing(sqlite3.connect(database.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='withdrawn_observations'").fetchone():
+            return True
+        revoked = db.execute('''SELECT 1 FROM withdrawn_observations w JOIN roots r ON r.id=w.root
+                               WHERE r.project=? AND r.member=? LIMIT 1''',(project,member)).fetchone()
+    return not revoked
 
 
 def import_snapshot(cfg, rules, path):
@@ -132,8 +188,22 @@ def import_snapshot(cfg, rules, path):
                     old_sha,last,old_status = db.execute("SELECT sha,observed,status FROM roots WHERE id=?", (rule["root_id"],)).fetchone()
                     if last and observed < last:
                         continue
-                    if report["digest"] != old_sha or report["status"] == "ok" and old_status != "ok":
+                    receipt = db.execute('SELECT sha FROM visibility_receipts WHERE root=?',(rule['root_id'],)).fetchone()
+                    scope_sha = report.get('scope_sha256')
+                    if receipt and not scope_sha:
+                        raise ValueError('节点权限清单缺失')
+                    changed_scope = bool(scope_sha and (not receipt or receipt[0]!=scope_sha))
+                    if changed_scope or report["digest"] != old_sha or report["status"] == "ok" and old_status != "ok":
                         items = _load_object(path,rule,report)
+                        if scope_sha:
+                            denied = _load_scope(path,rule,scope_sha)
+                            if any(_withheld(rule,r['directory'],r['sources'],denied) for r in items):
+                                raise ValueError('节点观测包含已撤回来源')
+                            if changed_scope:
+                                _withdraw(db,rule,denied,observed)
+                                hidden = int(scope_token('dir','.') in denied)
+                                db.execute('INSERT OR REPLACE INTO visibility_receipts VALUES(?,?,?)',(rule['root_id'],scope_sha,hidden))
+                                db.execute('UPDATE roots SET active=? WHERE id=?',(1-hidden,rule['root_id']))
                         _save(db,rule,items,observed,report["status"])
                         result["changed_roots"] += 1
                     elif report["status"] == "ok":

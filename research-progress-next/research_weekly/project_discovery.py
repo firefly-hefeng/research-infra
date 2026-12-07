@@ -1,19 +1,15 @@
 """Find runnable projects in members' public spaces and explicitly shared local projects."""
 from collections import defaultdict
-import errno
-from functools import lru_cache
-import grp
 from hashlib import sha256
 import json
 from itertools import islice
 import os
 from pathlib import Path
-import pwd
 import re
 import stat
-import struct
 
 from .experiment_collector import open_root
+from .team_access import lab_accounts, shared_directory, team_readable
 
 
 PUBLIC = Path('/data/share/public')
@@ -23,38 +19,13 @@ ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,95}\Z')
 LABEL = re.compile(r'[\w. +()（）-]{1,100}\Z')
 
 
-@lru_cache(maxsize=1)
-def _readers_gid():
-    try:
-        return grp.getgrnam('ml-readers').gr_gid
-    except KeyError:
-        return None
-
-
-def team_readable(info, path_or_fd, needed):
-    """Linux mode group bits are the ACL mask, not a grant to every lab reader."""
-    gid = _readers_gid()
-    try:
-        if isinstance(path_or_fd, int):
-            acl = os.getxattr(path_or_fd, 'system.posix_acl_access')
-        else:
-            acl = os.getxattr(path_or_fd, 'system.posix_acl_access', follow_symlinks=False)
-    except OSError as exc:
-        if exc.errno not in (errno.ENODATA, errno.ENOTSUP, errno.EOPNOTSUPP):
-            return False
-        bits = (info.st_mode >> 3) if info.st_gid == gid else info.st_mode
-        return bits & needed == needed
-    if len(acl) < 4 or int.from_bytes(acl[:4],'little') != 2 or (len(acl)-4) % 8:
-        return False
-    entries = list(struct.iter_unpack('<HHI', acl[4:]))
-    mask = next((p for tag,p,_ in entries if tag == 16), 7)
-    grants = [p for tag,p,ident in entries if (tag==8 and ident==gid) or (tag==4 and info.st_gid==gid)]
-    bits = 0
-    for grant in grants:
-        bits |= grant & mask
-    if not grants:
-        bits = next((p for tag,p,_ in entries if tag==32),0)
-    return bits & needed == needed
+def account_id(login, uid):
+    # Account renames and UID reuse each create a distinct immutable source identity.
+    readable = login.replace('.', '-')
+    key = f'linux-{readable}-{uid}'
+    if len(key) <= 32 and readable == login:
+        return key
+    return 'linux-' + sha256(f'{login}\0{uid}'.encode()).hexdigest()[:24]
 
 
 def accounts(rows):
@@ -101,6 +72,9 @@ def find_projects(rules, node, eligible, *, public=PUBLIC, local=LOCAL):
             stats['unavailable_accounts_or_containers'] += 1
             return
         try:
+            if shared and not shared_directory(parent_fd):
+                stats['unavailable_accounts_or_containers'] += 1
+                return
             for name in sorted(os.listdir(parent_fd)):
                 if len(found) >= 500:
                     stats['limit_reached'] = 1
@@ -121,7 +95,7 @@ def find_projects(rules, node, eligible, *, public=PUBLIC, local=LOCAL):
                     continue
                 try:
                     info = os.fstat(fd)
-                    if info.st_uid != uid or not team_readable(info, fd, 5):
+                    if info.st_uid != uid or not shared_directory(fd):
                         continue
                     marker = _marker(fd, uid)
                     if marker is not None and marker.get('visibility') != 'team':
@@ -146,7 +120,8 @@ def find_projects(rules, node, eligible, *, public=PUBLIC, local=LOCAL):
                             continue
                     claim = (marker or {}).get('project_id')
                     label = (marker or {}).get('name')
-                    found.append({'node': node, 'account': account, 'member_id': member, 'path': str(path),
+                    found.append({'node': node, 'account': account, 'linux_uid': uid,
+                                  'source_account_id': account_id(account, uid), 'member_id': member, 'path': str(path),
                                   'candidate_id': candidate_id(node, path),
                                   'name': label if isinstance(label, str) and LABEL.fullmatch(label) else name,
                                   'claimed_project_id': claim if isinstance(claim, str) and ID.fullmatch(claim) else '',
@@ -158,11 +133,9 @@ def find_projects(rules, node, eligible, *, public=PUBLIC, local=LOCAL):
                     break
         finally:
             os.close(parent_fd)
-    for account, member in sorted(accounts(rules).items()):
-        try:
-            uid = pwd.getpwnam(account).pw_uid
-        except KeyError:
-            continue
+    owners = accounts(rules)
+    for account, uid in sorted(lab_accounts().items()):
+        member = owners.get(account) or account_id(account, uid)
         if node == '101' and len(found) < 500:
             visit(public / account, account, member, uid, True)
         if len(found) < 500:

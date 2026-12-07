@@ -33,6 +33,20 @@ class ResultsAgent(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_permission_review_precedes_model_and_approved_inputs_publish(self):
+        path = self.add_snapshot()
+        self.cfg['results_agent']['required_visibility_filter_version'] = 3
+        with patch('research_weekly.results_agent.complete_json') as model:
+            with self.assertRaisesRegex(ValueError, '快照'):
+                refresh(self.cfg)
+            model.assert_not_called()
+        self.assertFalse((self.output / 'current').exists())
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        data['coverage'] = {'visibility_filter_version': 3}
+        path.write_bytes(gzip.compress(json.dumps(data).encode()))
+        with patch('research_weekly.results_agent.complete_json', return_value=self.response()):
+            self.assertEqual(refresh(self.cfg)['status'], 'ready')
+
     def add_snapshot(self, project="p"):
         source = {"id": "scan-new", "host": "test", "path": "/data/new-result.json",
                   "sha256": "a" * 64, "date": "2026-12-01", "status": "verified", "text": "AUC 0.90"}

@@ -1,6 +1,7 @@
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -11,6 +12,39 @@ from research_weekly.results_scan import scan
 
 
 class ResultsScan(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+
+    def test_private_nested_roots_and_files_never_enter_outputs_or_hash_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            project = base / "project"
+            project.mkdir(mode=0o755)
+            excluded = ["old-backup", ".codex/sessions", "agent_cache", "private-study",
+                        "credentials", "chat-history", "备份", "restricted", "owner_only", "profiles", "marked"]
+            for name in excluded:
+                folder = project / name
+                folder.mkdir(parents=True)
+                (folder / "metrics.json").write_text('{"accuracy":0.91}')
+            (project / "owner_only").chmod(0o700)
+            (project / "marked" / "sounex-project.json").write_text('{"visibility":"private"}')
+            (project / "private-results.md").write_text("# private test marker")
+            (project / "owner-result.json").write_text('{"accuracy":0.91}')
+            (project / "owner-result.json").chmod(0o600)
+            (project / "team-result.json").write_text('{"accuracy":0.65}')
+            (project / "alias").symlink_to(project / "old-backup", target_is_directory=True)
+            paths = [project, project / "old-backup", project / ".codex/sessions", project / "owner_only", project / "alias"]
+            registry = base / "registry.json"
+            registry.write_text(json.dumps({"allowed_prefixes": [temporary], "roots": [
+                {"project_id": str(i), "path": str(p), "audience": "team"} for i, p in enumerate(paths)]}))
+            cache = base / "cache.db"
+            out = scan(registry, "fixture", cache, base / "state.gz")
+            self.assertEqual([r["status"] for r in out["roots"]], ["scanned"] + ["rejected"] * 4)
+            self.assertEqual([x["path"] for x in out["roots"][0]["files"]], ["team-result.json"])
+            self.assertEqual(out["coverage"]["source_count"], 1)
+            with sqlite3.connect(str(cache)) as db:
+                self.assertEqual(db.execute("SELECT path FROM files").fetchall(), [(str(project / "team-result.json"),)])
+
     def test_bounded_team_scan_and_incremental_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -38,7 +72,7 @@ class ResultsScan(unittest.TestCase):
             second = scan(registry, "test", cache, output)
             self.assertEqual(second["coverage"]["source_count"], 3)
             self.assertEqual(len(second["roots"][0]["sources"]), 3)
-            connection = sqlite3.connect(cache)
+            connection = sqlite3.connect(str(cache))
             try:
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM files").fetchone()[0], 3)
             finally:

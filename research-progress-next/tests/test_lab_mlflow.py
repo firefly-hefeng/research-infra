@@ -23,8 +23,14 @@ spec.loader.exec_module(cli)
 def tmp_path():
     # Service accounts may put TMPDIR under a real private member root. Keep
     # synthetic projects separate from actual, policy-controlled account trees.
-    with tempfile.TemporaryDirectory(dir="/tmp",prefix="sounex-mlflow-test-") as directory:
-        yield Path(directory)
+    # The markers and repositories created under this private container model
+    # team-readable files, even when another CLI test inherited a private umask.
+    original_mask = os.umask(0o022)
+    try:
+        with tempfile.TemporaryDirectory(dir="/tmp",prefix="sounex-mlflow-test-") as directory:
+            yield Path(directory)
+    finally:
+        os.umask(original_mask)
 
 
 @pytest.mark.parametrize("module", [None, "package.train"])

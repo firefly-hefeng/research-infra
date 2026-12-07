@@ -13,7 +13,7 @@ from .core import child, now
 from .daily_reports import team_sharing_enabled
 from .experiment_observations import observation_counts, observation_detail, observation_versions, observations_page, preview_snapshot, recent_observations
 from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_uri
-from .notebook_projects import project_memberships
+from .project_context import notebook_memberships as project_memberships
 from .eln_api import load_registry, registry_root
 from .eln_model import normalize_experiment, validate_experiment
 
@@ -181,8 +181,10 @@ def export_notebook(project_id, member_id):
     except KeyError:
         abort(404, '此记录本未找到指定实验')
     except TrackingUnavailable:
+        from .experiment_observations import cached_book_visible
         value = notebook_path(cfg,project_id,member_id)
-        if observation or run_id or page or not value.is_file():
+        if (observation or run_id or page or not value.is_file()
+                or not cached_book_visible(cfg, project_id, member_id)):
             raise
         snapshot = True
     filename = f'{project_id}-{member_id}'

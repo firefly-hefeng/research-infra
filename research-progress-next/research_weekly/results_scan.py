@@ -13,6 +13,8 @@ import sqlite3
 import stat
 import tempfile
 
+from .team_access import shared_directory, team_name, team_readable
+
 
 SKIP_DIRS = {".git", ".hg", ".svn", "__pycache__", "node_modules", "site-packages", ".venv",
              "venv", ".cache", ".ssh", ".gnupg", ".aws", "checkpoints", "weights", "raw",
@@ -38,7 +40,17 @@ RESEARCH_CONTEXT = re.compile(
     r"解决.{0,32}问题|(?:项目|研究|模型|方法).{0,24}(?:目标|目的|面向)|"
     r"\b(?:objective|motivation|research question|problem statement)\b|"
     r"\bwe (?:aim|study|investigate|propose)\b", re.I)
-PRIVATE_PATH = re.compile(r"(?:^|[/\\._-])private(?:[/\\._-]|$)", re.I)
+PRIVATE_PART = re.compile(
+    r"(?:^|[-_. ])(?:private|personal|restricted|sensitive|backups?|bak|credentials?|secrets?|"
+    r"checkpoints?|(?:agent|codex|claude|cursor|kimi)[-_ ]?(?:cache|sessions?|state|history)|"
+    r"chat[-_ ]?(?:history|logs?|sessions?)|conversations?|rollouts?)(?:$|[-_. ])|"
+    r"备份|私有|私人|个人缓存|个人对话|受限|保密|凭据", re.I)
+FILTER_VERSION = 3
+
+
+def protected_name(name):
+    return not team_name(name) or bool(PRIVATE_PART.search(name) or SENSITIVE.search(name))
+
 DEFAULT_PREFIXES = ("/data/users/", "/data/share/", "/data/rmp/research-progress/data/")
 
 
@@ -52,11 +64,10 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def file_digest(path):
+def file_digest(stream):
     sha = hashlib.sha256()
-    with open(path, "rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            sha.update(block)
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        sha.update(block)
     return sha.hexdigest()
 
 
@@ -69,7 +80,9 @@ def safe_root(spec, prefixes):
     if not isinstance(raw, str) or not raw.startswith("/") and not re.match(r"^[A-Za-z]:[\\/]", raw):
         raise ValueError("扫描根目录必须是绝对路径")
     candidate = Path(raw)
-    if candidate.is_symlink():
+    if ".." in candidate.parts or any(protected_name(part) for part in candidate.parts[1:]):
+        raise ValueError("受限目录不采集")
+    if candidate.resolve() != candidate:
         raise ValueError("扫描根目录不能是软链接")
     root = candidate.resolve()
     allowed = [Path(p).resolve() for p in prefixes]
@@ -77,7 +90,55 @@ def safe_root(spec, prefixes):
         raise ValueError("扫描根目录不在允许范围内")
     if not root.is_dir():
         raise ValueError("扫描根目录不是可用目录")
-    return root
+    # Anchor descent to opened directories, including every component of the registered path.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root.anchor, flags)
+    try:
+        production = any(root == Path(p) or Path(p) in root.parents for p in DEFAULT_PREFIXES)
+        current = Path(root.anchor)
+        for part in root.parts[1:]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            current /= part
+            if production and not team_readable(os.fstat(fd), fd, 1):
+                raise ValueError("项目路径祖先未对团队开放")
+            if any(current == boundary or boundary in current.parents for boundary in allowed):
+                try:
+                    os.stat("sounex-project.json", dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                else:
+                    if not shared_directory(fd):
+                        raise ValueError("项目路径声明受限")
+        if not shared_directory(fd):
+            raise ValueError("目录不具备实验室成员读取权限")
+        return root, fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def visible_directories(root, root_fd):
+    try:
+        for relative, dirs, names, directory_fd in os.fwalk(".", dir_fd=root_fd, follow_symlinks=False):
+            if not shared_directory(directory_fd):
+                dirs[:] = []
+                continue
+            visible = []
+            for name in dirs:
+                if name.lower() in SKIP_DIRS or protected_name(name):
+                    continue
+                try:
+                    info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode) and team_readable(info, f"/proc/self/fd/{directory_fd}/{name}", 5):
+                        visible.append(name)
+                except OSError:
+                    continue
+            dirs[:] = sorted(visible, key=lambda name: source_priority(os.path.join(relative, name)))
+            yield os.path.normpath(os.path.join(str(root), relative)), names, dirs, directory_fd
+    finally:
+        os.close(root_fd)
 
 
 def safe_text(raw, limit):
@@ -201,12 +262,12 @@ def scan(registry_path, node, cache_path, output):
     max_sources_per_root = int(registry.get("max_sources_per_root", 200))
     started = utc()
     Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(cache_path)
+    connection = sqlite3.connect(str(cache_path))
     connection.execute("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER, sha256 TEXT)").close()
     output = Path(output)
     # Both nodes publish to the same NFS directory. A different registry, node or output
     # must never resume or remove another scanner's state.
-    scope = digest(json.dumps([node, str(output.resolve()), registry],
+    scope = digest(json.dumps([FILTER_VERSION, node, str(output.resolve()), registry],
                               ensure_ascii=False, sort_keys=True).encode())[:32]
     checkpoint_dir = Path(registry.get("checkpoint_dir", str(output.parent / "checkpoints"))) / scope
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -232,7 +293,7 @@ def scan(registry_path, node, cache_path, output):
         project = spec["project_id"]
         row = {"project_id": project, "root": spec["path"], "files": [], "sources": [], "errors": []}
         try:
-            root = safe_root(spec, prefixes)
+            root, root_fd = safe_root(spec, prefixes)
         except (ValueError, OSError) as exc:
             row.update(status="rejected", error_type=type(exc).__name__)
             atomic_gzip(checkpoint, row)
@@ -241,10 +302,7 @@ def scan(registry_path, node, cache_path, output):
             continue
         row["status"] = "scanned"
         audience = spec.get("audience", "private")
-        for directory, dirs, names in os.walk(root, followlinks=False):
-            dirs[:] = sorted((d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".") and
-                              not os.path.islink(os.path.join(directory, d))),
-                             key=lambda d: source_priority(os.path.relpath(os.path.join(directory, d), root)))
+        for directory, names, dirs, directory_fd in visible_directories(root, root_fd):
             for name in sorted(names, key=source_priority):
                 seen += 1
                 if seen > max_files:
@@ -254,35 +312,39 @@ def scan(registry_path, node, cache_path, output):
                     break
                 extension = Path(name).suffix.lower()
                 relative = os.path.relpath(os.path.join(directory, name), root)
-                if (extension not in EXTENSIONS or name.startswith(".")
-                        or SENSITIVE.search(relative) or PRIVATE_PATH.search(relative)):
+                if extension not in EXTENSIONS or protected_name(name):
                     continue
                 path = os.path.join(directory, name)
                 try:
-                    info = os.lstat(path)
+                    info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
                     if not stat.S_ISREG(info.st_mode):
                         continue
-                    key = str(path)
-                    cursor = connection.execute("SELECT mtime_ns,size,sha256 FROM files WHERE path=?", (key,))
-                    try:
-                        cached = cursor.fetchone()
-                    finally:
-                        cursor.close()
-                    if cached and cached[:2] == (info.st_mtime_ns, info.st_size):
-                        signature = cached[2]
-                    else:
-                        signature = file_digest(path)
-                        connection.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?)",
-                                           (key, info.st_mtime_ns, info.st_size, signature)).close()
-                    item = {"path": relative, "size": info.st_size, "mtime_utc": utc(info.st_mtime), "sha256": signature}
-                    if len(row["files"]) < max_metadata_per_root:
-                        row["files"].append(item)
-                    else:
-                        row["metadata_skipped"] = row.get("metadata_skipped", 0) + 1
-                    if (audience != "team" or info.st_size > max_file_bytes or
-                            (not HINT.search(relative) and extension not in {".md", ".json", ".csv", ".tsv"})):
-                        continue
-                    with open(path, "rb") as stream:
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+                    with os.fdopen(fd, "rb") as stream:
+                        info = os.fstat(fd)
+                        if not stat.S_ISREG(info.st_mode) or not team_readable(info, fd, 4):
+                            continue
+                        key = str(path)
+                        cursor = connection.execute("SELECT mtime_ns,size,sha256 FROM files WHERE path=?", (key,))
+                        try:
+                            cached = cursor.fetchone()
+                        finally:
+                            cursor.close()
+                        if cached and cached[:2] == (info.st_mtime_ns, info.st_size):
+                            signature = cached[2]
+                        else:
+                            signature = file_digest(stream)
+                            connection.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?)",
+                                               (key, info.st_mtime_ns, info.st_size, signature)).close()
+                        item = {"path": relative, "size": info.st_size, "mtime_utc": utc(info.st_mtime), "sha256": signature}
+                        if len(row["files"]) < max_metadata_per_root:
+                            row["files"].append(item)
+                        else:
+                            row["metadata_skipped"] = row.get("metadata_skipped", 0) + 1
+                        if (audience != "team" or info.st_size > max_file_bytes or
+                                (not HINT.search(relative) and extension not in {".md", ".json", ".csv", ".tsv"})):
+                            continue
+                        stream.seek(0)
                         raw = stream.read(max_file_bytes + 1)
                     if extension in TEXT_EXTENSIONS:
                         text = safe_text(raw, max_text_bytes)
@@ -310,7 +372,7 @@ def scan(registry_path, node, cache_path, output):
         checkpoints.append(checkpoint)
     connection.close()
     metadata = {"host": node, "started_at": started, "ended_at": utc(),
-                "coverage": {"max_files": max_files, "max_file_bytes": max_file_bytes,
+                "coverage": {"visibility_filter_version": FILTER_VERSION, "max_files": max_files, "max_file_bytes": max_file_bytes,
                              "max_text_bytes": max_text_bytes, "max_metadata_per_root": max_metadata_per_root,
                              "max_sources_per_root": max_sources_per_root,
                              "files_seen": seen, "source_count": source_count}}

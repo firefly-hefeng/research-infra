@@ -7,6 +7,7 @@ from research_weekly import experiment_collector as collector, experiment_observ
 from research_weekly.experiment_formats import parse_record
 from test_notebooks import BASE, setup_notebook
 from test_system import env
+from test_experiment_observations import public_files
 
 
 def test_plain_logs_have_real_axes_and_drop_sample_rows():
@@ -27,7 +28,7 @@ Training completed.
     assert partial['truncated'] and partial['metrics']['loss'] == .8
 
 
-def test_script_to_scan_to_versions_without_mlflow(env, monkeypatch, tmp_path):
+def test_script_to_scan_to_versions_without_mlflow(env, monkeypatch, tmp_path, public_files):
     cfg, app = setup_notebook(env, monkeypatch)
     run = tmp_path / 'runs' / 'baseline'
     run.mkdir(parents=True)
@@ -81,7 +82,7 @@ with (run/'train.log').open('a') as log:
     assert client.get(url).status_code == 403
 
 
-def test_revision_pages_are_stable_and_scoped(tmp_path):
+def test_revision_pages_are_stable_and_scoped(tmp_path, public_files):
     cfg = {'roots': {'state': tmp_path/'state'}}
     directory = tmp_path/'run'; directory.mkdir()
     registration = tmp_path/'roots.json'

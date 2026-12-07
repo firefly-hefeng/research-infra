@@ -17,7 +17,7 @@ from .daily_reports import team_sharing_enabled
 from .experiment_observations import observation_detail, observation_references
 from .mlflow_reader import Reader, RunNotFound, TrackingUnavailable, tracking_uri
 from .tracking import experiment_name
-from .notebook_projects import project_memberships
+from .project_context import notebook_memberships as project_memberships
 from . import team_framework
 from . import mlflow_record
 
@@ -425,8 +425,9 @@ def generate(cfg, project, member, *, observation=None, run_id=None, evidence_in
             run = Reader(cfg,pid,uid).check_run(run_id)
             ref = run_reference(run)
             return materialize(cfg,db,project,member,ref,book_entries(cfg,pid,uid))
-        refs,collectors,status = references(cfg,pid,uid,allow_unavailable=catalog_page is None and
-                                             not notebook_path(cfg,pid,uid).is_file())
+        from .experiment_observations import cached_book_visible
+        use_current = not notebook_path(cfg,pid,uid).is_file() or not cached_book_visible(cfg,pid,uid)
+        refs,collectors,status = references(cfg,pid,uid,allow_unavailable=catalog_page is None and use_current)
         if catalog_page is not None:
             return save_index(cfg,db,project,member,refs,collectors,status,[],{},[],catalog_page)
         index = evidence_index if evidence_index is not None else project_evidence(cfg)

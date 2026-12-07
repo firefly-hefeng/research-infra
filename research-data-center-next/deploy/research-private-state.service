@@ -1,0 +1,23 @@
+[Unit]
+Description=Initialize private state directories on the shared research volume
+RequiresMountsFor=/data/share/public/rmp
+AssertPathIsMountPoint=/data/share
+Before=research-data-center.service research-storage-tree-daily.service research-storage-tree@101.service research-storage-tree@47.service
+Before=research-notebook-observe.service research-notebook-import.service research-member-activity.service research-member-reports.service
+Before=research-results-scan.service research-results-weekly.service
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+UMask=0077
+NoNewPrivileges=true
+ExecStartPre=/usr/bin/test ! -L /data/share/public/rmp/.storage-tree
+ExecStartPre=/usr/bin/test ! -L /data/share/public/rmp/.notebook-observations
+ExecStartPre=/usr/bin/test ! -L /data/share/public/rmp/.research-results-agent
+ExecStart=/usr/bin/install -d -m 0700 -- /data/share/public/rmp/.storage-tree /data/share/public/rmp/.notebook-observations /data/share/public/rmp/.research-results-agent
+# GNU install preserves the setgid bit inherited from the NFS parent.
+ExecStart=/usr/bin/chmod =700 -- /data/share/public/rmp/.storage-tree /data/share/public/rmp/.notebook-observations /data/share/public/rmp/.research-results-agent
+
+[Install]
+WantedBy=multi-user.target

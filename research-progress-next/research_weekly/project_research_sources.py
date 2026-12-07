@@ -7,12 +7,14 @@ new metric values. Every refresh rereads the files and records their signatures.
 from collections import defaultdict
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 
 from .core import child, read_text, write_json
 from .mlflow_reader import Reader, TrackingUnavailable, finite, tracking_uri
 from .results_agent import read_snapshot
+from .team_access import open_team_root, open_team_file, shared_directory, team_name
 
 INDEX = "project-research-sources.json"
 SECRET = re.compile(r"api[_-]?key|password|passwd|bearer\s|sk-[a-z0-9]{15,}|hf_[a-z0-9]{15,}|身份证|手机号|[\w.+-]+@[\w.-]+\.[a-z]{2,}", re.I)
@@ -34,6 +36,29 @@ def _metadata(value):
     return isinstance(value, str) and 0 < len(value) <= 600 and not SECRET.search(value) and not TECHNICAL.search(value)
 
 
+def required_scope(cfg):
+    return cfg.get('results_agent',{}).get('required_visibility_filter_version')
+
+
+def scoped_snapshot(cfg, snapshot):
+    required = required_scope(cfg)
+    return not required or snapshot.get('coverage',{}).get('visibility_filter_version') == required
+
+
+def confirmed_excerpt(cfg, node, root, source):
+    """Match the snapshot to an accessible file on its own filesystem before model selection."""
+    from .results_scan import safe_text
+    if not _local_source(cfg,node,source.get('path','')):
+        return False
+    try:
+        body, signature = _file(source['path'], {root})
+    except (OSError, ValueError, KeyError):
+        return False
+    excerpt = source.get('text','')
+    return (isinstance(excerpt,str) and bool(excerpt) and signature==source.get('sha256')
+            and safe_text(body,len(excerpt))==excerpt)
+
+
 def _roots(cfg, projects, aliases):
     found, context = defaultdict(set), defaultdict(list)
     for location in cfg.get("results_agent", {}).get("snapshots", []):
@@ -46,6 +71,8 @@ def _roots(cfg, projects, aliases):
                 continue
             base = Path(root["root"])
             found[(node, pid)].add(str(base))
+            if not scoped_snapshot(cfg,snapshot):
+                continue
             for source in root.get("sources", []):
                 path = Path(source.get("path", ""))
                 if source.get("status") != "verified" or not source.get("sha256"):
@@ -58,6 +85,17 @@ def _roots(cfg, projects, aliases):
                 # not a copied dependency README deep inside source snapshots.
                 if len(relative.parts) > 2 or DEPENDENCIES.intersection(relative.parts) or path.suffix.lower() not in {".md", ".rst", ".txt"}:
                     continue
+                if not _local_source(cfg, node, path):
+                    continue
+                if required_scope(cfg):
+                    if not confirmed_excerpt(cfg,node,base,source):
+                        continue
+                else:
+                    try:
+                        handle = _open_project_file(path, {base})
+                        os.close(handle)
+                    except (OSError,ValueError):
+                        continue
                 for numbered in source.get("text", "").splitlines():
                     match = re.fullmatch(r"(\d+): (.+)", numbered)
                     if not match:
@@ -76,16 +114,44 @@ def _roots(cfg, projects, aliases):
     return found, context
 
 
-def _file(path, registered):
+def _local_source(cfg, node, path):
+    local = cfg.get('project_cards', {}).get('reader_node', '101')
+    return Path('/data/users') not in Path(path).parents or str(node) == str(local)
+
+
+def _open_project_file(path, registered):
     path = Path(path)
-    if not path.is_absolute() or path.is_symlink():
+    if not path.is_absolute() or '..' in path.parts:
         raise ValueError("source path must be an ordinary registered file")
-    resolved = path.resolve()
-    if not any(Path(root).resolve() in resolved.parents for root in registered):
+    roots = [Path(root) for root in registered if Path(root) in path.parents]
+    if not roots:
         raise ValueError("source outside this project's registered roots")
-    if not resolved.is_file() or resolved.stat().st_size > 2 * 1024 * 1024:
-        raise ValueError("source missing or exceeds aggregate size limit")
-    raw = resolved.read_bytes()
+    # A nested directory cannot bypass a marker or ACL on the registered root.
+    root = max(roots, key=lambda r: len(r.parts))
+    parent = open_team_root(root)
+    try:
+        for name in path.parent.relative_to(root).parts:
+            if not team_name(name):
+                raise PermissionError('受限来源目录')
+            fd = os.open(name, os.O_DIRECTORY|os.O_NOFOLLOW|os.O_RDONLY, dir_fd=parent)
+            os.close(parent)
+            parent = fd
+            if not shared_directory(parent):
+                raise PermissionError('目录未对团队开放')
+        return open_team_file(parent,path.name)
+    finally:
+        os.close(parent)
+
+
+def _file(path, registered):
+    with os.fdopen(_open_project_file(path, registered),'rb') as stream:
+        before = os.fstat(stream.fileno())
+        limit = 2 * 1024 * 1024
+        if before.st_size > limit:
+            raise ValueError("source exceeds aggregate size limit")
+        raw = stream.read(limit + 1)
+        if len(raw) > limit or os.fstat(stream.fileno()).st_ctime_ns != before.st_ctime_ns:
+            raise ValueError('source changed during verification')
     return raw, sha256(raw).hexdigest()
 
 
@@ -98,11 +164,13 @@ def _pointer(document, selector):
     return value
 
 
-def _reviewed(index, registered, output, diagnostics):
+def _reviewed(index, registered, output, diagnostics, cfg=None):
     for entry in index.get("sources", []):
         pid, node = entry.get("project_id"), str(entry.get("node", ""))
         try:
             roots = registered.get((node, pid), set())
+            if not all(_local_source(cfg or {},node,s['path']) for s in [entry,*entry.get('bindings',[])]):
+                raise ValueError('本机无法核实远端本地文件权限')
             raw, signature = _file(entry["path"], roots)
             provenance = {"node": node, "path": entry["path"], "sha256": signature}
             if entry["kind"] == "quotes":
@@ -238,7 +306,7 @@ def collect_research_sources(cfg, projects, aliases):
         index = json.loads(read_text(path, 2 * 1024 * 1024))
         if index.get("schema_version") != 1:
             raise ValueError("unsupported project research source index")
-        _reviewed(index, registered, output, diagnostics)
+        _reviewed(index, registered, output, diagnostics, cfg)
         if index.get("include_mlflow"):
             _mlflow(cfg, set(projects), output, diagnostics)
     write_json(child(state, "project-research-source-status.json"), {"projects": {

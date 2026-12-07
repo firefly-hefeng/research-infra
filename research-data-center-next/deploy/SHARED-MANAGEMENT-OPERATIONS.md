@@ -2,6 +2,14 @@
 
 2026-12-07 起直接使用[三库入库规范](../docs/incoming-guide.md)。以下为旧协调器恢复文档。生产 `incoming-retired` 标记保护旧队列，退役时保留任务和快照，不再调度新提交。
 
+101 和 47 安装并启用同目录的 `research-private-state.service`。它在共享卷挂载后以 `rmp` 身份创建或校正 `/data/share/public/rmp` 下的 `.storage-tree`、`.notebook-observations`、`.research-results-agent` 三个内部目录，权限为 `0700`。门户、项目记录与结果采集器均通过服务账户访问。成员从已授权的门户或 MCP 查询团队摘要。新部署时先在两台主机执行以下命令，运行中的采集任务可继续。
+
+```sh
+sudo install -m 0644 research-data-center-next/deploy/research-private-state.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now research-private-state.service
+```
+
 本文描述经过迁移门禁后的目标部署。实际是否完成，以 `/var/lib/research-data-center-upgrade-20261027/state.json`、systemd 和页面状态为准，不能从本文件推断已切换。
 
 ## 分层存放

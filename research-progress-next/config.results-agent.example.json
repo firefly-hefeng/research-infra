@@ -12,9 +12,10 @@
   },
   "results_agent": {
     "enabled": true,
-    "seed_synthesis": "/data/rmp/research-progress/data/.state/results-agent-seed/synthesis.json",
-    "seed_physical": "/data/rmp/research-progress/data/.state/results-agent-seed/physical-evidence.json",
-    "seed_discovery": "/data/rmp/research-progress/data/.state/results-agent-seed/discovery-index.json",
+    "required_visibility_filter_version": 3,
+    "seed_synthesis": "/data/rmp/research-progress/data/.state/research-results-verified-20261207/seed/synthesis.json",
+    "seed_physical": "/data/rmp/research-progress/data/.state/research-results-verified-20261207/seed/physical-evidence.json",
+    "seed_discovery": "/data/rmp/research-progress/data/.state/research-results-verified-20261207/seed/discovery-index.json",
     "snapshots": [
       "/data/share/public/rmp/.research-results-agent/101.json.gz",
       "/data/share/public/rmp/.research-results-agent/47.json.gz"

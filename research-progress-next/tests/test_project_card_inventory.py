@@ -169,7 +169,7 @@ def test_conflicting_candidates_cannot_claim_formal_projects():
     assert inventory._aliases(records, {"records": [{"id": "X", "project_id": "P"}]}, projects) == {"X": "P"}
 
 
-def test_scan_coverage_and_retained_readings_follow_their_own_roots(project):
+def test_scan_coverage_never_reimports_old_excerpts_from_a_rejected_root(project):
     cfg, workbook, _ = project
     file = workbook.parent / "node.gz"
     cfg["results_agent"] = {"snapshots": [str(file)]}
@@ -193,14 +193,12 @@ def test_scan_coverage_and_retained_readings_follow_their_own_roots(project):
     assert results == ["扫描摘录（节点 47，2026-12-01） · " + old]
     scan("2026-12-02", "rejected", "scanned")
     inventory.refresh_inventory(cfg)
-    assert output()[1] == ["扫描摘录（节点 47，2026-12-02） · " + new,
-                           "历史摘录，本次未重新核实（节点 47，2026-12-01） · " + old]
+    assert output()[1] == ["扫描摘录（节点 47，2026-12-02） · " + new]
     assert not inventory.refresh_inventory(cfg)["changed"]
     scan("2026-12-03", "rejected", "rejected")
     inventory.refresh_inventory(cfg)
     coverage, results = output()
-    assert "未读 2 个" in coverage and len(results) == 2
-    assert all(x.startswith("历史摘录") for x in results)
+    assert "未读 2 个" in coverage and results == []
     before = workbook.read_bytes()
     file.write_bytes(b"invalid snapshot")
     with pytest.raises(gzip.BadGzipFile):
@@ -209,6 +207,22 @@ def test_scan_coverage_and_retained_readings_follow_their_own_roots(project):
     with pytest.raises(FileNotFoundError):
         inventory.refresh_inventory(cfg)
     assert workbook.read_bytes() == before
+
+
+def test_strict_project_cards_preserve_manual_workbook_but_do_not_promote_untraced_legacy_text(project):
+    cfg, target, framework = project
+    cfg['results_agent']={'required_visibility_filter_version':3}
+    framework['levels'][0]['projects'][0]['result']=''
+    book=load_workbook(BytesIO(inventory._empty_seed()))
+    columns=list(team_inventory.CANDIDATE_FIELDS)
+    old={'id':'H-03','project_id':'P','result':'未复核的旧结论','progress':'未复核的旧进展'}
+    book['项目总表'].append([old.get(k) for k in columns]);book.save(target);book.close()
+    original=target.read_bytes()
+    output=target.parent/'generated.xlsx'
+    inventory.refresh_inventory(cfg,output=output)
+    card=rows(output,'项目卡片')[0]
+    assert target.read_bytes()==original
+    assert '未复核' not in str((card['progress'],card['results']))
 
 
 def test_all_catalogue_results_keep_evidence_and_missing_sources(project):

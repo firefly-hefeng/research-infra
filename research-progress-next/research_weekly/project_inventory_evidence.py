@@ -11,6 +11,7 @@ from .core import child, read_text, write_json
 from .model_api import complete_json, project_card_settings, selected_facts, ModelOutputError, ModelUnavailable
 from .results_agent import read_snapshot
 from .results_scan import METRIC, SENSITIVE
+from .project_research_sources import confirmed_excerpt, required_scope, scoped_snapshot
 
 # Only prose from shared result notes is suitable for a human-facing excerpt.
 # Tables and training logs have their own structured readers with units and scopes.
@@ -151,7 +152,7 @@ def _selection(cfg, pid, candidates):
 
 def project_evidence(cfg, project_ids, aliases, previous=None):
     """Merge per-root findings and coverage. Keep whole-snapshot read errors fatal."""
-    found, counts, incomplete = defaultdict(dict), defaultdict(dict), defaultdict(set)
+    found, counts = defaultdict(dict), defaultdict(dict)
     for path in cfg.get("results_agent", {}).get("snapshots", []):
         snapshot = read_snapshot(path)
         host = str(snapshot.get("host") or "")
@@ -169,15 +170,18 @@ def project_evidence(cfg, project_ids, aliases, previous=None):
             state = root["status"]
             if state not in {"scanned", "partial", "rejected"}:
                 raise ValueError("节点扫描快照中的目录状态无效")
+            if not scoped_snapshot(cfg,snapshot):
+                state = 'rejected'
             counts[pid].setdefault((host, date), Counter())[state] += 1
             # The same project can have readable and unavailable directories on one node.
             root_id = sha256((host + "\0" + str(root.get("root") or "")).encode()).hexdigest()
-            if state != "scanned":
-                incomplete[pid].add(root_id)
             if state == "rejected":
                 continue
             for source in root.get("sources", []):
-                for line in _excerpt_lines(source):
+                lines = list(_excerpt_lines(source))
+                if lines and required_scope(cfg) and not confirmed_excerpt(cfg,host,root.get('root',''),source):
+                    continue
+                for line in lines:
                     if len(found[pid]) < 32:
                         found[pid].setdefault(line, dict(text=line, root=root_id, host=host, date=date))
     use_model = cfg.get("project_cards", {}).get("mode") == "api"
@@ -186,10 +190,6 @@ def project_evidence(cfg, project_ids, aliases, previous=None):
         candidates = list(found[pid])
         selected = _selection(cfg, pid, candidates) if candidates and use_model else candidates[:2]
         items = [found[pid][line] for line in selected]
-        for prior in (previous or {}).get(pid, []):
-            if (incomplete[pid] and (prior.get("root") in incomplete[pid] or not prior.get("root"))
-                    and prior.get("text") not in candidates and _readable(prior.get("text"))):
-                items.append({**prior, "retained": True})
         notes = [f"节点 {host}（{date}）已读 {n['scanned']} 个、部分可读 {n['partial']} 个、"
                  f"未读 {n['rejected']} 个目录" for (host, date), n in sorted(groups.items())]
         projects[pid] = {"items": items, "coverage": "目录扫描：" + "；".join(notes)}

@@ -35,8 +35,9 @@ def test_scanner_metadata_only_excludes_private_backup_and_symlink(tmp_path):
 def test_access_mask_alone_does_not_grant_lab_access(monkeypatch):
     import struct
     from types import SimpleNamespace
-    from research_weekly import project_discovery as discovery
+    from research_weekly import team_access as discovery
     monkeypatch.setattr(discovery, '_readers_gid', lambda:992)
+    monkeypatch.setattr(discovery, '_member_groups', lambda gid: {1005: {992, 1001}, 1006: {992}})
     st = SimpleNamespace(st_gid=1001, st_mode=0o750)
     base = [(1,7,0),(2,5,1005),(4,0,0),(16,5,0),(32,0,0)]
     def acl(entries):
@@ -45,6 +46,14 @@ def test_access_mask_alone_does_not_grant_lab_access(monkeypatch):
     assert not discovery.team_readable(st, 3, 5)
     monkeypatch.setattr(os, 'getxattr', lambda *a,**kw: acl([*base,(8,5,992)]))
     assert discovery.team_readable(st, 3, 5)
+    denied = [(1,7,0),(2,0,1005),(4,0,0),(8,5,992),(16,5,0),(32,5,0)]
+    monkeypatch.setattr(os, 'getxattr', lambda *a,**kw: acl(denied))
+    assert not discovery.team_readable(st, 3, 5)
+    denied[1] = (2,0,1234567)
+    assert discovery.team_readable(st, 3, 5)
+    monkeypatch.setattr(os, 'getxattr', lambda *a,**kw: acl([(1,7,0),(4,0,0),(32,5,0)]))
+    assert not discovery.team_readable(st, 3, 5)
+
 
 
 def test_reports_publish_reader_download_manual_override_and_period_boundaries(env, tmp_path):
@@ -91,6 +100,79 @@ def test_snapshot_source_must_belong_to_its_node():
             {'id':'x','host':'101','text':'example'}]}]})], 10, {})
 
 
+def test_inventory_membership_disappears_when_its_only_evidence_is_withdrawn(env):
+    from research_weekly.project_context import notebook_memberships
+    cfg,_,_=env
+    cfg['notebooks']={'projects':[{'id':'legacy','name':'目录候选','members':['alice']}]}
+    with sqlite3.connect(_database(cfg)) as db:
+        _schema(db)
+        db.execute("INSERT INTO roots(id,project,member,active) VALUES('r','legacy','alice',0)")
+        db.execute("INSERT INTO visibility_receipts VALUES('r','hash',1)")
+    assert not any(p['id']=='legacy' for p in notebook_memberships(cfg))
+    with sqlite3.connect(_database(cfg)) as db:
+        db.execute("INSERT INTO roots(id,project,member,active) VALUES('s','legacy','alice',1)")
+    assert any(p['id']=='legacy' for p in notebook_memberships(cfg))
+
+
+def test_linux_account_archives_do_not_register_people_and_link_preserves_source(env, tmp_path, monkeypatch):
+    from pathlib import Path
+    from research_weekly import project_discovery as discover
+    from research_weekly.project_context import discoveries, notebook_memberships, report_members, journal_entries
+    from research_weekly.members import registered_members
+    cfg, app, _ = env
+    cfg['demo'] = True
+    from test_project_cards import workbook
+    from research_weekly.team_inventory import FILENAME
+    inventory = cfg['roots']['state'] / 'team-inventory'
+    inventory.mkdir()
+    workbook(inventory / FILENAME)
+    cfg['notebooks'] = {'projects': [{'id':'official','name':'正式项目','members':['alice']}]}
+    with sqlite3.connect(_database(cfg)) as db:
+        _schema(db)
+    monkeypatch.setattr(discover, 'lab_accounts', lambda: {'anon':1028})
+    uid = discover.account_id('anon',1028)
+    root = Path('/data/share/public/anon/research')
+    pid = discover.candidate_id('101',root)
+    row = {'path':str(root), 'candidate_id':pid, 'node':'101','account':'anon','linux_uid':1028,
+           'source_account_id':uid,'member_id':uid,'basis':'public_project','claimed_project_id':'',
+           'name':'课题组项目','status':'ok','days':{}}
+    remote = tmp_path/'scan.json'
+    snap = {'schema_version':1,'node':'101','observed_at':'2026-12-07T09:00:00+00:00','roots':[],
+            'discovered':[row, dict(row, linux_uid=1031, name='错误UID'), dict(row, account='rmp', name='服务账号')]}
+    core.write_json(remote,snap)
+    result = period_reports.publish(cfg, {'101':remote}, date(2026,12,7))
+    assert result['unmatched_accounts']==1 and result['bindings']==1
+    assert uid not in {r['id'] for r in registered_members(cfg)} and not (cfg['roots']['members']/uid).exists()
+    assert {r['id'] for p in notebook_memberships(cfg) if p['id']==pid for r in p['members']} == {uid}
+    client = app.test_client()
+    reply = client.get('/api/team/activity?week=2026-W50&member='+uid).get_json()
+    index = client.get('/api/team/project-cards/context-index?q='+uid).get_json()
+    assert index['count']==1 and index['projects'][0]['contributors'][0]['id']==uid
+    assert '没有可核实' in reply['daily_records'][0]['fields']['done']
+    assert '尚未匹配姓名' in reply['weekly_reports'][0]['member_name']
+    assert client.get(reply['daily_records'][0]['original_url'].removeprefix('/progress')).status_code == 200
+    assert client.get(reply['weekly_reports'][0]['original_url'].removeprefix('/progress')).status_code == 200
+    row['days']={'2026-12-07':{'代码':2}}
+    core.write_json(remote,snap)
+    period_reports.publish(cfg, {'101':remote}, date(2026,12,7))
+    with sqlite3.connect(_database(cfg)) as db:
+        db.execute("INSERT INTO roots(id,node,project,member,path,active) VALUES ('known','101','official','alice','/data/users/anon/known',1)")
+    result = period_reports.publish(cfg, {'101':remote}, date(2026,12,7))
+    assert result['unmatched_accounts']==0
+    profile = next(m for m in report_members(cfg) if m['id']==uid)
+    assert profile['linked_member_id']=='alice'
+    logs = journal_entries(cfg, discoveries(cfg)[pid])
+    assert [e['member_id'] for e in logs]==[uid,'alice']
+    assert all(e['source_account_id']==uid for e in logs)
+    bindings = json.loads((cfg['roots']['state']/'automatic-reports'/'bindings.json').read_text())['bindings']
+    assert [(b['source_account_id'],b['member_id']) for b in bindings]==[(uid,'alice')]
+    assert (cfg['roots']['state']/'automatic-reports'/'bindings.json').stat().st_mode & 0o077 == 0
+    snap['discovered']=[]
+    core.write_json(remote,snap)
+    period_reports.publish(cfg, {'101':remote}, date(2026,12,7))
+    assert client.get('/api/report-source/daily/'+uid+'/2026-12-07').status_code == 404
+
+
 def test_context_directory_and_notebook_fallback_exclude_private_roots(env):
     from test_project_cards import workbook
     from research_weekly.team_inventory import FILENAME
@@ -121,11 +203,13 @@ def test_discovery_reads_only_public_projects_or_explicit_local_marker(tmp_path,
     monkeypatch.setattr(discovery, 'LOCAL', local)
     monkeypatch.setattr(discovery, 'PUBLIC', public)
     account = pwd.getpwuid(os.getuid()).pw_name
+    monkeypatch.setattr(discovery, 'lab_accounts', lambda: {account: os.getuid()})
     rules = [{'node':'101', 'path':str(local/account/'reviewed'), 'member_id':'alice'}]
     for parent, name in [(public,'team-code'), (public,'symlink-project'), (public,'private'),
                           (local,'only-personal'), (local,'team-marked')]:
         path = parent/account/name
         path.mkdir(parents=True)
+        (parent/account).chmod(0o755)
         path.chmod(0o755)
         if name == 'symlink-project':
             (path/'pyproject.toml').symlink_to(tmp_path)
@@ -134,6 +218,7 @@ def test_discovery_reads_only_public_projects_or_explicit_local_marker(tmp_path,
             (path/'README.md').write_text('RAW TEAM OR PRIVATE CONTENT')
     marker = local/account/'team-marked'/'sounex-project.json'
     marker.write_text(json.dumps({'visibility':'team','project_id':'P1','name':'共享项目'}))
+    marker.chmod(0o644)
     found, stats = discovery.find_projects(rules,'101',period_reports._eligible_dir,public=public,local=local)
     assert {row['name'] for row in found} == {'team-code','共享项目'}
     assert 'RAW' not in str(found) and 'DO NOT READ' not in str(found)

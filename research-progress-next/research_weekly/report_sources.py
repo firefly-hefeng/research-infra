@@ -4,7 +4,7 @@ import re
 
 from . import daily_reports, intake
 from .core import ID, child, read_text, validate_week
-from .members import registered_members
+from .project_context import report_members
 
 
 def _context(cfg, kind, uid, period):
@@ -18,10 +18,10 @@ def _context(cfg, kind, uid, period):
         daily_reports.validate_date(period)
     else:
         validate_week(period)
-    member = next((entry for entry in registered_members(cfg) if entry['id'] == uid), None)
+    member = next((entry for entry in report_members(cfg) if entry['id'] == uid), None)
     if member is None:
         raise FileNotFoundError('成员未登记')
-    if not child(cfg['roots']['members'], uid).is_dir():
+    if member.get('basis') != 'linux_account' and not child(cfg['roots']['members'], uid).is_dir():
         raise FileNotFoundError('成员目录不存在')
     return member
 
@@ -32,9 +32,9 @@ def _daily(cfg, member, day):
     if legacy.is_file():
         return {'path': legacy, 'filename': day + '.md', 'label': '下载日报记录 Markdown', 'attachments': attachments}
     if not bundle.is_dir():
-        from .period_reports import auto_path
-        generated = auto_path(cfg, member['id'], 'daily', day)
-        if generated.is_file():
+        from .period_reports import visible_auto_path
+        generated = visible_auto_path(cfg, member['id'], 'daily', day)
+        if generated is not None:
             return {'path': generated, 'filename': day + '.md', 'label': '下载自动日报 Markdown', 'attachments': []}
         raise FileNotFoundError('日报不存在')
     metadata = json.loads(read_text(child(bundle, 'metadata.json'), 16_384))
@@ -76,9 +76,9 @@ def _weekly(cfg, member, week):
             return {'path': original, 'filename': filename, 'label': '下载周报原件', 'attachments': []}
     report = child(cfg['roots']['members'], member['id'], 'reports', week + '.md')
     if not report.is_file():
-        from .period_reports import auto_path
-        generated = auto_path(cfg, member['id'], 'weekly', week)
-        if not upload and generated.is_file():
+        from .period_reports import visible_auto_path
+        generated = visible_auto_path(cfg, member['id'], 'weekly', week)
+        if not upload and generated is not None:
             return {'path': generated, 'filename': week + '.md', 'label': '下载自动周报 Markdown', 'attachments': []}
         raise FileNotFoundError('周报不存在')
     return {'path': report, 'filename': week + '.md', 'label': '下载周报记录 Markdown', 'attachments': []}
@@ -86,6 +86,12 @@ def _weekly(cfg, member, week):
 
 def _record(cfg, kind, uid, period):
     member = _context(cfg, kind, uid, period)
+    if member.get('basis') == 'linux_account':
+        from .period_reports import visible_auto_path
+        path = visible_auto_path(cfg, uid, kind, period)
+        if path is None:
+            raise FileNotFoundError('账号自动报告不存在')
+        return {'path': path, 'filename': period + '.md', 'label': '下载自动报告 Markdown', 'attachments': []}
     return _daily(cfg, member, period) if kind == 'daily' else _weekly(cfg, member, period)
 
 

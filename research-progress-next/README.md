@@ -4,9 +4,27 @@
 
 在 `#team` 的日／周报原入口可读人工稿与自动稿。成员照常在项目目录工作即可。节点任务从已归属团队目录采集代码、配置、研究文档的修改日期和数量，跳过个人、备份、权重、缓存和原始样本目录；源代码和文件名不进入报告。中心按北京时间合并 101、47 的目录变化与带版本的聚合训练指标，标出观察日期、结果来源及采集范围。没有来源的阻塞与下一步留作未说明。目录修改不能证明修改者身份或实验完成。
 
-新项目无需填表。101 在共享盘 `/data/share/public/<已确认账号>/` 识别该账号拥有、对团队可读的独立代码仓或带 README 的 Python 项目。两机在 `/data/users/<已确认账号>/` 只接入自愿提供 `sounex-project.json` 且 `visibility` 为 `team` 的目录。两种入口均识别账号的直接子目录以及 `projects`、`repos`、`workspaces`、`experiments` 下一级。已有目录归属优先，软链接、私人目录、备份和无唯一账号映射的目录排除。可选标记示例为 `{"visibility":"team","name":"语音质量预测","project_id":"<已有项目编号>"}`。只有编号与成员归属均相符时才自动关联正式项目，其余使用按来源计算的稳定候选编号。Agent 可从单项目接口读取候选状态及 `notebook_url`，下载带日期、来源与证据边界的 Jupyter 记录本。本地项目撤下标记，或公开盘项目在标记中将 visibility 改为 private 后，下一轮刷新停止展示该候选和当前窗口内仅由它支持的机器稿。
+新项目无需填表。101 在共享盘 `/data/share/public/<已确认账号>/` 识别该账号拥有、对团队可读的独立代码仓或带 README 的 Python 项目。两机在 `/data/users/<已确认账号>/` 只接入自愿提供 `sounex-project.json` 且 `visibility` 为 `team` 的目录。两种入口均识别账号的直接子目录以及 `projects`、`repos`、`workspaces`、`experiments` 下一级。已有目录归属优先，跳过软链接、私人目录和备份。尚未匹配姓名的成员组账号单独归档。可选标记示例为 `{"visibility":"team","name":"语音质量预测","project_id":"<已有项目编号>"}`。只有编号与成员归属均相符时才自动关联正式项目，其余使用按来源计算的稳定候选编号。Agent 可从单项目接口读取候选状态及 `notebook_url`，下载带日期、来源与证据边界的 Jupyter 记录本。本地项目撤下标记，或公开盘项目在标记中将 visibility 改为 private 后，下一轮刷新停止展示该候选和当前窗口内仅由它支持的机器稿。
 
 每四小时两个节点的 `research-member-activity.timer` 采集一次。101 的 `research-member-reports.timer` 每小时 25 分刷新本周和上一周；机器稿保存在私有状态目录 `automatic-reports/<member_id>/{daily,weekly}/`，人工原件有优先权，机器稿不作为已有外部总结模型的新输入。节点快照不可读或过期时保留已发布报告，检查 `systemctl status research-member-activity.service research-member-reports.service` 及 `automatic-reports/last-run.json`。没有已归属项目或本期证据时不代写成果。查询用 `GET /progress/api/team/activity?member=<member_id>&week=<YYYY-Www>`，机器稿带 `origin=automatic`。
+
+团队报告列表也可按「Linux 账号 …（尚未匹配姓名）」筛选。账号必须属于两个节点确认的实验室成员组，并有本人所有的可读公开项目或含团队标记的本地项目。项目的 `contributors` 返回可查询的成员编号。当天或当周没有可核实更新时，账号报告只说明检查范围和结果。之后由正式目录映射确认姓名，原账号档案可通过 `linked_member_id` 找到实名成员，实验本历史保留采集时的成员编号和来源账号编号。平台服务账号排除在成员范围之外。
+
+进度服务将账号档案、项目索引和 MLflow 来源绑定写入自己的 `automatic-reports/` 状态目录。包含物理路径和数字 UID 的 `bindings.json` 仅供维护进程读取。成员与 Agent 使用项目上下文、团队报告和项目实验本接口。
+
+两台训练观测器从团队项目根逐层核对实际 Linux 成员组对目录的穿越和读取权限、文件读取权限及项目可见性标记。权限撤回后，下一次节点采集和中心导入会把相应实验的旧版本转入仅管理员可访问的审计表，团队接口随即隐藏，既有自动报告也会检查引用的观测版本。重新开放后，新观测接续版本号。正常实验文件移走后的既有记录可继续追溯。项目卡读取已审文件时同时核验其对照文件，而远端私有挂载上的同名目录不能替代来源节点的文件。
+
+管理员可在 101 的 `/data/rmp/research-progress` 运行以下预检，复核 04:00 项目卡生成前会提供给模型的材料。它使用实际配置、工作簿和本机 MLflow 读接口，在临时目录生成候选版，对照权限复核清单；模型请求在发送前截获，正式工作簿的前后摘要必须一致。以下命令选用 2026 年 12 月 7 日封存的管理员审计资料，后续复核可替换两项审计目录。
+
+```sh
+sudo -u rmp .venv/bin/python deploy/check-project-card-inputs.py \
+  --config config.server.json \
+  --review-dir /data/share/public/rmp/.research-results-agent/.visibility-review-20261207 \
+  --history-dir /data/rmp/research-progress/data/.state/research-results-reviewed-history-20261207 \
+  --require-all-nodes
+```
+
+输出中，`nodes` 列出各节点最新快照的采集时间、权限版本及根状态，`staged` 列出临时项目卡、实验和指标数，`selector_inputs`、`project_inputs` 和 `facts` 统计两个模型入口在发送前可见的材料。审核禁入的标识、路径、摘录片段、旧稿回填和已审固定来源错误均须为零，`provider_calls` 为零，`canonical_workbook_unchanged` 应为 true。
 
 [团队进度设计与三个子页](../docs/design/progress/README.md) · [成员运行与交接规范](../docs/guides/run-management.md)。正式项目分类读取飞书人工主表，实验结论沿运行和源文件核对。
 

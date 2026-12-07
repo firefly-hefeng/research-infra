@@ -18,6 +18,48 @@ def discoveries(cfg):
     return json.loads(read_text(path, 12_000_000))['projects']
 
 
+def report_members(cfg):
+    """Read-side identities for team reports. Account archives never become registered logins."""
+    people = registered_members(cfg)
+    path = child(cfg['roots']['state'], 'automatic-reports', 'account-profiles.json')
+    if not path.is_file():
+        return people
+    accounts = json.loads(read_text(path, 1_000_000))['profiles']
+    registered = {m['id'] for m in people}
+    return people + [p for uid, p in sorted(accounts.items()) if p['active'] and uid not in registered]
+
+
+def notebook_memberships(cfg):
+    from .notebook_projects import project_memberships
+    projects = {p['id']: dict(p, members=list(p['members'])) for p in project_memberships(cfg)}
+    database = _database(cfg)
+    if database.is_file():
+        with closing(sqlite3.connect(database.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            has_scope = db.execute("SELECT 1 FROM sqlite_master WHERE name='visibility_receipts'").fetchone()
+            withdrawn = db.execute('''SELECT DISTINCT r.project,r.member FROM roots r JOIN visibility_receipts v ON v.root=r.id
+                WHERE v.hidden=1 AND NOT EXISTS (SELECT 1 FROM roots p WHERE p.project=r.project AND
+                p.member=r.member AND p.active=1)''').fetchall() if has_scope else []
+        if withdrawn:
+            from .team_framework import read
+            from .members import name_key
+            formal = {(p['id'],name_key(m)) for level in read(cfg).get('levels',[]) for p in level['projects']
+                      for m in p['members']}
+            for pid,uid in withdrawn:
+                if pid in projects:
+                    projects[pid]['members'] = [m for m in projects[pid]['members'] if
+                        m['id']!=uid or (pid,name_key(m['name'])) in formal]
+                    if not projects[pid]['members'] and not any(fid==pid for fid,_ in formal):
+                        del projects[pid]
+    for pid, row in discoveries(cfg).items():
+        project = projects.setdefault(pid, {'id': pid, 'name': row['name'], 'basis': 'discovered_project', 'members': []})
+        existing = {m['id'] for m in project['members']}
+        for member in row.get('contributors', []):
+            if member['id'] not in existing:
+                project['members'].append({'id': member['id'], 'name': member['name']})
+                existing.add(member['id'])
+    return list(projects.values())
+
+
 def record_journals(cfg, projects):
     """Retain observed values and their revisions after the rolling report window closes."""
     path = child(cfg['roots']['state'], 'automatic-reports', 'project-journals.sqlite3')
@@ -51,7 +93,8 @@ def directory_context(entry, offset, limit):
     events = sorted(entry['activity'], key=lambda x: (x['date'],x['source_id']), reverse=True)
     revision = sha256(json.dumps(entry, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     return {'schema_version': 1, 'mode': 'discovered_project', 'revision': revision,
-            'project': {k: entry[k] for k in ('id','name','members','as_of','pending_merge')},
+            'project': {**{k: entry[k] for k in ('id','name','members','as_of','pending_merge')},
+                        'contributors': entry.get('contributors', [])},
             'limitations': ['活动日期来自团队项目文件的修改时间。具体实验结论须有聚合指标或实验记录支持。'],
             'directory_activity': events[offset:offset+limit], 'experiments': [], 'metrics': [], 'result_evidence': [],
             'counts': {'directory_activity':len(events)}, 'offset':offset, 'limit':limit,

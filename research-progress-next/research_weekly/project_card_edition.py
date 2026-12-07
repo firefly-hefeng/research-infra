@@ -737,6 +737,9 @@ def _choose(cfg, projects, *, previous=None, outcomes=None):
                        "updated_at": datetime.now(timezone.utc).isoformat(), "failures": failures, **outcome})
             if attempt == 3 or expired:
                 old = previous.get(project["id"]) or (cached.get("selection") if isinstance(cached, dict) else None)
+                if cfg.get('results_agent',{}).get('required_visibility_filter_version'):
+                    # Reuse only the exact same current source set after a provider failure.
+                    old = cached.get('selection') if isinstance(cached,dict) and cached.get('input')==cache_key else None
                 reply = _previous_selection(old, text)
                 outcome["status"] = "previous" if reply is not None else "source_only"
                 if reply is None:

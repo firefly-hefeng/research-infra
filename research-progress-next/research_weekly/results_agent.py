@@ -161,6 +161,9 @@ def refresh(cfg, force=False):
         required.append(discovery)
     snapshot_paths = [Path(p) for p in options.get("snapshots", [])]
     tracked = [(str(p), p.read_bytes()) for p in [*required, *snapshot_paths]]
+    policy = options.get("required_visibility_filter_version")
+    policy_marker = [("required_visibility_filter_version", str(policy).encode())] if policy else []
+    tracked.extend(policy_marker)
     input_sha = fingerprint(tracked)
     previous = read_json(status_path) if status_path.exists() else {}
     if not force and previous.get("input_sha256") == input_sha and previous.get("status") in {"ready", "unchanged"}:
@@ -169,6 +172,9 @@ def refresh(cfg, force=False):
         synthesis = json.loads(dict(tracked)[str(required[0])])
         physical = json.loads(dict(tracked)[str(required[1])])
         snapshots = [(p, read_snapshot(p)) for p in snapshot_paths]
+        if policy and (not snapshots or any(s.get("coverage", {}).get("visibility_filter_version") != policy
+                                            for _, s in snapshots)):
+            raise ValueError("结果快照尚未通过当前版本的共享权限筛选")
         project_aliases = {row["id"]: row["project_id"] for row in synthesis.get("records", [])}
         scanned, coverage = collect_sources(snapshots, int(options.get("max_source_chars", 20000)), project_aliases)
         seed_sources = synthesis.get("sources", [])
@@ -236,7 +242,7 @@ def refresh(cfg, force=False):
         atomic_json(work / "physical-evidence.json", physical)
         if discovery:
             (work / "discovery-index.json").write_bytes(dict(tracked)[str(discovery)])
-        before = fingerprint([(str(p), p.read_bytes()) for p in [*required, *snapshot_paths]])
+        before = fingerprint([(str(p), p.read_bytes()) for p in [*required, *snapshot_paths]] + policy_marker)
         if before != input_sha:
             raise ValueError("成果输入在生成期间发生变化，本轮不发布")
         target = build(work / "synthesis.json", work / "physical-evidence.json", output,

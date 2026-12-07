@@ -16,6 +16,7 @@ import stat
 import tempfile
 
 from .experiment_formats import TEXT_LOG_FILES, file_role, parse_record, sample
+from .team_access import open_team_file, open_team_root, shared_directory, team_name
 
 FORMAT_VERSION = 1
 MAX_FILE = 2 * 1024 * 1024
@@ -92,6 +93,14 @@ def object_file(snapshot, node, root_id):
     return Path(snapshot).parent / "objects" / node / (root_id + ".json.gz")
 
 
+def scope_file(snapshot, node, root_id):
+    return Path(snapshot).parent / 'visibility' / node / (root_id+'.json.gz')
+
+
+def scope_token(kind, relative):
+    return digest((kind+'\0'+str(relative)).encode())[:32]
+
+
 def open_root(directory):
     """Open each component without traversing a symlink, including the configured root."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -111,10 +120,8 @@ def signature(s):
     return f"{_FORMAT_KEY}:{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}:{s.st_ctime_ns}"
 
 
-def read_record(directory_fd, name, path, cache, counts):
-    info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-    if not stat.S_ISREG(info.st_mode):
-        return None
+def read_record(fd, name, path, cache, counts):
+    info = os.fstat(fd)
     sig = signature(info)
     previous = cache.execute("SELECT record FROM files WHERE path=? AND signature=?", (path,sig)).fetchone()
     if previous:
@@ -127,8 +134,7 @@ def read_record(directory_fd, name, path, cache, counts):
     if info.st_size > MAX_FILE and not (name.lower().endswith(".jsonl") or name.lower() in TEXT_LOG_FILES):
         issue = "oversize_files"
     else:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
-        with os.fdopen(fd, "rb") as file:
+        with os.fdopen(fd, "rb", closefd=False) as file:
             if signature(os.fstat(file.fileno())) != sig:
                 counts["changing_files"] += 1
                 return None
@@ -160,7 +166,7 @@ def read_record(directory_fd, name, path, cache, counts):
 
 
 def allowed_dir(name):
-    return not name.startswith(".") and name.lower() not in _SKIP and not _PRIVATE.search(name)
+    return team_name(name) and name.lower() not in _SKIP and not _PRIVATE.search(name)
 
 
 def observations(rule, files):
@@ -210,14 +216,19 @@ def observations(rule, files):
     return rows
 
 
-def scan_root(rule, excluded_roots, cache):
+def scan_root(rule, excluded_roots, cache, denied=None):
+    denied = denied if denied is not None else set()
     max_depth = rule.get("max_depth", MAX_DEPTH)
     max_directories = rule.get("max_directories", MAX_DIRECTORIES)
     counts = {k:0 for k in ("directories","matched_files","parsed_files","cached_files","read_errors","changing_files",
                              "invalid_files","oversize_files","limited_files","truncated_directories")}
     files = defaultdict(list)
     try:
-        root_fd = open_root(rule["path"])
+        root_fd = open_team_root(rule["path"])
+    except (PermissionError, NotADirectoryError):
+        denied.add(scope_token('dir','.'))
+        counts['read_errors'] = 1
+        return "unreadable", counts, []
     except OSError:
         counts["read_errors"] = 1
         return "unreadable", counts, []
@@ -226,7 +237,28 @@ def scan_root(rule, excluded_roots, cache):
             counts["read_errors"] += 1
         for base, children, names, fd in os.fwalk(".",onerror=error,follow_symlinks=False,dir_fd=root_fd):
             rel = Path(base)
-            children[:] = sorted(n for n in children if allowed_dir(n) and str(Path(rule["path"])/rel/n) not in excluded_roots)
+            if not shared_directory(fd):
+                denied.add(scope_token('dir',rel))
+                children.clear()
+                continue
+            visible = []
+            for name in children:
+                target = rel/name
+                permitted = allowed_dir(name) and str(Path(rule["path"])/target) not in excluded_roots
+                if permitted:
+                    try:
+                        sub = os.open(name, os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY, dir_fd=fd)
+                        try:
+                            permitted = shared_directory(sub)
+                        finally:
+                            os.close(sub)
+                    except OSError:
+                        permitted = False
+                if permitted:
+                    visible.append(name)
+                else:
+                    denied.add(scope_token('dir',target))
+            children[:] = sorted(visible)
             if len(rel.parts) >= max_depth and children:
                 children[:] = []
                 counts["truncated_directories"] += 1
@@ -234,14 +266,23 @@ def scan_root(rule, excluded_roots, cache):
                 counts["truncated_directories"] += 1
                 break
             counts["directories"] += 1
-            targets = sorted(n for n in names if file_role(n) and not _PRIVATE.search(n))
+            targets = sorted(n for n in names if file_role(n))
             if len(targets) > MAX_ENTRIES:
                 counts["truncated_directories"] += 1
                 targets = targets[:MAX_ENTRIES]
             for name in targets:
                 counts["matched_files"] += 1
                 try:
-                    record = read_record(fd,name,str(Path(rule["path"])/rel/name),cache,counts)
+                    if not allowed_dir(name):
+                        raise PermissionError('受限文件')
+                    handle = open_team_file(fd,name)
+                    try:
+                        record = read_record(handle,name,str(Path(rule["path"])/rel/name),cache,counts)
+                    finally:
+                        os.close(handle)
+                except PermissionError:
+                    denied.add(scope_token('file',rel/name))
+                    continue
                 except OSError:
                     counts["read_errors"] += 1
                     continue
@@ -255,7 +296,6 @@ def scan_root(rule, excluded_roots, cache):
 
 
 def scan(rules, node, cache_file, snapshot):
-    os.umask(0o077)
     if not NODE_ID.fullmatch(node):
         raise ValueError("Invalid node")
     roots = [r for r in rules if r["node"] == node]
@@ -273,17 +313,32 @@ def scan(rules, node, cache_file, snapshot):
             prior = json.loads(snapshot.read_text(encoding="utf-8"))
             if prior.get("node") != node:
                 raise ValueError("Snapshot destination already belongs to another node")
-            previous = {r["root_id"]:r.get("digest") for r in prior["roots"]}
+            previous = {r["root_id"]:r for r in prior["roots"]}
         reports = []
         for rule in roots:
+            denied = set()
             with cache:
-                status, counts, rows = scan_root(rule,paths-{rule["path"]},cache)
+                status, counts, rows = scan_root(rule,paths-{rule["path"]},cache,denied)
             obj = encoded(rows)
             fingerprint = digest(obj)
             target = object_file(snapshot,node,rule["root_id"])
-            if fingerprint != previous.get(rule["root_id"]) or not target.is_file():
+            old = previous.get(rule["root_id"], {})
+            if fingerprint != old.get('digest') or not target.is_file():
                 atomic(target,gzip.compress(obj,compresslevel=3,mtime=0))
+            # Keep control metadata in the same private exchange as the observation blobs.
+            discarded = encoded(sorted(denied))
+            if len(discarded) > 8*1024*1024:
+                discarded = encoded([scope_token('dir','.')])
+                rows = []
+                obj = encoded(rows)
+                fingerprint = digest(obj)
+                atomic(target,gzip.compress(obj,compresslevel=3,mtime=0))
+            scope = scope_file(snapshot,node,rule['root_id'])
+            scope_sha = digest(discarded)
+            if not scope.is_file() or scope_sha != old.get('scope_sha256'):
+                atomic(scope,gzip.compress(discarded,compresslevel=3,mtime=0))
             reports.append({**rule,"digest":fingerprint,"observed_at":utc(),"status":status,
+                            "scope_sha256":scope_sha,
                             "observations":len(rows),"counts":counts})
         envelope = {"schema_version":FORMAT_VERSION,"node":node,"observed_at":utc(),"roots":reports}
         atomic(snapshot,encoded(envelope))
@@ -291,6 +346,7 @@ def scan(rules, node, cache_file, snapshot):
 
 
 def main():
+    os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__)
     cmds = p.add_subparsers(dest="command", required=True)
     producer = cmds.add_parser("scan")

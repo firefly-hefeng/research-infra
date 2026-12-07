@@ -6,7 +6,8 @@ from . import daily_reports, intake, report_sources
 from .core import child, date_range, digest, locked, now, read_text, week_id
 from .members import registered_members
 from .reports import parse_report
-from .period_reports import auto_path
+from .period_reports import visible_auto_path
+from .project_context import report_members
 
 
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, AttributeError)
@@ -66,7 +67,7 @@ def _weekly_timetable(cfg, first, members, member_id, sharing):
                         extension = intake.extension_for(filename)
                         exists = upload.get('extension') == extension and intake.original_path(cfg, uid, week, extension).is_file()
                     elif sharing:
-                        exists = auto_path(cfg, uid, 'weekly', week).is_file()
+                        exists = visible_auto_path(cfg, uid, 'weekly', week) is not None
             except UNREADABLE:
                 continue
             if not exists:
@@ -94,7 +95,7 @@ def collect(cfg, week, member_id=None, selected_date=None, weekly_detail=False):
         source = child(cfg['roots']['team'], 'weekly', week + '.json')
         published = json.loads(read_text(source, 2_000_000)) if source.exists() else {}
         published_sources = {row['id']: row.get('source_sha256') for row in published.get('members', [])}
-        members = registered_members(cfg)
+        members = report_members(cfg) if sharing else registered_members(cfg)
         timetable = _weekly_timetable(cfg, first, members, member_id, sharing)
         for member in members:
             uid = member['id']
@@ -110,8 +111,8 @@ def collect(cfg, week, member_id=None, selected_date=None, weekly_detail=False):
                 weekly_path, has_weekly = None, False
             automatic = False
             if sharing and not has_weekly and not upload and not upload_error:
-                candidate = auto_path(cfg, uid, 'weekly', week)
-                if candidate.is_file():
+                candidate = visible_auto_path(cfg, uid, 'weekly', week)
+                if candidate is not None:
                     weekly_path, has_weekly, automatic = candidate, True, True
             fields = None
             if has_weekly:
@@ -177,6 +178,7 @@ def collect(cfg, week, member_id=None, selected_date=None, weekly_detail=False):
                     entry.update(_source_links(cfg, 'daily', uid, day))
                 daily_records.append(entry)
             people.append({'id': uid, 'name': member['name'], 'weekly_status': weekly_status,
+                           **{k: member[k] for k in ('basis','linux_account','linked_member_id') if k in member},
                            'weekly_readable': sharing and has_weekly, 'days': submitted})
 
     daily_records.sort(key=lambda record: (record['member_name'], record['member_id']))
