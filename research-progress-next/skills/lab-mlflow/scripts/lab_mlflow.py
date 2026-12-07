@@ -1,10 +1,13 @@
 """Bind a checkout and run its training with the shared laboratory tracking server."""
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import pwd
 import re
+import runpy
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -94,26 +97,76 @@ def once(path, value):
         tmp.unlink()
 
 
-def resolve(root, spec, directory, user, identity_file, project=None, member=None):
+def nearest(root, spec, directory):
+    reviewed = {}
+    for row in directory["roots"]:
+        if row["node"] == spec["node"]:
+            reviewed.setdefault(Path(row["path"]),set()).add(row["project_id"])
+    observed = {}
+    for row in directory.get("auto_bindings", ()):
+        if row["scope"] in ("shared",spec["node"]):
+            observed.setdefault((row["scope"],row["path_hash"]),[]).append(row)
+    for parent in (root, *root.parents):
+        scope = "shared" if Path("/data/share/public") in parent.parents else spec["node"]
+        key = hashlib.sha256((scope+"\0"+str(parent)).encode()).hexdigest()
+        rows = observed.get((scope,key), [])
+        ids = reviewed.get(parent,set()) | {r["project_id"] for r in rows}
+        if ids:
+            return parent,ids,rows
+    return None,set(),[]
+
+
+def check_visibility(root, shared):
+    # An owner can withdraw the local declaration between two central snapshots.
+    code = Path(__file__).resolve()
+    policy = code.with_name("team_access.py")
+    if not policy.is_file():
+        policy = code.parents[3] / "research_weekly" / "team_access.py"
+    if not runpy.run_path(str(policy))["team_readable"](root.stat(), root, 5):
+        return False
+    marker = root / "sounex-project.json"
+    try:
+        fd = os.open(marker,os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return shared
+    with os.fdopen(fd,'rb') as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != root.stat().st_uid or info.st_size > 4096:
+            return False
+        declaration = json.loads(f.read(4097))
+        return isinstance(declaration,dict) and declaration.get("visibility") == "team"
+
+
+def resolve(root, spec, directory, user, identity_file, project=None, member=None, *, linux_uid=None):
     saved = root / BINDING
     previous = json.loads(saved.read_text(encoding="utf-8")).get("project_id") if saved.exists() else None
-    rules = [(len(Path(r["path"]).parts),r["project_id"]) for r in directory["roots"]
-             if r["node"] == spec["node"] and (Path(r["path"]) == root or Path(r["path"]) in root.parents)]
-    closest = max((depth for depth, _ in rules), default=0)
-    inferred = {pid for depth, pid in rules if depth == closest}
+    matched_root,inferred,observed = nearest(root,spec,directory)
     if previous and project and previous != project:
         raise ValueError("此项目目录已绑定 " + previous + "。请核对所选目录。")
     ids = set(directory["accounts"].get(user, []))
+    discovered = [row for row in observed if row["basis"] != "registered_root"]
+    if discovered:
+        local = [r for r in discovered if r["account"] == user and r["uid"] == linux_uid]
+        if (not local or matched_root.stat().st_uid != linux_uid
+                or not check_visibility(matched_root,local[0]["scope"]=="shared")):
+            raise ValueError("当前 Linux 身份、目录归属或共享声明与已发布的项目依据不符。")
+        ids.update(r["member_id"] for r in local)
     # A human may use a shared login. Keep explicit identity per agent/session in that case.
     shared = user in spec.get("shared_accounts", [])
+    if not ids and not shared:
+        raise ValueError("本 Linux 账号尚无可核对的团队成员归属。")
     remembered = None
     if identity_file.exists() and not shared:
         remembered = json.loads(identity_file.read_text(encoding="utf-8")).get("member_id")
     member = member or (None if shared else remembered or (next(iter(ids)) if len(ids) == 1 else None))
-    if ids and member and member not in ids and not shared:
+    if ids and member and member not in ids and (not shared or discovered):
         raise ValueError("选择的成员与已登记 Linux 账号不符。")
     projects = {p["id"]: p for p in directory["projects"]}
     chosen = project or previous or (next(iter(inferred)) if len(inferred) == 1 else None)
+    if chosen and inferred and chosen not in inferred:
+        raise ValueError("所选项目与本节点最近的已发布目录归属不一致。")
+    if chosen and chosen.startswith("auto-") and not observed:
+        raise ValueError("本节点当前没有该候选目录的有效归属。")
     if not chosen:
         options = [p["id"]+" "+p["name"] for p in projects.values() if
                    (not inferred or p["id"] in inferred) and (not member or member in {m["id"] for m in p["members"]})]
@@ -123,6 +176,8 @@ def resolve(root, spec, directory, user, identity_file, project=None, member=Non
     roster = {m["id"]:m["name"] for m in projects[chosen]["members"]}
     if not member or member not in roster:
         raise ValueError("请按实际身份核对 --member；项目成员：" + json.dumps(roster, ensure_ascii=False))
+    if discovered and not any((row["project_id"],row["member_id"]) == (chosen,member) for row in local):
+        raise ValueError("最近的目录未发布所选项目与成员的共同归属。")
     return chosen, member
 
 
@@ -131,10 +186,7 @@ def track_entrypoint(file, project_root=None):
     if os.environ.get("LAB_MLFLOW_WRAPPED_PID") == str(os.getpid()):
         return
     script = Path(file).resolve()
-    root = Path(project_root).resolve() if project_root else next(
-        (directory for directory in script.parents if (directory/BINDING).is_file()), None)
-    if root is None:
-        raise ValueError("训练入口尚未绑定项目，请先接入 lab-mlflow。")
+    root = Path(project_root).resolve() if project_root else script.parent
     module = getattr(getattr(sys.modules.get("__main__"),"__spec__",None),"name",None)
     target = ["-m",module] if module else [str(script)]
     os.execv(sys.executable,[sys.executable,str(Path(__file__).resolve()),"run","--root",str(root),"--",*target,*sys.argv[1:]])
@@ -152,17 +204,35 @@ def main(argv=None):
     parser.add_argument("--save", action="store_true")
     parser.add_argument("--output-dir", help="Save the verified notebook to a writable personal directory")
     opts = parser.parse_args(args[:sep])
-    spec = json.loads(CONFIG.read_text())
-    directory = json.loads(Path(spec["directory"]).read_bytes())
-    if directory.get("version") != 1:
-        raise ValueError("无法识别团队项目目录。")
-    root = Path(opts.root or ".").resolve(strict=True)
-    if not opts.root:
-        registered = {Path(r["path"]) for r in directory["roots"] if r["node"] == spec["node"]}
-        root = next((p for p in (root, *root.parents) if (p/BINDING).exists() or p in registered), root)
-    user = pwd.getpwuid(os.getuid())
-    identity = Path(user.pw_dir)/".config"/"lab-mlflow"/"member.json"
-    pid, uid = resolve(root,spec,directory,user.pw_name,identity,opts.project,opts.member)
+    command = args[sep+1:]
+    if opts.action == "run" and (not command or (command[0].startswith("-") and
+                              (command[0]!="-m" or len(command)<2))):
+        raise ValueError("在 -- 后给出训练脚本或 -m 模块。")
+    try:
+        spec = json.loads(CONFIG.read_text())
+        directory = json.loads(Path(spec["directory"]).read_bytes())
+        if directory.get("version") != 1:
+            raise ValueError("无法识别团队项目目录。")
+        start = Path(opts.root or ".")
+        if opts.action == "run" and not opts.root and command[0] != "-m" and Path(command[0]).is_file():
+            start = Path(command[0]).resolve(strict=True).parent
+        root = start.resolve(strict=True)
+        matched_root,_,_ = nearest(root,spec,directory)
+        if not opts.root or opts.action == "run":
+            root = next((p for p in (root,*root.parents) if (p/BINDING).exists() or p==matched_root),root)
+        user = pwd.getpwuid(os.getuid())
+        identity = Path(user.pw_dir)/".config"/"lab-mlflow"/"member.json"
+        pid,uid = resolve(root,spec,directory,user.pw_name,identity,opts.project,opts.member,linux_uid=user.pw_uid)
+        bound = (root/BINDING).is_file()
+        if opts.action=="run" and not bound and matched_root is None:
+            raise ValueError("当前运行目录尚无可信的节点路径关联。")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        if opts.action != "run":
+            raise
+        print("未归档到团队实验本，原命令继续执行一次："+str(exc).splitlines()[0],file=sys.stderr,flush=True)
+        os.environ["LAB_MLFLOW_WRAPPED_PID"] = str(os.getpid())
+        os.execv(sys.executable,[sys.executable,*command])
+        return 0
     uri = spec["tracking_uri"]
     name = "research/" + pid + "/" + uid
     book = BASE + "/#notebooks?" + urlencode({"project":pid,"member":uid})
@@ -182,13 +252,8 @@ def main(argv=None):
     elif opts.action == "status":
         exp = experiment(uri,name)
         print(json.dumps({"checkout":str(root),"project":pid,"member":uid,"tracking_uri":uri,
-                          "bound":(root/BINDING).is_file(),"experiment_exists":bool(exp),"notebook":book},ensure_ascii=False))
+                          "bound":bound,"automatic":matched_root is not None,"experiment_exists":bool(exp),"notebook":book},ensure_ascii=False))
     elif opts.action == "run":
-        if not (root/BINDING).is_file():
-            raise ValueError("请先运行 lab-mlflow bind。")
-        command = args[sep+1:]
-        if not command:
-            raise ValueError("在 -- 后给出训练脚本或 -m 模块。")
         os.environ.update(MLFLOW_TRACKING_URI=uri, LAB_MLFLOW_INTEGRATION="lab-mlflow/v1",
                           LAB_MLFLOW_WRAPPED_PID=str(os.getpid()))
         launcher = str(Path(__file__).resolve().with_name("tracking.py"))

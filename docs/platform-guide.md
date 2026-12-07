@@ -24,7 +24,7 @@
 
 ## 数据存放与台账
 
-正式共享资料从 `/data/share/datasets` 和 `/data/share/models` 查找。新增交付沿用 [入库指南](../research-data-center-next/docs/incoming-guide.html)。查库时同时核对发布版本、使用条件和当前主机的读取权限。
+数据集、模型、评测基准分别从 `/data/share/datasets`、`/data/share/models`、`/data/share/bench` 查找。新增交付沿用 [入库指南](../research-data-center-next/docs/incoming-guide.html)。查库时同时核对发布版本、使用条件和当前主机的读取权限。
 
 冷盘使用 `/data/share_cold`。归档完成后记录物理位置、兼容入口、文件范围和校验日期，更新飞书字段「存放位置或领取入口」与「依据及更新时间」。源卷释放空间、冷盘新增对象大小和科研样本量分别记录。[冷盘迁移与台账步骤](../research-data-center-next/docs/storage-catalog-workflow.md#7-冷盘迁移与飞书台账)
 

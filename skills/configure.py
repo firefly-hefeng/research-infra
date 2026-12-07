@@ -15,13 +15,13 @@ from install import package, verify_tree
 SHARE = "/data/share/tools/sounex-skill"
 
 
-def fetch(host, relative, dest, ssh_options):
+def fetch(ssh_client, host, relative, dest, ssh_options):
     parts = PurePosixPath(relative)
     if not re.fullmatch(r"[a-zA-Z0-9_./-]+", relative) or parts.is_absolute() or ".." in parts.parts:
         raise ValueError("发行描述包含无效相对路径")
     # Use the same SSH channel as MCP; the server need not provide an SFTP subsystem.
     with dest.open("wb") as stream:
-        subprocess.run(["ssh", "-T", *ssh_options, host, "cat", SHARE + "/" + relative],
+        subprocess.run([ssh_client, "-T", *ssh_options, host, "cat", SHARE + "/" + relative],
                        stdin=subprocess.DEVNULL, stdout=stream, check=True, timeout=90)
     if dest.stat().st_size > 16 * 1024 * 1024:
         raise ValueError("发行文件超过 16 MiB")
@@ -68,17 +68,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True, help="already trusted SSH alias, optionally user@host")
     parser.add_argument("--client", choices=("codex", "generic"), default="codex")
+    parser.add_argument("--ssh-client", default="ssh", help="OpenSSH executable already used by this member")
     parser.add_argument("--ssh-config", type=Path, help="use an existing SSH profile, e.g. a connection with a control socket")
     parser.add_argument("--skills-dir", type=Path, help="personal Agent's skills directory")
     parser.add_argument("--allow-ssh-prompt", action="store_true", help="use your SSH client's interactive or graphical authentication when required")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,180}", args.host):
         parser.error("SSH 别名无效")
+    if not shutil.which(args.ssh_client):
+        parser.error("找不到指定的 OpenSSH 客户端")
     ssh_options = ["-o", "BatchMode=no" if args.allow_ssh_prompt else "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"]
     if args.ssh_config:
         profile = args.ssh_config.expanduser().resolve(strict=True)
         ssh_options.extend(["-F", str(profile)])
-    command = ["ssh", "-T", *ssh_options,
+    command = [args.ssh_client, "-T", *ssh_options,
                args.host, "python3", SHARE + "/mcp_stdio.py"]
     client = shutil.which("codex") if args.client == "codex" else None
     if args.client == "codex" and not client:
@@ -94,9 +97,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="sounex-release-") as temp:
         desc = Path(temp) / "release.json"
         archive = Path(temp) / "release.zip"
-        fetch(args.host, "release.json", desc, ssh_options)
+        fetch(args.ssh_client, args.host, "release.json", desc, ssh_options)
         release = json.loads(desc.read_text(encoding="utf-8"))
-        fetch(args.host, release["archive"], archive, ssh_options)
+        fetch(args.ssh_client, args.host, release["archive"], archive, ssh_options)
         contents, manifest, _ = package(archive, release["sha256"])
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") if client else Path.home() / ".agents"
         location = (args.skills_dir or home / "skills") / "sounex-skill"

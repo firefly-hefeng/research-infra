@@ -90,3 +90,9 @@ systemd 使用低权限动态账户、`NoNewPrivileges`、`PrivateTmp`、`Protec
 - 首页、算法地图、三级复盘、文献、飞书登录和快照下载不因 MCP 替换受影响。
 
 2026-12-07 增加三库、单项目与成员报告、站内文献简报和总览。当前工具合同与远端 SSH 接入见[接口手册](platform-mcp.md)。两台机器仅在回环 8772 提供服务。47 的专用服务账号限定来自该节点，只能把流量送到 101 的回环 MCP。
+
+## 两节点运维核对
+
+101 上的 research-progress-mcp.service 监听 127.0.0.1:8772。47 上的 sounex-mcp-link.socket 监听本机同一端口，按连接启动同名模板服务。维护用的专门 SSH 身份只接受 47 的实验室内网来源；101 对其公钥设置来源限制、restrict 和到本机固定 MCP 端口的强制命令，47 单独固定 101 的 SSH 主机密钥。更换节点须由管理员从可信通道核对主机指纹和内网地址，并仅替换这一对服务的配置与公钥。成员个人 Agent 使用自己的 SSH 身份，远端只登记 stdio 命令或本机回环 HTTP 地址。
+
+发布后在两个节点各执行一次 MCP initialize、tools/list，以及一次 asset_catalog 和 project_context 查询。用 workspace_documents 读回运行规范和三库说明正文，从成员机器核对编目版本与 SSH 接入。只有单个业务来源故障时先回退对应服务；回环服务前一发行通过 /opt/research-progress-mcp/current 的前一目标恢复。47 的转发不参与 GPU 作业和训练状态管理。

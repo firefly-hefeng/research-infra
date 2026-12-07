@@ -11,3 +11,5 @@
 个人设备从受信任主机的上述共享目录下载 configure.py 和 install.py 至同一文件夹，再运行 `python configure.py --host <SSH别名>`，可一并完成个人 Skill 安装和 Codex MCP 配置。其他客户端用 `--client generic` 获取命令参数。
 
 使用既有 SSH 配置文件可加 `--ssh-config <配置路径>`。需要通过已配置的 SSH 凭据窗口登录时可加 `--allow-ssh-prompt`。
+
+多个 OpenSSH 客户端共存时可用 `--ssh-client <可执行文件>` 选用平时能稳定连接实验室的那个。Windows 与 WSL 的身份和网络配置可能不同，验证时应使用实际启动 Agent 的环境。

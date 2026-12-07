@@ -124,15 +124,10 @@ def build(output, root=ROOT):
             contents[p.relative_to(root).as_posix()] = p.read_bytes()
     contents['references/member-policy.md'] = Path(info['policy']).read_bytes()
     contents['references/ingestion-protocol.md'] = Path(info['ingestion_protocol']).read_bytes()
-    # Keep the protocol's direct documentation links and schemas beside its copy.
+    # Keep the three live standards next to the current intake guide for offline use.
     docs = Path(info['ingestion_protocol']).parent
-    for name in ['agent-guide.md', 'incoming-guide.html', 'templates/field-guide.md']:
-        contents['references/' + name] = inside(docs, name).read_bytes()
     for name in ('datasets', 'models', 'bench'):
         contents['references/intake/' + name + '.md'] = inside(docs, 'intake/' + name + '.md').read_bytes()
-    for p in docs.joinpath('templates').glob('incoming-*'):
-        if p.suffix in ('.json', '.jsonl', '.md'):
-            contents['references/templates/' + p.name] = inside(docs, 'templates/' + p.name).read_bytes()
     for name in m['dependencies']:
         dependency = Path(info[name.replace('-', '_')]).parent
         for p in files_in(dependency):

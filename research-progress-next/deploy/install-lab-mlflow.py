@@ -67,6 +67,7 @@ def install(node, source):
     put(DEST/"SKILL.md",(skill/"SKILL.md").read_bytes())
     put(DEST/"scripts"/"lab_mlflow.py",(skill/"scripts/lab_mlflow.py").read_bytes())
     put(DEST/"scripts"/"tracking.py",(source/"research_weekly/tracking.py").read_bytes())
+    put(DEST/"scripts"/"team_access.py",(source/"research_weekly/team_access.py").read_bytes())
     cli = Path("/usr/local/bin/lab-mlflow")
     if cli.exists() and b"# RMP managed lab-mlflow" not in cli.read_bytes():
         raise ValueError("Unrelated command exists: " + str(cli))

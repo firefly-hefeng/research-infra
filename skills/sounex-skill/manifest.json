@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "name": "sounex-skill",
-  "version": "2026.12.07",
+  "version": "2026.12.07.1",
   "policy_revision": "2026-12-07",
   "policy_source": "docs/guides/research-workflow.md",
-  "ingestion_protocol_source": "research-data-center-next/docs/agent-protocol.md",
+  "ingestion_protocol_source": "research-data-center-next/docs/incoming-guide.md",
   "stages": [
     {"id": "project-init", "skill": "lab-project-init", "role": "member"},
     {"id": "literature", "skill": "lab-literature", "role": "member"},

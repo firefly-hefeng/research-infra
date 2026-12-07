@@ -1,20 +1,36 @@
 ---
 name: lab-mlflow
-description: 为实验室 101、47 服务器的项目持久接入团队 MLflow 和电子实验记录本。用户说“接入 lab-mlflow skill”“接入 mlflow skill”，或在已绑定项目中新增训练、评估、调参和分布式训练入口时使用。
+description: 在实验室 101、47 上按当前成员和项目自动归档 MLflow 训练或评估，查验实验记录本。用于请求跟踪一次训练、核对运行或将项目入口持久接入团队 MLflow。
 ---
 
-在成员当前使用的训练环境与项目目录工作。公开入口为 `/usr/local/bin/lab-mlflow`，101、47 的配置、项目目录清册和团队追踪地址由维护者提供。
+在成员自己的训练环境和实际运行节点操作。通过远端 Agent 工作时，经成员自己的 SSH 会话在目标节点运行以下命令。两机的 `/usr/local/bin/lab-mlflow` 均指向团队 Tracking 服务。
 
-1. 在实际训练项目根目录运行 `lab-mlflow status`。调用 `lab-mlflow bind` 建立项目关联。它按当前服务器、最长匹配目录、实际 Linux 账号及团队成员表核对。若显示多个选项，只核对缺失的项目或成员后用 `--project ID` 或 `--member ID` 重试。在多人共用账号时显式区分实际成员。若项目尚未登记，说明需在管理系统建立项目和成员归属；保留现有训练。已绑定的项目可重复检查。
-2. 找到成员日常执行的训练命令（脚本、作业提交文件或包入口），实际接好该入口。在该项目自己的 Python 环境检查 `import mlflow`；缺库时按项目原有依赖管理加入与团队兼容的 `mlflow==3.18.0`。典型接法为 `python /opt/lab-mlflow/scripts/lab_mlflow.py run -- train.py 原有参数`，模块入口可用 `-- -m 包.模块`。从子目录或调度器启动时指定 `--root 项目绝对路径`。torchrun/SLURM 把包装器放在各进程的 Python 入口，保留调度参数，框架仅由全局主进程创建运行。已有原生 MLflow 初始化时合并到同一运行。沿用原有训练解释器、依赖和退出状态。
-   如果成员平时直接执行 `python train.py` 或 `python -m 包.训练`，为保留这条命令，在该入口的 `if __name__ == "__main__":` 内、初始化和训练之前调用以下接入钩子。它在同一进程编号下只接入一次，并保留原解释器、模块语义和参数。
+## 先确认实验会记到哪里
 
-   ```python
-   import runpy
-   runpy.run_path("/opt/lab-mlflow/scripts/lab_mlflow.py")["track_entrypoint"](__file__)
-   ```
+在项目目录执行 `lab-mlflow status`，或用 `--root 项目绝对路径`。读取 `project`、`member`、`automatic` 和 `experiment_exists`。程序以节点、规范化目录的最长匹配和进程的 Linux 身份核对已发布的归属。正式项目和已发现的团队项目均可直接跟踪。标为 `auto-…` 的是尚未归并正式卡的项目，`linux-…` 表示可核实账号、尚未匹配姓名。首次运行前实验可能尚未建立。
 
-3. 审查真实训练代码。在原训练循环或框架回调里记录有科学意义的指标、步数、验证集结果，保留已有 autolog。用 `mlflow.log_params` 记录实际超参数，用 `research.data_version`、`research.data_split`、`research.evaluation_protocol` 等标签说明数据和评价条件；如已知，补 `research.hypothesis`、`research.conclusion` 和指标单位/优化方向。以项目许可的聚合图表、模型说明及日志为产物。不要将凭据、患者级样本或大型权重默认上传。分布式自定义指标和产物只在全局主进程写入。没有测到的字段留空。
-   对可以描述的真实数据输入，按实际训练框架用 `mlflow.log_input(dataset, context="training")` 登记来源、版本或摘要；验证集与测试集分别注明用途。已有 MLflow 模型或输出记录时沿用其 ID 和关联。只掌握数据清单或版本时记录这些可核对的信息。
-4. 在项目已有的 Agent 协作说明（通常是 `AGENTS.md`）中追加本项目的实际启动方式和约定，保留原文。后续新增训练与评估沿用同一接法。使用 Git 的项目将训练入口、依赖声明、`.research-notebook.json` 和协作说明纳入原有代码评审流程，使新检出也能沿用约定。若项目未用 Git 管理实验本，将自动生成的 `.lab-mlflow/notebooks/` 加入项目的忽略规则，以免运行产物干扰代码变更记录。无训练入口时先绑定并保存约定，报告“已绑定，等待首次训练”。
-5. 优先用项目已有的短测试或下一次获准的真实训练验证。用 `lab-mlflow verify RUN_ID` 核对项目、成员、指标及实验本；加 `--save` 在项目的 `.lab-mlflow/notebooks/` 中保存该运行的 Jupyter 本，共用检出可指定个人可写的 `--output-dir`。共用 Linux 账号时，在实际作业的启动环境设置对应的 `LAB_MLFLOW_MEMBER`，以便下次仍归档到实际成员。返回 Run ID 与成员实验本链接。连接故障不要重跑长训练；区分已绑定、已记录运行和管理端已生成实验本三种状态。
+若目录涉及多个项目或共享账号，根据成员已经确认的真实身份显式传入 `--project ID`、`--member ID`，或在本次作业环境设置 `LAB_MLFLOW_MEMBER`。归属依据不足时转述具体缺口。查询项目或准备建议时保持成员检出原样。
+
+## 跟踪一次运行
+
+成员要求执行训练时，在已获准的训练命令前加包装器，使用同一个解释器与原参数。脚本和模块均支持。
+
+```bash
+lab-mlflow run -- train.py --seed 17
+lab-mlflow run --root /path/to/project -- -m package.train --seed 17
+```
+
+这里的路径、入口和参数换成项目实际值。在原训练环境检查 `import mlflow`。团队当前兼容 `mlflow==3.18.0`。如需修改项目依赖或持久改造训练入口，先确认成员要求了该项接入。目录或成员归属无法确认、SDK 或 Tracking 不可用时，包装器提示原因并让原训练执行一次。报告运行的真实退出状态及记录缺口，避免重跑长任务。
+
+`torchrun` 或 SLURM 保留原调度参数，各进程调用包装器，由全局主进程创建运行。沿用项目已有参数、autolog 和实际产生的指标。数据版本、划分和评价条件按真实来源填写。框架无法观察的自定义指标需要项目本身在计算处记录。聚合图表和许可的日志可作为产物，未观测的值留空。遵守项目对受限数据的权限要求。
+
+## 持久接入与核对
+
+仅当成员明确要求以后照常启动也能记录时，才接入原训练入口。可用 `lab-mlflow bind` 保存项目选择并追加项目协作说明。使用现有代码评审和依赖管理流程。保留已有 MLflow 初始化和实验标签，避免重复创建运行。对于原本直接执行脚本或 Python 模块的入口，可以在现有 `if __name__ == "__main__":` 内、训练开始前调用：
+
+```python
+import runpy
+runpy.run_path("/opt/lab-mlflow/scripts/lab_mlflow.py")["track_entrypoint"](__file__)
+```
+
+运行结束后记录 Run ID，并执行 `lab-mlflow verify RUN_ID` 核对项目、成员、指标以及管理端生成的 Jupyter 实验本。加 `--save` 可存到项目的 `.lab-mlflow/notebooks/`，共用检出可用 `--output-dir 个人可写目录`。若中央归档仍待发布，说明目前已记录的运行和待完成的实验本状态。验证优先用项目现有短测试或下一次已获准的训练。

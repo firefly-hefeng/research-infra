@@ -10,4 +10,6 @@
 
 个人客户端若使用专用 SSH 配置可传 `--ssh-config <路径>`。支持无交互身份时默认使用该方式；使用已有图形凭据提示或登录流程时加 `--allow-ssh-prompt`。
 
+可用 `--ssh-client <可执行文件>` 明确指定已有的 OpenSSH 客户端。
+
 在 MCP 中调用 `workspace_documents(document_id="sounex-run-policy")` 可读取成员运行规范。

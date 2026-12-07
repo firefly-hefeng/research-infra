@@ -1,5 +1,6 @@
 """Publish the minimal, current training directory to the two lab nodes' shared mount."""
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -8,11 +9,11 @@ import tempfile
 
 from .core import load_config
 from .experiment_collector import registry
-from .notebook_projects import project_memberships
+from .project_context import notebook_memberships
 
 
 def export(cfg, rules_file, target):
-    projects = project_memberships(cfg)
+    projects = notebook_memberships(cfg)
     data = {"version": 1, "projects": projects, "accounts": {}, "roots": []}
     members = {p["id"]: {m["id"] for m in p["members"]} for p in projects}
     root = Path(cfg.get("results_agent", {}).get("output") or cfg["roots"]["state"] / "research-results")
@@ -36,6 +37,30 @@ def export(cfg, rules_file, target):
             if uid not in ids:
                 ids.append(uid)
         data["roots"].append({"node": rule["node"], "path": rule["path"], "project_id": pid})
+    private = cfg["roots"]["state"] / "automatic-reports" / "bindings.json"
+    data["auto_bindings"] = []
+    if private.is_file():
+        bindings = json.loads(private.read_bytes())
+        if bindings.get("schema_version") != 1:
+            raise ValueError("无法识别自动发现归属清册")
+        for row in bindings["bindings"]:
+            path = Path(row["path"])
+            node = row["node"]
+            account = row["linux_account"]
+            scope = "shared" if row["shared"] else node
+            basis = row["basis"]
+            base = Path("/data/share/public") if row["shared"] else Path("/data/users")
+            if (node not in ("101", "47") or basis not in ("registered_root","public_project","team_manifest")
+                    or base not in path.parents or ".." in path.parts
+                    or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}",account)
+                    or len(path.relative_to(base).parts) < 2 or path.relative_to(base).parts[0] != account
+                    or type(row["linux_uid"]) is not int or row["linux_uid"] < 0
+                    or row["member_id"] not in members.get(row["project_id"], set())):
+                continue
+            key = sha256((scope+"\0"+str(path)).encode()).hexdigest()
+            data["auto_bindings"].append({"scope":scope,"path_hash":key,"account":account,"uid":row["linux_uid"],
+                                         "project_id":row["project_id"],"member_id":row["member_id"],"basis":basis,
+                                         "observed_at":row["observed_at"]})
     target = Path(target)
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True).encode()
     if target.exists() and target.read_bytes() == raw:

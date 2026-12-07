@@ -52,8 +52,13 @@ class PortablePackageTests(unittest.TestCase):
             source_files = {p.relative_to(src): p.read_bytes() for p in bundle.files_in(src)}
             target_files = {p.relative_to(dst): p.read_bytes() for p in bundle.files_in(dst)}
             self.assertEqual(source_files, target_files)
-        self.assertTrue((root / 'references/templates/field-guide.md').is_file())
-        self.assertTrue((root / 'references/templates/incoming-submission.schema.json').is_file())
+        guide = Path(packaged['ingestion_protocol'])
+        for library in ('datasets', 'models', 'bench'):
+            relative = f'intake/{library}.md'
+            self.assertIn('](' + relative + ')', guide.read_text(encoding='utf-8'))
+            self.assertEqual((guide.parent / relative).read_bytes(),
+                             (Path(source['ingestion_protocol']).parent / relative).read_bytes())
+        self.assertFalse((root / 'references/templates/incoming-submission.schema.json').exists())
 
     def test_tampering_missing_and_extra_files_are_rejected(self):
         for change in ['tamper', 'missing', 'extra']:
