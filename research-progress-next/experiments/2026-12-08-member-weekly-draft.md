@@ -19,4 +19,6 @@
 
 在默认的上传文件模式下，空周提示可手动填写时仍须再点「在线填写」才能看到四栏。此交互和本次现场证据覆盖是两项单独的使用限制。
 
+部署成员规则时发现原采集器把项目中的 `AGENTS.md` 计为研究文档。修正后按指令文件的完整名字过滤 `AGENTS.md` 与 `AGENTS.override.md`（忽略大小写）。单独更新规则文件时计数为 0，加入真正的 README、评估笔记和 RST 结果文档时计为 3。
+
 [起草与来源实现](../research_weekly/period_reports.py) · [浏览器交互回归](../tests/check_report_drafts.cjs) · [此前的上线验收](2026-12-07-member-report-drafts.md)

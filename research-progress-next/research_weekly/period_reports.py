@@ -72,6 +72,8 @@ def _root_activity(rule, other_roots, start, end):
                 dirs.clear()
                 complete = False
             for name in names:
+                if name.casefold() in ('agents.md', 'agents.override.md'):
+                    continue
                 kind = TYPES.get(Path(name).suffix.lower())
                 if not kind or not _eligible_dir(name):
                     continue

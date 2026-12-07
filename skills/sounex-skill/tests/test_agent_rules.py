@@ -1,13 +1,17 @@
 """Regression tests for immutable member bytes, safe filesystem publication, and entry-point scope."""
 import concurrent.futures
+import contextlib
+import hashlib
 import importlib.util
+import io
+import json
 import os
 from pathlib import Path
 import stat
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SOURCE=Path(__file__).resolve().parents[1]/'scripts/agent_rules.py'
 if os.name=='posix':
@@ -145,6 +149,79 @@ class AgentRulesTests(unittest.TestCase):
         with patch.object(rules.os,'geteuid',return_value=0):
             with self.assertRaisesRegex(rules.Conflict,'privileged_ancestor_not_trusted'):
                 self.open_directory(Path('/tmp'))
+
+    def test_automatic_project_requires_published_node_path_and_owner(self):
+        fixture = self.root / 'fixture'
+        project = self.root / 'MiXeD-项目'
+        release = self.root / 'model-release'
+        for path in (fixture/'references', fixture/'assets', project, release):
+            path.mkdir(parents=True)
+        (fixture/'assets/agents-project.md').write_bytes(self.body)
+        (release/'sounex-project.json').write_text('{"visibility":"team"}')
+        (release/'.research-notebook.json').write_text('{"project_id":"registered"}')
+        inventory = fixture/'references/project-rule-scope.json'
+        user = rules.pwd.getpwuid(os.geteuid())
+        digest = hashlib.sha256(project.as_posix().encode('utf-8')).hexdigest()
+        target = {'scope': '101', 'path_sha256': digest, 'uid': user.pw_uid}
+
+        with patch.object(rules, 'ROOT', fixture), patch.object(rules, 'project_root', side_effect=lambda cwd,*_:cwd):
+            def check(cwd=project, node='101'):
+                return rules.automatic_project_rules(cwd, user, {'node':node}, {})
+
+            for value in (None, '{', '{"schema_version":2,"targets":[]}', '{"schema_version":1,"targets":{}}'):
+                if value is not None:
+                    inventory.write_text(value)
+                self.assertEqual(check()['reason'], 'project_rule_scope_unavailable')
+            for changes in ({'uid':user.pw_uid + 1}, {'scope':'47'}, {'path_sha256':digest.upper()}):
+                inventory.write_text(json.dumps({'schema_version':1,'targets':[{**target, **changes}]}))
+                self.assertEqual(check()['reason'], 'project_outside_rule_scope')
+            self.assertFalse((project/'AGENTS.md').exists())
+            inventory.write_text(json.dumps({'schema_version':1,'targets':[target]}))
+            other_user = Mock(pw_uid=user.pw_uid+1)
+            denied = rules.automatic_project_rules(project, other_user, {'node':'101'}, {})
+            self.assertEqual(denied['reason'], 'project_owner_mismatch')
+            for _ in range(2):
+                self.assertEqual(check(release)['reason'], 'project_outside_rule_scope')
+            self.assertFalse((release/'AGENTS.md').exists())
+            self.assertEqual(check()['status'], 'created')
+            saved = (project/'AGENTS.md').stat()
+            self.assertEqual(check(node='47')['reason'], 'project_outside_rule_scope')
+            self.assertEqual(check()['status'], 'unchanged')
+            inventory.write_text(json.dumps({'schema_version':1,'targets':[{**target, 'scope':'shared'}]}))
+            for node in ('101','47'):
+                self.assertEqual(check(node=node)['status'], 'unchanged')
+            self.assertEqual((project/'AGENTS.md').stat().st_mtime_ns, saved.st_mtime_ns)
+
+            # Direct owner-issued maintenance is independent of the automatic inventory.
+            with patch.object(rules, 'server_context', return_value=({'node':'101'}, {})):
+                dest = io.StringIO()
+                with contextlib.redirect_stdout(dest):
+                    self.assertEqual(rules.main(['--scope','project','--directory',str(release),'--apply']), 0)
+                self.assertEqual(json.loads(dest.getvalue())[0]['status'], 'created')
+
+    def test_automatic_project_still_requires_current_access_after_approval(self):
+        user = rules.pwd.getpwuid(os.geteuid())
+        inventory = self.root/'references/project-rule-scope.json'
+        inventory.parent.mkdir()
+        inventory.write_text(json.dumps({'schema_version':1, 'targets':[{
+            'scope':'101','path_sha256':hashlib.sha256(self.root.as_posix().encode()).hexdigest(),
+            'uid':user.pw_uid}]}))
+        ctx = ({'node':'101'}, {})
+        for failing_check in ('check_location','resolve'):
+            ml = {'nearest':Mock(return_value=(self.root,set(),[])), 'check_location':Mock(), 'resolve':Mock()}
+            ml[failing_check].side_effect = PermissionError('no longer authorized')
+            with (patch.object(rules, 'ROOT', self.root), patch.object(rules, 'server_context', return_value=ctx),
+                  patch.object(rules, 'confirmed_member', return_value=True), patch.object(rules.runpy,'run_path',return_value=ml),
+                  patch.object(rules, 'member_global', return_value=True), patch.object(rules, 'safe_result') as maintain):
+                maintain.return_value = {'scope':'global','status':'unchanged'}
+                result = rules.after_local_configuration(self.root, self.root)
+                self.assertEqual(result['state'], 'checked')
+                self.assertEqual(result['targets'][0], {'scope':'global','status':'unchanged'})
+                self.assertEqual(result['targets'][1], {'scope':'project','status':'skipped',
+                                                        'reason':'project_access_unverified','applied':False})
+                ml[failing_check].assert_called_once()
+                maintain.assert_called_once_with(self.root,'global',True)
+        self.assertFalse(self.path.exists())
 
 if __name__=='__main__':
     unittest.main()

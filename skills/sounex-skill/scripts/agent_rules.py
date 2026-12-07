@@ -4,6 +4,7 @@ import argparse
 import errno
 import fcntl
 import grp
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -295,6 +296,33 @@ def safe_result(path,scope,apply):
             str(exc) if isinstance(exc,ValueError) else errno.errorcode.get(exc.errno,'filesystem_error')),applied=False)
 
 
+def automatic_project_rules(cwd, user, spec, directory):
+    skipped = {'scope': 'project', 'status': 'skipped', 'applied': False}
+    try:
+        root = project_root(cwd, user, spec, directory)
+        if root is None:
+            return {**skipped, 'reason': 'no_registered_project'}
+        if root.stat().st_uid != user.pw_uid:
+            return {**skipped, 'reason': 'project_owner_mismatch'}
+    except (KeyError, OSError, ValueError):
+        return {**skipped, 'reason': 'project_access_unverified'}
+
+    # Central training registrations also cover immutable upstream packages.
+    # Only the separately reviewed project-rule inventory authorizes automatic edits.
+    try:
+        inventory = json.loads((ROOT / 'references/project-rule-scope.json').read_text(encoding='utf-8'))
+        if (not isinstance(inventory, dict) or inventory.get('schema_version') != 1
+                or not isinstance(inventory.get('targets'), list)):
+            raise ValueError('invalid project rule inventory')
+    except (OSError, ValueError):
+        return {**skipped, 'reason': 'project_rule_scope_unavailable'}
+    digest = hashlib.sha256(root.as_posix().encode('utf-8')).hexdigest()
+    for scope in (spec['node'], 'shared'):
+        if {'scope': scope, 'path_sha256': digest, 'uid': user.pw_uid} in inventory['targets']:
+            return safe_result(root, 'project', True)
+    return {**skipped, 'reason': 'project_outside_rule_scope'}
+
+
 def after_local_configuration(codex_home,cwd):
     try:
         ctx=server_context()
@@ -308,11 +336,7 @@ def after_local_configuration(codex_home,cwd):
     if codex_home is not None:
         path=Path(codex_home)
         if member_global(user,path):results.append(safe_result(path,'global',True))
-    try:
-        root=project_root(cwd,user,spec,directory)
-    except (KeyError,OSError,ValueError):
-        root=None
-    if root is not None:results.append(safe_result(root,'project',True))
+    results.append(automatic_project_rules(cwd, user, spec, directory))
     return {'state':'checked','targets':results}
 
 

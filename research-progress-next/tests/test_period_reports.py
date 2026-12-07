@@ -32,6 +32,23 @@ def test_scanner_metadata_only_excludes_private_backup_and_symlink(tmp_path):
     assert not period_reports._team_root('/data/share/models/team')
 
 
+def test_agent_instruction_updates_do_not_count_as_project_research_documents(tmp_path):
+    tmp_path.chmod(0o755)
+    notes = tmp_path / 'notes'
+    notes.mkdir(mode=0o755)
+    rule = {'path': str(tmp_path)}
+    end = datetime.now().timestamp() + 60
+    for path in (tmp_path / 'AGENTS.md', notes / 'AGENTS.override.md', notes / 'agents.MD'):
+        path.touch(mode=0o644)
+    counts, status = period_reports._root_activity(rule, set(), 0, end)
+    assert status == 'ok' and not counts
+
+    for path in (tmp_path / 'README.md', notes / 'evaluation-agents.md', notes / 'results.rst'):
+        path.touch(mode=0o644)
+    counts, status = period_reports._root_activity(rule, set(), 0, end)
+    assert status == 'ok' and sum(day['研究文档'] for day in counts.values()) == 3
+
+
 def test_access_mask_alone_does_not_grant_lab_access(monkeypatch):
     import struct
     from types import SimpleNamespace

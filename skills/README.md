@@ -8,6 +8,7 @@
 | sounex-skill/scripts/bundle.py | 构建和校验带来源清单的 ZIP。 |
 | install.py、deploy-team.py | 当前 Linux 账号或两节点中央发行，保留既有客户端和发行版本。 |
 | sounex-skill/scripts/agent_rules.py、sounex-skill/assets/agents-*.md | 在实验室服务器上用已授权账号维护全局或项目 `AGENTS.md` 中的 Sounex 段落。脚本按指定目录预检或应用，模板随 Skill 发行。 |
+| sounex-skill/references/project-rule-scope.json | 服务器自动配置时可维护的团队项目目录。每项记录节点或共享挂载、目录属主 UID、规范化绝对路径的 SHA-256。项目调整时，先核对它是成员实际维护的工作区，再随发行更新。 |
 | configure.py、mcp_stdio.py | 个人设备配置与 SSH stdio 接入，仅向平台回环只读 MCP 转发。 |
 | sounex-skill/tests/ | 打包、冲突保护、重复安装、服务端隔离演练。 |
 
