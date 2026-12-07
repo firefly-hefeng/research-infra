@@ -117,4 +117,8 @@ def card_readme(item):
                          ('标注与字段', meta.get('annotations')), ('数据划分', meta.get('splits')), ('评测指标', meta.get('metric')), ('规模', card['size']),
                          ('使用限制', meta.get('limitations')), ('使用指南', meta.get('usage')), ('引用', meta.get('citation'))]:
         lines += ['## ' + title, ''] + ['    ' + line for line in (value or '待补充').splitlines()] + ['']
+    review = card.get('storage_review')
+    if review:
+        lines.extend(['## 原件与成员读取核对', '', review['checked_at'] + ' · ' + review['label'], '', review['note'], ''])
+        lines.extend('    ' + p['scope'] + '  ' + p['path'] for p in review['locations'])
     return '\n'.join(lines)

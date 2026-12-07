@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from shared_assets import ROOTS, collect, validated
-from resource_library import add_shared_assets, library_payload, query_library
+from resource_library import add_shared_assets, apply_storage_review, library_payload, query_library
 from dataset_cards import card_readme
 
 
@@ -27,6 +27,46 @@ class SharedAssetTests(unittest.TestCase):
         self.assertEqual(query_library(payload, "model", "shared-bench-demo")["items"], [])
         with self.assertRaises(ValueError):
             query_library(payload, "unknown")
+
+    def test_member_storage_review_preserves_discovery_and_scopes_node_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows = [
+                {"id": "member", "summary": "Model card", "kind": "model", "title": "Model", "status": "已验收",
+                 "card": {"location": "/data/share/models/stale"}},
+                {"id": "source", "summary": "Recording card", "kind": "dataset", "title": "Recording", "status": "待申请",
+                 "card": {"location": "/data/share/datasets/stale"}},
+                {"id": "renamed", "kind": "model", "title": "Different resource", "card": {}},
+            ]
+            place = {"scope": "47", "path": "/data/models/Model", "checked_from": ["47"]}
+            records = {"member": {"kind": "model", "title": "Model", "state": "payload_readable",
+                                  "note": "普通成员从 47 读取权重。", "locations": [place]},
+                       "source": {"kind": "dataset", "title": "Recording", "state": "source_only",
+                                  "note": "本次未取得发布包。", "locations": []}}
+            records["renamed"] = records["member"]
+            path = root / "asset-storage-review.json"
+            def save():
+                path.write_text(json.dumps({"checked_at": "2026-12-07", "records": records}), encoding="utf-8")
+            save()
+            apply_storage_review({"items": rows}, root)
+            self.assertEqual(rows[0]["card"]["storage_review"]["locations"], [place])
+            self.assertIsNone(rows[0]["card"]["location"])
+            self.assertNotIn("shared_location", rows[0])
+            self.assertIsNone(rows[1]["card"]["location"])
+            self.assertEqual(rows[1]["status"], "待申请")
+            self.assertEqual(query_library({"items": rows[:2]}, query="来源")["items"], [rows[1]])
+            self.assertNotIn("storage_review", rows[2]["card"])
+            place.update(scope="share_cold", path="/data/share_cold/release/audio")
+            save()
+            apply_storage_review({"items": rows}, root)
+            self.assertEqual(rows[0]["shared_location"], place["path"])
+            rows[0]["shared_location"] = rows[0]["card"]["location"] = "/data/share/models/new-release"
+            apply_storage_review({"items": rows}, root)
+            self.assertEqual(rows[0]["card"]["location"], "/data/share/models/new-release")
+            place["path"] = "/data/share_cold/../private"
+            save()
+            with self.assertRaises(ValueError):
+                apply_storage_review({"items": rows}, root)
 
     @unittest.skipUnless(os.name == "posix", "Production collector uses Linux directory descriptors")
     def test_only_lab_declarations_and_checked_legacy(self):

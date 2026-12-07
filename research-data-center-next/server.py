@@ -26,7 +26,7 @@ from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
 from dataset_cards import card_readme
-from resource_library import library_payload, add_shared_assets, query_library
+from resource_library import library_payload, add_shared_assets, apply_storage_review, query_library
 from resource_directory import load_directory, query_directory, resource_readme
 import storage_tree
 
@@ -478,6 +478,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
                         pass
                     else:
                         add_shared_assets(payload, json.loads(shared))
+                apply_storage_review(payload, data_dir)
             except (ValueError, OSError, TypeError, KeyError):
                 return self._error(503, "library_unavailable", "The curated resource library is unavailable.")
             if path == "/api/platform/library":

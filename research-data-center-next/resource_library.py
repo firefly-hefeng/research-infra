@@ -5,7 +5,7 @@ from dataset_cards import enrich_cards
 from shared_assets import ROOTS, TITLES
 import re
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
@@ -415,13 +415,64 @@ def add_shared_assets(payload, snapshot):
     return payload
 
 
+STORAGE_LABELS = {
+    "payload_readable": "已找到原件，成员抽样可读", "partial_payload": "已找到部分原件，成员抽样可读",
+    "derived_only": "已核实衍生资料", "inventory_only": "已核实清单或说明",
+    "download_incomplete": "仅有下载断点，尚无可用原件",
+    "directory_only": "仅核实目录", "empty": "已定位空文件或空目录",
+    "restricted_located": "已定位受控归档，使用依原授权",
+    "access_limited": "读取受限，原件待核实", "source_only": "仅登记来源，尚未取得",
+    "application_pending": "已登记申请，四处未核实原件", "held_elsewhere": "原表有取得记录，四处未核实同版原件",
+    "unlocated": "本次未定位原件", "identity_unresolved": "候选与登记版本尚未匹配",
+}
+STORAGE_ROOTS = {
+    "share": ("/data/share/",), "share_cold": ("/data/share_cold/",),
+    "101": ("/data/datasets/", "/data/models/"), "47": ("/data/datasets/", "/data/models/"),
+}
+
+
+def apply_storage_review(payload, data_root):
+    """Join dated member observations after discovery, preserving distinct cards for the same material."""
+    path = data_root / "asset-storage-review.json"
+    if not path.is_file():
+        return
+    review = read_document(data_root, path.name)
+    for item in payload["items"]:
+        row = review["records"].get(item["id"])
+        if not row or (row["title"], row["kind"]) != (item["title"], item["kind"]):
+            continue
+        locations = row["locations"]
+        for place in locations:
+            value = place["path"]
+            parts = PurePosixPath(value).parts
+            if (not value.startswith(STORAGE_ROOTS[place["scope"]]) or str(PurePosixPath(value)) != value
+                    or any(v.startswith(".") or v.casefold() in {"private", "personal"} for v in parts)
+                    or not place["checked_from"] or not set(place["checked_from"]) <= {"101", "47"}):
+                raise ValueError("Invalid public storage observation")
+        state = row["state"]
+        card = item["card"]
+        card["storage_review"] = {
+            "checked_at": review["checked_at"], "state": state, "label": STORAGE_LABELS[state],
+            "note": row["note"], "locations": locations,
+        }
+        if "member_access" in row:
+            card["storage_review"]["member_access"] = row["member_access"]
+        shared = next((p["path"] for p in locations if p["scope"] in {"share", "share_cold"}), None)
+        # The collector can independently discover a new release after this dated review.
+        if not item.get("shared_location"):
+            card["location"] = shared
+            if shared:
+                item["shared_location"] = shared
+
+
 def query_library(payload, kind="", query="", view=""):
     if kind and kind not in ROOTS or len(query) > 200 or view not in ("", "summary", "recent"):
         raise ValueError("Invalid library filter")
     terms = query.casefold().split()
     items = [item for item in payload["items"] if (not kind or item["kind"] == kind)
              and all(word in " ".join(str(v) for v in (item["id"], item["title"], item.get("summary", ""),
-                     item.get("aliases", []), item.get("use_cases", []), item.get("card", {}).get("metadata", {}).get("tasks", []))).casefold() for word in terms)]
+                     item.get("aliases", []), item.get("use_cases", []), item.get("card", {}).get("metadata", {}).get("tasks", []),
+                     item.get("card", {}).get("storage_review", {}).get("label", ""), item.get("card", {}).get("storage_review", {}).get("state", ""))).casefold() for word in terms)]
     if view == "summary":
         return {"counts": {key: sum(i["kind"] == key for i in items) for key in ROOTS}, "sources": payload["sources"],
                 "standards": {key: "/docs/intake/" + root + ".md" for key, root in ROOTS.items()}}

@@ -1,0 +1,78 @@
+{
+  "frozen_source_sha256": "df4b8c6442d03c31ad287cb3448b6f1be31e11ffe8bbb9fce9e23494266756d8",
+  "member_mcp": {
+    "101": {
+      "node": "101",
+      "uid": 1015,
+      "protocol": "2025-03-26",
+      "tools": 15,
+      "read": 317,
+      "pass": 317,
+      "utc": "2026-12-07T16:18:31.056558+00:00",
+      "states": {
+        "payload_readable": 179,
+        "derived_only": 47,
+        "download_incomplete": 1,
+        "empty": 12,
+        "inventory_only": 21,
+        "identity_unresolved": 3,
+        "partial_payload": 5,
+        "access_limited": 8,
+        "restricted_located": 7,
+        "source_only": 9,
+        "held_elsewhere": 11,
+        "unlocated": 1,
+        "application_pending": 13
+      },
+      "failures": {},
+      "reviews_sha256": "65fa80f55a7690c915447a58fc8f03420631e0ee61e5f92e6f97cf8e79021946",
+      "frozen_ids_sha256": "c2399944ec09bca747ba9cc2952282d44edc9ae61c253ed123b0387814f41b43"
+    },
+    "47": {
+      "node": "47",
+      "uid": 1015,
+      "protocol": "2025-03-26",
+      "tools": 15,
+      "read": 317,
+      "pass": 317,
+      "utc": "2026-12-07T16:18:35.050455+00:00",
+      "states": {
+        "payload_readable": 179,
+        "derived_only": 47,
+        "download_incomplete": 1,
+        "empty": 12,
+        "inventory_only": 21,
+        "identity_unresolved": 3,
+        "partial_payload": 5,
+        "access_limited": 8,
+        "restricted_located": 7,
+        "source_only": 9,
+        "held_elsewhere": 11,
+        "unlocated": 1,
+        "application_pending": 13
+      },
+      "failures": {},
+      "reviews_sha256": "65fa80f55a7690c915447a58fc8f03420631e0ee61e5f92e6f97cf8e79021946",
+      "frozen_ids_sha256": "c2399944ec09bca747ba9cc2952282d44edc9ae61c253ed123b0387814f41b43"
+    }
+  },
+  "source_ledger": {
+    "extra_cells_sha256": "c9597752a85d5cc157bb3f141935932498e9620706c516b2c2f9c8536a86c6ff",
+    "location_cells": 10,
+    "note_cells": 73,
+    "observed_table_rows": 85,
+    "outside_frozen_base_rows": 1,
+    "persisted": true,
+    "table_fields": 18,
+    "table_rows": 84,
+    "untouched_cells": 1429,
+    "untouched_digest": "94542e52d5093ef12047759dd4355dee79bc34a5627ef9b6b1ff963233017acf"
+  },
+  "platform_original_fields": {
+    "total": 390,
+    "unchanged_noncohort_business_fields": 73,
+    "refreshed_observation_timestamps_on_rows": 57,
+    "unexpected_changes_to_original_fields": 0,
+    "location_count": 328
+  }
+}

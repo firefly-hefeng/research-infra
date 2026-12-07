@@ -6,10 +6,13 @@
 | --- | --- |
 | 研究大类、细分类、获取进展 | 飞书「公司数据与申请台账」对应行。按 `library-taxonomy.json` 的中文层级选择，保留行 ID。 |
 | 一段自然简介、可安全展示的数量、公开参考资料 | `feishu-library-editorial.json`。先写内容是什么和适合做什么，必要时写清范围。 |
+| 原件位置与成员读取核验 | `asset-storage-review.json` 按平台稳定 ID 登记逐卡结论、核验时间和成员实测位置。详情接口、资料卡及导出 README 同步显示。 |
 | 服务器登记与证据 | 现有 `resource-mapping.json` 和上游采集资料。平台按登记身份生成阅读视图。 |
 | 大类和细分类的定义 | `library-taxonomy.json`。名称可以修订，现有分类 ID 供链接与程序继续引用。 |
 
 Agent 可读 `GET /api/platform/library`。`kind` 选择 `dataset` 或 `model`，`category_id` 和 `subcategory_id` 对应 `categories`。`role` 描述原包、集合、派生特征、模型等资料形态，`status` 记录来源进展。服务器条目沿用 `asset_id` 并提供 `registry_id` 与 `api_url`。飞书条目沿用飞书记录 ID，可用 `source_url` 查原表，用 `reference_url` 查发布者资料。
+
+逐卡存储核验单独保留在 `card.storage_review`。其中 `state` 和 `label` 是本次存储结论，`member_access` 记录实测权限与方法，`locations` 只给可向成员展示的位置。每处的 `scope` 区分热盘、冷盘与节点本地，`material` 指明清单、衍生工件或原件。历史来源进度见 `item.status`。在平台或 MCP 中可按核验标签或状态键检索，如 `source_only`。
 
 数量必须带单位与范围。同一资源可能同时出现在服务器目录和飞书台账，统计独立资源前先核对版本和来源。飞书登记的个人授权、申请材料及私有盘路径留在原表。使用者引用自己可访问的证据和版本。
 

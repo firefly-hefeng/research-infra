@@ -32,6 +32,15 @@ const view = context.window.createResearchWorkspace({api:async()=>({items:[item]
   assert.match(node('dataset-detail').innerHTML,/<audio controls preload="metadata"/);
   assert.match(node('dataset-detail').innerHTML,/example\/preview\/approved.wav/);
   assert.match(node('dataset-detail').innerHTML,/4000/);
+  item.card.storage_review = {checked_at:'2026-12-07',label:'原件已抽查',note:'核对 <范围>',
+    locations:[{scope:'47',path:'/data/models/example'}]};
+  for (const tab of ['card','files']) {
+    context.location.hash='#datasets/example/'+tab;
+    await view.show('data-platform','datasets/example/'+tab,false);
+    assert.match(node('dataset-detail').innerHTML,/原件已抽查/);
+    assert.match(node('dataset-detail').innerHTML,/核对 &lt;范围&gt;/);
+    assert.match(node('dataset-detail').innerHTML,/47 {2}\/data\/models\/example/);
+  }
   context.location.hash='#datasets/missing';
   await view.show('data-platform','datasets/missing',false);
   assert.match(node('dataset-detail').innerHTML,/未找到/);

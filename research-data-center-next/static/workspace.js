@@ -65,7 +65,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       if (library.filesOnly && !item.card?.files?.length) return false;
       if (library.source && item.source !== library.source) return false;
       if (!words.length) return true;
-      const searchable = normalize([item.title, item.id, item.role, item.summary, item.status,
+      const searchable = normalize([item.title, item.id, item.role, item.summary, item.status, item.card?.storage_review?.label, item.card?.storage_review?.state,
         ...list(item.aliases), ...list(item.use_cases), item.usage_note, themeOf(item)?.label, categoryOf(item)?.label, subcategoryOf(item)?.label,
         item.source === "feishu" ? "飞书 公司数据与申请台账" : "服务器目录"].join(" "));
       return words.every((word) => searchable.includes(word));
@@ -154,6 +154,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     const size = item.count_label || "规模待确认";
     const sourceDate = formatDate(item.card?.reviewed_at || item.observed_at);
     const source = sourceNames[item.source] || "资源目录";
+    const stock = item.card?.storage_review?.label;
     const titleId = `library-title-${encodeURIComponent(item.id)}`;
     return `<article class="library-card hub-list-card"><a class="hub-card-link" href="#datasets/${encodeURIComponent(item.id)}" aria-labelledby="${escape(titleId)}">
       <div class="hub-card-title"><span class="hub-card-icon">${hubIcon(item.kind === "model" ? "model" : "database")}</span>
@@ -163,7 +164,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       <div class="hub-card-tags">${tags.map(tag => `<span>${escape(tag)}</span>`).join("")}
         ${item.card?.preview?.available ? '<span class="hub-preview-badge">'+hubIcon('grid')+'可预览</span>' : ''}</div>
       <div class="hub-card-bottom"><span class="hub-card-size" title="${escape(size)}">${hubIcon('layers')}${escape(size)}</span>
-        ${item.status ? `<span class="hub-card-status" title="获取状态 · ${escape(item.status)}">${escape(item.status)}</span>` : ""}
+        ${stock || item.status ? `<span class="hub-card-status" title="获取状态 · ${escape(item.status || "—")}">${escape(stock || item.status)}</span>` : ""}
         ${sourceDate ? `<small title="资料说明或来源记录日期">${escape(sourceDate)}</small>` : ""}</div>
     </a></article>`;
   }
@@ -204,16 +205,19 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     const fact = (label, value) => !present(value) ? "" : `<div><dt>${label}</dt><dd>${escape(Array.isArray(value) ? value.join(" · ") : value)}</dd></div>`;
     const sourceLinks = [["原始记录", item.source_url], ["研究来源", item.reference_url], ["来源资料卡",item.detail_url]].filter(([,url])=>linkURL(url));
     const title = item.kind === "bench" ? "评测基准介绍" : item.kind === "model" ? "模型介绍" : "数据集介绍";
+    const review = card.storage_review;
+    const reviewText = review && [review.checked_at + " · " + review.label, review.note,
+      ...review.locations.map(p => p.scope + "  " + p.path)].join("\n\n");
     const files = list(card.files);
     let body;
     if (tab === "card") body = (card.preview?.available ? datasetViewer(card, item.id) : "")
       + `<div class="hub-document-label">${hubIcon("book")} README.md<span>${item.kind === "bench" ? "Benchmark card" : item.kind === "model" ? "Model card" : "Dataset card"}</span></div>` + section(title, meta.description || item.summary)
       + section("可以用它做什么", meta.tasks) + section("数据是怎样采集的", meta.collection)
-      + section("数据组成与规模", card.size) + section("字段与标注",meta.annotations)
+      + section("原件与成员读取核对",reviewText) + section("数据组成与规模", card.size) + section("字段与标注",meta.annotations)
       + section("数据划分",meta.splits) + section("评测指标",meta.metric) + section("使用时需要注意",meta.limitations)
       + section("许可",meta.license) + section("引用",meta.citation);
     if (tab === "files") body = `<div class="hub-repo-toolbar"><code>${escape(meta.version || "当前登记版本")}</code><span>${files.length} 个已列出条目</span></div>`
-      + section("可用版本",card.versions) + section("存储位置",card.location || "此记录尚无已确认的共享位置。获取方式见原始记录。")
+      + section("可用版本",card.versions) + (review ? section("原件与成员读取核对",reviewText) : section("存储位置",card.location || "此记录尚无已确认的共享位置。获取方式见原始记录。"))
       + `<div class="hub-table-scroll hub-file-browser" role="region" aria-label="文件清单" tabindex="0"><table><thead><tr><th>文件名称</th><th>格式</th><th>大小</th></tr></thead><tbody>${files.map(f=>`<tr><td><span aria-hidden="true">${f.type === "directory" ? "▱" : "▤"}</span> ${escape(f.name)}</td><td>${escape(f.type)}</td><td>${bytesText(f.bytes)}</td></tr>`).join("") || '<tr><td colspan="3">尚无可展示的文件清单。</td></tr>'}</tbody></table></div><p class="hub-notice">${escape(card.files_note || "")}${card.files_checked_at ? ' · 核对日期 '+escape(card.files_checked_at) : ''}</p>`;
     if (tab === "preview") body = datasetViewer(card, item.id);
     if (tab === "usage") body = section("开始使用",meta.usage || item.usage_note)
@@ -242,7 +246,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
         <td>${escape(categoryOf(item)?.label || "待归类")}</td>
         <td>${escape(subcategoryOf(item)?.label || "—")}</td>
         <th scope="row"><button type="button" class="workspace-link" data-library-item="${escape(item.id)}">${escape(item.title)}</button></th>
-        <td>${escape(item.status || "—")}</td>
+        <td>${escape(item.status || "—")}${item.card?.storage_review ? `<br><small>${escape(item.card.storage_review.label)}</small>` : ""}</td>
         <td>${url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" class="workspace-link" aria-label="在飞书打开 ${escape(item.title)}">原记录 ↗</a>` : "—"}</td>
       </tr>`;
     }).join("");
