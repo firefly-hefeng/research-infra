@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from compute_history import DB_NAME, read_reports, update, rebuild_reports
 
@@ -316,3 +317,31 @@ class ComputeHistoryTests(unittest.TestCase):
                     report = json.loads(db.execute("SELECT data FROM reports WHERE kind='month'").fetchone()[0])
                 row = report['account_summary']['accounts'][0]
                 self.assertIsNone(row['estimated_gpu_hours'])
+
+    def test_retired_server_raw_history_is_excluded_from_rebuilt_reports(self):
+        at = dt.datetime.fromisoformat('2026-12-08T10:00:00+08:00')
+        later = at + dt.timedelta(minutes=5)
+        for when in (at, later):
+            update(self.db, self.account_snapshot(when, {'server-47': [(0, 'reader', 2**30)]}), when)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            for slot, attempted, status, payload in db.execute('SELECT slot,attempted,status,data FROM samples').fetchall():
+                data = json.loads(payload)
+                record = data['account_sample']['accounts'].pop('reader')
+                data['account_sample']['accounts']['retired-reader'] = record
+                db.execute('INSERT INTO samples VALUES (?,?,?,?,?)',
+                           (slot, 'server-139', attempted, status, json.dumps(data)))
+            raw_before = db.execute("SELECT * FROM samples WHERE server='server-139' ORDER BY slot").fetchall()
+        active = ({'id': 'server-47', 'name': '47'}, {'id': 'server-101', 'name': '101'})
+        with patch('compute_history.SERVERS', active):
+            rebuild_reports(self.db, later)
+        for kind, start in (('week', '2026-12-07'), ('month', '2026-12-01')):
+            report = read_reports(self.state, kind, start)
+            self.assertEqual([host['id'] for host in report['servers']], ['server-47', 'server-101'])
+            self.assertTrue(all([host['id'] for host in day['servers']] == ['server-47', 'server-101'] for day in report['days']))
+            self.assertEqual([row['user'] for row in report['account_summary']['accounts']], ['reader'])
+            self.assertNotIn('server-139', json.dumps(report))
+            self.assertEqual(report['account_summary']['coverage']['expected_server_slots'], 4)
+            self.assertEqual(report['account_summary']['coverage']['observed_server_slots'], 2)
+            self.assertEqual(report['account_summary']['coverage']['total_card_samples'], 2)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT * FROM samples WHERE server='server-139' ORDER BY slot").fetchall(), raw_before)

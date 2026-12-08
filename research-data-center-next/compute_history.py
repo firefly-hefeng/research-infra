@@ -348,20 +348,22 @@ class AccountSummary:
 
 def summarize(db, kind, start, end, first, current_slot, at):
     lower, upper = max(midnight(start), first), min(midnight(end), current_slot + INTERVAL)
+    names = {server['id']: server['name'] for server in SERVERS}
     hosts, daily = defaultdict(Host), defaultdict(Host)
     accounts = AccountSummary(lower, upper)
     for slot, server, attempted, status, payload in db.execute(
             'SELECT slot, server, attempted, status, data FROM samples WHERE slot >= ? AND slot < ? ORDER BY slot, server',
             (lower - INTERVAL, min(upper + INTERVAL, current_slot + 1))):
+        # Preserve retired-node raw history without reintroducing it into the
+        # active roster, account totals or coverage when reports are rebuilt.
+        if server not in names:
+            continue
         data = json.loads(payload)
         accounts.add(slot, server, attempted, data)
         if lower <= slot < upper:
             hosts[server].add(status, data, detail=True)
             daily[local_date(slot), server].add(status, data)
 
-    names = {server['id']: server['name'] for server in SERVERS}
-    for server in hosts:
-        names.setdefault(server, server)
     days = []
     day = local_date(lower)
     while midnight(day) < upper:
