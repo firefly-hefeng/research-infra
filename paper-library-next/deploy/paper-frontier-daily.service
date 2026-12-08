@@ -1,0 +1,24 @@
+[Unit]
+Description=Sonic Lab daily automated research frontier edition (10-source + DeepSeek)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/data/rmp/papers
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+WorkingDirectory=/data/rmp/paper-library
+EnvironmentFile=-/etc/paper-library/environment
+ExecStart=/data/rmp/paper-library/.venv/bin/python -m paperlib.frontier_cli --root /data/rmp/papers refresh --scope daily
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/data/rmp/papers
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+CPUQuota=50%
+TimeoutStartSec=480

@@ -521,10 +521,11 @@ class Community:
             db.create_function('home_fresh_bonus', 1, lambda created: _new_paper_bonus(_timestamp(created), stamp))
             ranked = db.execute(f'''
                 WITH visible AS ({visible}), votes AS (
-                    SELECT paper_id, count(*) AS stars, sum(home_star_weight(first_starred_at)) AS weight
+                    SELECT paper_id, count(*) AS stars, sum(home_star_weight(first_starred_at)) AS weight,
+                           max(first_starred_at) AS starred_at_ts
                     FROM paper_stars WHERE active=1 GROUP BY paper_id
                 ), catalogued AS (
-                    SELECT p.id, p.created, coalesce(v.stars, 0) AS stars,
+                    SELECT p.id, p.created, coalesce(v.stars, 0) AS stars, v.starred_at_ts,
                            coalesce(v.weight, 0) + home_fresh_bonus(p.created) AS score
                     FROM visible p LEFT JOIN votes v ON v.paper_id=p.id
                 ), ranked AS (
@@ -535,6 +536,7 @@ class Community:
                          CASE WHEN recommended THEN stars END DESC, julianday(created) DESC, id
             ''')
             items = []
+            starred_at = {}
             mode = 'recent'
             for row in ranked:
                 choice = 'recommended' if row['recommended'] else 'recent'
@@ -554,9 +556,11 @@ class Community:
                 if title:
                     mode = choice
                     items.append(dict(id=row['id'], title=title, stars=row['stars'], created=row['created']))
+                    if row['starred_at_ts']:
+                        starred_at[row['id']] = datetime.fromtimestamp(float(row['starred_at_ts']), ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds')
                     if len(items) == 3:
                         break
-        return {'mode': mode, 'items': items, 'week': {'id': f'{iso.year:04d}-W{iso.week:02d}', **dict(week)}}
+        return {'mode': mode, 'items': items, 'starred_at': starred_at, 'week': {'id': f'{iso.year:04d}-W{iso.week:02d}', **dict(week)}}
 
     def snapshot(self, subject=''):
         stamp = time.time()

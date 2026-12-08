@@ -1,5 +1,9 @@
 # 论文管理 · 固定目录子模块
 
+「研究前沿」在门户使用 `/#papers/frontier`，独立文献页使用 `#frontier`。两个入口共用 `web/frontier.js` 与只读 `/api/literature-digest`（兼容别名 `/api/frontier-edition`，`schema_version: 2`），**100% 全自动出刊，无前端硬编码**。后台由 `paperlib/frontier_sources.py`（十源异构采集，白名单配置见 `paperlib/frontier_watchlist.json`）、`paperlib/frontier_covers.py`（真实来源封面抓取、尺寸/横版质检与 `.paperlib/frontier_covers/` 本地同源缓存）与 `paperlib/frontier_curator.py`（30 天增量缓存 + `deepseek-flash` 快筛 + `deepseek-v4-pro` 精排与中文导读 + 曝光冷却/MMR 槽位编排）生成版本化快照 `frontier_editions`，由 `paperlib/frontier_cli.py` 与 `deploy/paper-frontier-{daily,briefs,weekly}.timer` 分层定时刷新。首页轮播支持 **4–7 条自适应主推**（由 `PAPER_FRONTIER_MAX_FEATURES` 控制上限，高分达标多少放多少，底部可横向滚动切换条与 `1 / N` 计数；右侧展示 3–4 条领域快讯），近 30 天流与全员精选分区展示；图谱保留旧书签入口。
+
+每批最多五条候选进入精排，最多两批同时运行。重试后仍有数字无法在来源中找到的导读会被过滤。请用 `frontier_cli status` 查看实际采用的模式、收录条数和失败来源。轮播封面采用**方案 B 双层机制**：优先由后端从 HF Daily Papers 缩略图与机构博客/模型页 `og:image` 安全拉取横版高清配图并本地缓存至 `.paperlib/frontier_covers/`，通过同源只读接口 `GET /api/frontier-cover/<canonical_id>` 下发（满足严格 CSP `img-src 'self'` 与 `style-src 'self'`，可通过 `PAPER_FRONTIER_REAL_COVERS=0` 关闭）；无合格真实配图的条目自动无缝回落至 8 张同风格静物编辑封面（`web/frontier-1.webp` 至 `frontier-8.webp`），按研究方向/内容类型去重分配，同屏零重复。
+
 [文献管理设计](../docs/design/papers/README.md)介绍收录、发现、初筛与精读。本页记录部署和操作步骤。[平台总体设计](../docs/design/README.md)
 
 统一工作台的文献入口是 `/#papers/discover`。原有 `/papers/#…` 书签打开同一文献视图，管理页仍可从 `/papers/manage` 独立进入。

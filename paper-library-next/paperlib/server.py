@@ -8,6 +8,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+from . import frontier_covers
 from . import literature_digest
 from .worker import Scheduler, configuration
 from .providers import public_settings, save_settings
@@ -172,7 +173,7 @@ def serve(library, host='127.0.0.1', port=4186):
                 return
             if path == '/api/community' or path.startswith('/api/community/'):
                 community.handle(self, method, path, urlsplit(self.path).query)
-            elif path == '/api/literature-digest' and method == 'GET':
+            elif path in ('/api/literature-digest', '/api/frontier-edition') and method == 'GET':
                 params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
                 if set(params) - {'direction'} or len(params.get('direction', [])) > 1:
                     raise ValueError('仅支持一个 direction 参数')
@@ -237,13 +238,27 @@ def serve(library, host='127.0.0.1', port=4186):
                 self.send_file(WEB.parent / 'skills/paper-curator/SKILL.md', 'text/plain; charset=utf-8')
             elif method == 'GET' and path in ('/', '/manage', '/app.js', '/style.css', '/graph.js', '/graph.css',
                                               '/community.js', '/community.css', '/lens.js', '/lens.css', '/upload.js',
-                                              '/screening.js', '/screening.css',
+                                              '/screening.js', '/screening.css', '/frontier.js', '/frontier.css',
+                                              '/vendor/swiper/swiper-bundle.min.js', '/vendor/swiper/swiper-bundle.min.css',
                                               '/literature-shell.css', '/discovery-design.css', '/catalog-design.css',
                                               '/vendor/katex/katex.min.js', '/vendor/katex/katex.min.css'):
                 file = WEB / ('index.html' if path in ('/', '/manage') else path[1:])
                 # Use stable types: Windows may associate .js with text/plain.
                 content_type = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html'}[file.suffix]
                 self.send_file(file, content_type + '; charset=utf-8')
+            elif method == 'GET' and re.fullmatch(r'/api/frontier-cover/frt-[0-9a-f]{20}', path):
+                found = frontier_covers.existing_cover_file(library, path.rsplit('/', 1)[-1])
+                if not found:
+                    self.json({'error': '未找到该条目的封面缓存'}, 404)
+                    return
+                file, mime = found
+                self.send_file(file, mime, extra={'Cache-Control': 'private, max-age=86400'})
+            elif method == 'GET' and re.fullmatch(r'/frontier-[1-8]\.webp', path):
+                file = WEB / path[1:]
+                if not file.is_file():
+                    self.json({'error': '文件不存在'}, 404)
+                    return
+                self.send_file(file, 'image/webp')
             elif method == 'GET' and re.fullmatch(r'/vendor/katex/fonts/[A-Za-z0-9_-]+\.woff2', path):
                 font_root = (WEB / 'vendor/katex/fonts').resolve()
                 file = (WEB / path[1:]).resolve()

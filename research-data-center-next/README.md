@@ -1,5 +1,7 @@
 # 科研资源门户
 
+工作台顶部「团队动态」按真实事件日期与优先级时间衰减聚合资源发布回执、进度发现与高星团队推荐文献（仅收录 `stars >= 2`，普通文献入库不再刷屏），并新增后端只读聚合接口 `/api/home/team-updates`（联动进度服务 `/api/team-updates`）。「上一条」切换到下一条动态；无近期事件时显示最近的周报汇总或服务状态。「看前沿」打开 `/#papers/frontier`。首页轮播（4–7 条自适应，真实来源封面本地同源缓存优先、回落 8 张静物主题图）与领域快讯全自动消费文献服务 `/papers/api/literature-digest`（v2 快照），零前端硬编码，可从主推进入对应前沿详情。
+
 [数据管理设计](../docs/design/data/README.md) · [服务器资源设计](../docs/design/compute/README.md) · [成员运行规范](../docs/guides/run-management.md)。门户同时承载这两个业务中心，文献和进度使用独立服务。
 
 [使用入口](docs/README.md) · [数据与模型](docs/data/README.md) · [团队方向与进展](docs/progress/README.md) · [基础学术委员会](docs/research-council.md)

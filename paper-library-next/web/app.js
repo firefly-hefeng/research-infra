@@ -218,6 +218,7 @@ function readRoute(hash = window.location.hash || '') {
   }
   if (path === 'categories') return {view: 'discover', section: 'categories', previewFolder: new URLSearchParams(query).get('folder') || ''};
   if (path === 'screen') return {view: 'screen', runId: new URLSearchParams(query).get('id') || ''};
+  if (path === 'frontier') return {view: 'frontier', item: new URLSearchParams(query).get('item') || ''};
   if (path === 'graph') return {view: 'graph'};
   if (path === 'workspace') return {view: MANAGEMENT_VIEW ? 'workspace' : 'discover'};
   if (!['catalog', 'library-view', 'favorites'].includes(path)) return {view: 'discover'};
@@ -285,6 +286,7 @@ function applyRoute(scroll = false) {
     return;
   }
   if (scroll) {
+    if (pageView === 'frontier') { $('frontier-view').focus({preventScroll:true}); window.scrollTo(0,0); return; }
     if (pageView === 'graph') {
       $('graph-title').focus({preventScroll: true});
       $('graph-view').scrollIntoView({block: 'start', behavior: 'instant'});
@@ -407,6 +409,8 @@ function render(routeFilters = null) {
     $('sort').value = routeFilters.sort;
   }
   $('discovery-view').hidden = pageView !== 'discover';
+  $('frontier-view').hidden = pageView !== 'frontier';
+  if (pageView === 'frontier') window.ResearchFrontier?.page($('frontier-view'),readRoute().item);
   $('graph-view').hidden = pageView !== 'graph';
   if (pageView === 'graph') window.LiteratureGraph?.show(api, state.papers);
   if ($('screen-view')) $('screen-view').hidden = pageView !== 'screen';
@@ -418,7 +422,7 @@ function render(routeFilters = null) {
   $('library-view').hidden = pageView !== 'catalog';
   $('management').hidden = pageView !== 'workspace' || !canManage();
   const activeNav = pageView === 'catalog' && $('favorites-only').checked ? 'favorites' : pageView;
-  ['discover', 'graph', 'catalog', 'screen', 'favorites', 'workspace'].forEach(name => {
+  ['discover', 'frontier', 'catalog', 'screen', 'favorites', 'workspace'].forEach(name => {
     const navEl = $('nav-' + name);
     if (!navEl) return;
     if (name === activeNav) navEl.setAttribute('aria-current', 'page');

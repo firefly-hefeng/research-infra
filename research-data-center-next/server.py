@@ -570,6 +570,18 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 return self._json(literature(self.server.root, **kwargs))
             except (ValueError, OSError, TypeError, KeyError):
                 return self._error(503, "literature_unavailable", "Existing source annotations could not be read.")
+        if path == "/api/home/team-updates":
+            if query:
+                return self._error(400, "invalid_query", "Team updates endpoint does not accept query parameters.")
+            try:
+                from tools.team_updates import collect_team_updates
+                try:
+                    pub = ingestion_published(self.server.state_dir)
+                except (ValueError, OSError, sqlite3.Error, ImportError):
+                    pub = None
+                return self._json(collect_team_updates(publications_payload=pub))
+            except (ValueError, OSError, ImportError):
+                return self._error(503, "team_updates_unavailable", "Team updates could not be aggregated.")
         if path in ("/api/ingestion/manifest", "/api/ingestion/status", "/api/ingestion/published"):
             if query:
                 return self._error(400, "invalid_query", "This endpoint does not accept query parameters.")

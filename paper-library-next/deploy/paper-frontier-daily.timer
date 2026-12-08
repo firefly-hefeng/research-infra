@@ -1,0 +1,11 @@
+[Unit]
+Description=Publish Sonic Lab daily research frontier edition at 07:15 Beijing time
+
+[Timer]
+OnCalendar=*-*-* 07:15:00 Asia/Shanghai
+RandomizedDelaySec=120s
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "description": "Authoritative non-paper watchlist for Sonic Lab automated frontier and domain briefs.",
+  "hf_orgs": [
+    "FunAudioLLM",
+    "Qwen",
+    "Salesforce",
+    "nvidia",
+    "speechbrain",
+    "facebook",
+    "microsoft",
+    "openai",
+    "hf-audio",
+    "espnet",
+    "Systran",
+    "kyutai",
+    "fixie-ai",
+    "google"
+  ],
+  "hf_pipeline_tags": [
+    "automatic-speech-recognition",
+    "audio-classification",
+    "text-to-speech",
+    "audio-to-audio"
+  ],
+  "hf_min_likes": 10,
+  "github_releases": [
+    {"repo": "FunAudioLLM/SenseVoice", "direction": "representation", "label": "FunAudioLLM"},
+    {"repo": "FunAudioLLM/CosyVoice", "direction": "representation", "label": "FunAudioLLM"},
+    {"repo": "QwenLM/Qwen2-Audio", "direction": "audio_llm", "label": "Qwen Audio"},
+    {"repo": "speechbrain/speechbrain", "direction": "representation", "label": "SpeechBrain"},
+    {"repo": "espnet/espnet", "direction": "representation", "label": "ESPnet"},
+    {"repo": "NVIDIA/NeMo", "direction": "audio_llm", "label": "NVIDIA NeMo"},
+    {"repo": "openai/whisper", "direction": "representation", "label": "OpenAI Whisper"},
+    {"repo": "SYSTRAN/faster-whisper", "direction": "data_review", "label": "faster-whisper"},
+    {"repo": "facebookresearch/fairseq", "direction": "representation", "label": "Meta Fairseq"},
+    {"repo": "huggingface/transformers", "direction": "audio_llm", "label": "Hugging Face Transformers", "speech_filter": true}
+  ],
+  "leaderboards": [
+    {
+      "id": "open-asr-leaderboard",
+      "name": "Hugging Face Audio · Open ASR Leaderboard",
+      "repo": "hf-audio/open_asr_leaderboard",
+      "api_url": "https://huggingface.co/api/spaces/hf-audio/open_asr_leaderboard/commits/main",
+      "landing_url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard",
+      "direction": "data_review"
+    }
+  ],
+  "blogs": [
+    {
+      "id": "hf-blog",
+      "name": "Hugging Face Blog",
+      "feed_url": "https://huggingface.co/blog/feed.xml",
+      "speech_filter": true
+    },
+    {
+      "id": "google-research",
+      "name": "Google Research",
+      "feed_url": "https://research.google/blog/rss/",
+      "speech_filter": true
+    }
+  ],
+  "clinical_trials": {
+    "enabled": true,
+    "query": "(speech OR voice OR vocal OR acoustic OR dysarthria) AND (depression OR Alzheimer OR Parkinson OR cognitive OR mental health OR digital therapeutic)",
+    "page_size": 12
+  }
+}

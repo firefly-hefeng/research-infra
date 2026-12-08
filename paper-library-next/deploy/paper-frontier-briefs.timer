@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Sonic Lab domain briefs at 13:30 and 19:30 Beijing time
+
+[Timer]
+OnCalendar=*-*-* 13,19:30:00 Asia/Shanghai
+RandomizedDelaySec=60s
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -15,13 +15,41 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
   const library = { data: null, request: null, tab: "dataset", modality: "", theme: "", category: "", subcategory: "", page: 1, query: "", previewOnly:false, filesOnly:false, source:"", sort:"recommended", view:"grid" };
   const documents = { data: null, request: null, selected: "", focusHash: null, rendered: null, expanded: new Set() };
   const homeCards = {
-    week: { read: readHomeWeek, host: "home-week-activity", ttl: 300_000 },
-    data: { read: readHomeData, ttl: 600_000 },
-    progress: { read: readHomeProgress, heroHost:"hero-team-content", ttl: 60_000 },
-    papers: { read: readHomePapers, heroHost:"hero-papers-content", ttl: 300_000 },
-    compute: { read: readHomeCompute, ttl: 60_000 }
+    data: { host: "home-module-data", read: readHomeData, ttl: 600_000 },
+    progress: { host: "home-module-progress", read: readHomeProgress, heroHost:"hero-team-content", ttl: 60_000 },
+    papers: { read: readHomePaperUpdates, ttl: 300_000 },
+    compute: { host: "home-module-compute", read: readHomeCompute, ttl: 60_000 }
   };
   let homeTimer;
+  let selectedUpdate = "";
+  let fallbackUpdate = {markup:"<p>正在读取团队进展…</p>", url:"#progress/team?section=digest"};
+  function teamUpdateScore(row) {
+    const ts = Date.parse(row.date);
+    const ageDays = Number.isFinite(ts) ? Math.max(0, (Date.now() - ts) / 86_400_000) : 14;
+    const weight = Number(row.weight) || 0.8;
+    const quantBonus = row.hasQuant ? 0.15 : 0;
+    return weight * Math.exp(-(Math.LN2 / 7) * ageDays) + quantBonus;
+  }
+  function showTeamUpdate(previous = false) {
+    const seen = new Set();
+    const updates = Object.values(homeCards).flatMap(card => card.updates || [])
+      .filter(row => row.text && Number.isFinite(Date.parse(row.date)))
+      .sort((a,b) => (teamUpdateScore(b) - teamUpdateScore(a)) || (Date.parse(b.date) - Date.parse(a.date)))
+      .filter(row => { if (seen.has(row.text)) return false; seen.add(row.text); return true; });
+    let index = Math.max(0, updates.findIndex(row => row.text === selectedUpdate));
+    if (previous && updates.length) index = (index + 1) % updates.length;
+    const row = updates[index];
+    // Preserve an explicitly selected item during polling. Otherwise follow the highest-priority update.
+    selectedUpdate = previous || (selectedUpdate && row?.text === selectedUpdate) ? row?.text || "" : "";
+    const markup = row ? `<p>${escape(row.text)}</p><p class="hero-source">${escape(row.label)} · ${escape(formatDate(row.date))}</p>` : fallbackUpdate.markup;
+    const area = $("hero-team-content");
+    if (area.innerHTML !== markup) area.innerHTML = markup;
+    const link = $("hero-team-link");
+    link.href = row?.url || fallbackUpdate.url;
+    link.textContent = row?.action || "查看进展记录 →";
+    $("hero-previous").hidden = updates.length < 2;
+  }
+  $("hero-previous").onclick = () => showTeamUpdate(true);
 
   function linkURL(value) {
     if (typeof value !== "string" || !value.trim()) return null;
@@ -560,65 +588,15 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     ).join("")}</dl>`;
   }
 
-  function prepareHomeWeek() {
-    const today = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit"}).format(new Date());
-    const day = 86_400_000;
-    const date = new Date(today + "T00:00:00Z");
-    const monday = date.getTime() - ((date.getUTCDay() + 6) % 7) * day;
-    // ISO weeks belong to the year containing their Thursday.
-    const thursday = new Date(monday + 3 * day);
-    const year = thursday.getUTCFullYear();
-    const week = Math.ceil(((thursday.getTime() - Date.UTC(year, 0, 1)) / day + 1) / 7);
-    const id = `${year}-W${String(week).padStart(2, "0")}`;
-    const card = homeCards.week;
-    if (card.period?.id === id) return;
-    for (const current of [card, homeCards.papers]) {
-      current.request?.abort();
-      Object.assign(current, {request:null, next:0});
-    }
-    const start = new Date(monday).toISOString().slice(0, 10);
-    const end = new Date(monday + 6 * day).toISOString().slice(0, 10);
-    Object.assign(card, {period:{id, start, end}, request:null, markup:"", next:0});
-    const endLabel = start.slice(0, 4) === end.slice(0, 4) ? end.slice(5) : end;
-    $("home-week-range").textContent = `${start} — ${endLabel}`.replaceAll("-", "/");
-    $("home-week-link").href = `#progress/team?week=${id}&section=weekly`;
-    $("home-week-link").hidden = false;
-    $(card.host).innerHTML = "<p>正在读取本周汇报…</p>";
-    renderCardHero(homeCards.papers, "<p>正在读取本周文献…</p>");
-  }
-
-  async function readHomeWeek(signal) {
-    const {id, start, end} = homeCards.week.period;
-    const activity = await api(`/progress/api/team/activity?week=${id}`, {signal});
-    if (activity?.week !== id) throw new Error("Unexpected reporting week");
-    const table = activity.weekly_timetable;
-    let weekly = "本周周报记录暂缺";
-    if (list(table?.weeks).includes(id) && Array.isArray(table.records)) {
-      const submitted = new Set(table.records.filter(row => row.week === id && row.member_id).map(row => row.member_id));
-      const roster = new Set(list(activity.members).map(row => row.id).filter(Boolean));
-      const completeRoster = roster.size > 0 && roster.size === activity.members.length && [...submitted].every(uid => roster.has(uid));
-      weekly = completeRoster ? `<strong>${number(submitted.size)} / ${number(roster.size)}</strong> 位登记成员已交周报` : `已有 <strong>${number(submitted.size)}</strong> 人交周报`;
-    }
-    let daily = "本周日报记录暂缺";
-    if (Array.isArray(activity.daily_records)) {
-      const records = activity.daily_records.filter(row => row.member_id && /^\d{4}-\d{2}-\d{2}$/.test(row.date) && row.date >= start && row.date <= end);
-      const count = new Set(records.map(row => row.member_id + ":" + row.date)).size;
-      const recent = records.filter(row => row.shared !== false && !row.unavailable).map(row => row.date).sort().pop();
-      daily = `本周日报 <strong>${number(count)}</strong> 份`;
-      if (recent) daily += ` · 最近 ${Number(recent.slice(5, 7))}月${Number(recent.slice(8))}日`;
-    }
-    return `<p>${weekly}</p><p>${daily}</p>`;
-  }
-
   async function readHomeData(signal) {
     // A publication receipt dates an actual release. Card reviews and observations have separate dates.
     const publications = await api("/api/ingestion/published", {signal}).catch(() => null);
     signal.throwIfAborted();
     const released = list(publications?.items).filter(row => row.title && formatDate(row.published_at))
       .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)).slice(0, 2);
-    if (released.length) return homeNote("最近发布") + homeList(released.map(row => ({
+    if (released.length) return {updates: released.map(row => ({text:row.title, date:row.published_at, label:"资源发布", url:"#ingestion", action:"查看发布记录 →", weight:1.0})), card:homeNote("最近发布") + homeList(released.map(row => ({
       title: row.title, url: "#ingestion", detail: formatDate(row.published_at)
-    })));
+    })))};
     const catalog = await api("/api/platform/library?view=recent", {signal});
     if (!Array.isArray(catalog.items)) throw new Error("Invalid recent resources");
     const records = catalog.items.filter(row => row.id && row.title && formatDate(row.when) &&
@@ -639,13 +617,30 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       const label = [doc.engine, formatDate(doc.generated_at), stateLabel].filter(Boolean).join(" · ");
       const highlights = [...list(doc.research_brief?.findings), ...list(doc.team?.results), ...list(doc.team?.done)]
         .filter(row => hasText(row) && row.text.trim() !== evidence.text.trim());
-      const sentences = [...highlights, evidence].map(row => {
+      const sourceDates = new Map(list(doc.sources).filter(s => s?.id && s?.date).map(s => [s.id, s.date]));
+      const realDateFor = row => {
+        const dates = list(row?.source_ids).map(id => sourceDates.get(id)).filter(Boolean).sort();
+        return dates.length ? dates[dates.length - 1] : doc.generated_at;
+      };
+      const firstSentence = row => {
         const full = row.text.trim();
         return full.match(/^[\s\S]+?[。！？](?:[”」])?/)?.[0] || full;
-      });
-      const excerpt = sentences.find(text => text.length <= 100) || sentences[0];
+      };
       const url = "#progress/team?section=digest";
-      return {card: homeList([{title:evidence.text.trim(), url}]) + (label ? homeNote(label) : ""),
+      const serverUpdates = list(digest.team_updates).filter(row => row?.text && (row.event_date || row.date));
+      const updates = serverUpdates.length
+        ? serverUpdates.map(row => ({
+            text: row.text, date: row.event_date || row.date, label: row.label || doc.engine || "团队综述",
+            url: row.url || url, action: row.action || "查看进展记录 →",
+            weight: row.kind === "finding" || row.kind === "result" ? 0.95 : 0.85,
+            hasQuant: Boolean(row.has_quantitative_result),
+          }))
+        : [...highlights, evidence].map((row, idx) => ({
+            text: firstSentence(row), date: realDateFor(row), label: doc.engine || "团队综述",
+            url, weight: idx < highlights.length ? 0.95 : 0.85,
+          }));
+      const excerpt = updates[0]?.text || firstSentence(evidence);
+      return {updates, card: homeList([{title:evidence.text.trim(), url}]) + (label ? homeNote(label) : ""),
         hero: `<p>${escape(excerpt)}</p>${label ? `<p class="hero-source">${escape(label)}</p>` : ""}`, url};
     }
     const weekly = await api("/progress/api/team", {signal});
@@ -661,23 +656,20 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       hero:`<p>最近一期周报汇总（${latest.week}）收录了 <strong>${number(latest.submitted)}</strong> 份周报。</p>`, url};
   }
 
-  async function readHomePapers(signal) {
+  async function readHomePaperUpdates(signal) {
     const feed = await api("/papers/api/home", {signal});
     if (!Array.isArray(feed.items) || !["recommended", "recent"].includes(feed.mode)) throw new Error("Invalid paper feed");
-    const recommended = feed.mode === "recommended";
-    const papers = feed.items.filter(p => /^[a-f0-9]{64}$/.test(p.id) && p.title &&
-      (!recommended || Number.isInteger(p.stars) && p.stars > 0));
-    const card = papers.length ? homeNote(recommended ? "团队推荐" : "最近收录") + homeList(papers.slice(0, 2).map(p => ({
-      title:p.title, url:`#papers/reader?paper=${encodeURIComponent(p.id)}`,
-      detail:recommended ? `${number(p.stars)} 人推荐` : formatDate(p.created)
-    }))) : homeNote("暂无可展示的馆藏论文。");
-    const week = feed.week;
-    const validCount = value => Number.isSafeInteger(value) && value >= 0;
-    if (week?.id !== homeCards.week.period.id) {
-      return {card, hero:"<p>本周文献统计暂缺。</p>"};
-    }
-    const weeklyCount = count => validCount(count) ? `<strong>${number(count)}</strong> 篇` : "数量待核实";
-    return {card, hero:`<p>新收录 ${weeklyCount(week.new_count)}</p><p title="按论文去重，统计本周首次给出且仍有效的团队推荐">本周获推荐 ${weeklyCount(week.recommended_count)}</p>`};
+    // Only high-star team recommendations (stars >= 2) surface in Team Updates; routine PDF ingestions are excluded.
+    const papers = feed.items.filter(p => /^[a-f0-9]{64}$/.test(p.id) && p.title && Number.isInteger(p.stars) && p.stars >= 2);
+    const starredMap = feed.starred_at && typeof feed.starred_at === "object" ? feed.starred_at : {};
+    const updates = papers
+      .map(p => ({p, when: p.starred_at || starredMap[p.id] || p.created}))
+      .filter(({when}) => when && Date.parse(when) >= Date.now() - 21 * 86_400_000)
+      .map(({p, when}) => ({
+        text: p.title, date: when, label: `团队推荐（${number(p.stars)} 人）`,
+        url: `#papers/reader?paper=${encodeURIComponent(p.id)}`, action: "查看馆藏论文 →", weight: 0.65,
+      }));
+    return {updates};
   }
 
   async function readHomeCompute(signal) {
@@ -711,24 +703,23 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
 
   function renderCardHero(card, markup, url) {
     if (!card.heroHost) return;
-    if (card.heroMarkup !== markup) {
-      $(card.heroHost).innerHTML = markup;
-      card.heroMarkup = markup;
-    }
-    if (card === homeCards.progress) $("hero-team-link").href = url || "#progress/team?section=digest";
+    fallbackUpdate = {markup,url:url || "#progress/team?section=digest"};
+    showTeamUpdate();
   }
 
-  async function loadHomeCard(key, card, force) {
+  async function loadHomeCard(card, force) {
     if (card.request || !force && Date.now() < (card.next || 0)) return;
     const request = new AbortController();
     card.request = request;
-    const host = $(card.host || `home-module-${key}`);
+    const host = card.host && $(card.host);
     try {
       const result = await card.read(request.signal);
       request.signal.throwIfAborted();
-      const markup = card.heroHost ? result.card : result;
+      card.updates = result.updates || [];
+      const markup = typeof result === "string" ? result : result.card;
+      if (!card.heroHost) showTeamUpdate();
       if (card.heroHost) renderCardHero(card, result.hero, result.url);
-      if (markup !== card.markup) {
+      if (host && markup !== card.markup) {
         const focusHref = host.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
         host.innerHTML = markup;
         if (focusHref) [...host.querySelectorAll("a")].find(a => a.getAttribute("href") === focusHref)?.focus({preventScroll:true});
@@ -737,9 +728,11 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       card.next = Date.now() + card.ttl;
     } catch (error) {
       if (request.signal.aborted || error.code === "unauthenticated") return;
+      card.updates = [];
+      if (!card.heroHost) showTeamUpdate();
       card.markup = "";
       card.next = Date.now() + 30_000;
-      host.innerHTML = key === "week" ? "<p>本周汇报暂时无法读取。</p>" : homeNote("暂时无法读取，可进入模块查看。");
+      if (host) host.innerHTML = homeNote("暂时无法读取，可进入模块查看。");
       renderCardHero(card, error.code === "module_access_required" ? "<p>当前会话没有此模块的访问权限。</p>" : "<p>暂时无法读取。</p>");
     } finally {
       if (card.request === request) card.request = null;
@@ -747,8 +740,8 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
   }
 
   function loadHome(force) {
-    prepareHomeWeek();
-    return Promise.all(Object.entries(homeCards).map(([key, card]) => loadHomeCard(key, card, force)));
+    window.ResearchFrontier?.home($("home-frontier"), force);
+    return Promise.all(Object.values(homeCards).map(card => loadHomeCard(card, force)));
   }
 
   function resetLibrary() {
@@ -848,6 +841,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
 
   return {
     show(view, hash, legacyData, force = false) {
+      if (view !== "home") window.ResearchFrontier?.stopHome();
       clearInterval(homeTimer);
       homeTimer = null;
       const frame = $("workspace-documents").querySelector(".document-live iframe");
@@ -879,16 +873,16 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
       for (const id of ["library-categories", "library-subcategories", "library-results", "workspace-documents", "library-dialog-content", "dataset-detail"]) $(id).replaceChildren();
       if ($("library-dialog").open) $("library-dialog").close();
       $("library-pager").hidden = true;
-      for (const [key, card] of Object.entries(homeCards)) {
+      selectedUpdate = "";
+      for (const card of Object.values(homeCards)) card.updates = [];
+      for (const card of Object.values(homeCards)) {
         card.markup = "";
         card.next = 0;
-        $(card.host || "home-module-" + key).innerHTML = key === "week" ? "<p>登录后查看本周汇报。</p>" : homeNote("登录后查看。");
+        if (card.host) $(card.host).innerHTML = homeNote("登录后查看。");
         renderCardHero(card, "<p>登录后查看。</p>");
       }
-      homeCards.week.period = null;
-      $("home-week-range").textContent = "";
-      $("home-week-link").hidden = true;
-      $("home-week-link").href = "#progress/team";
+      window.ResearchFrontier?.clear();
+      $("home-frontier").replaceChildren();
       $("library-status").textContent = "登录后查看资料目录。";
       $("documents-status").textContent = "登录后查看文档中心。";
     },

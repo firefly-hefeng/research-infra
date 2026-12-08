@@ -128,7 +128,7 @@
     } else if (["catalog", "library-view", "favorites"].includes(path)) {
       section = "catalog";
     } else {
-      section = ["screen", "graph"].includes(path) ? path : "discover";
+      section = ["screen", "graph", "frontier"].includes(path) ? path : "discover";
     }
     for (const link of $(route.module + "-navigation").querySelectorAll("a")) selectNavLink(link, link.hash === "#" + section);
     return section;
@@ -153,7 +153,7 @@
     document.body.classList.toggle("dataset-mode", datasetMode);
     document.body.classList.toggle("dataset-detail-mode", value.startsWith("datasets/"));
     for (const id of ["servers", "literature", "data-platform", "documents"]) $(id).hidden = id !== current;
-    for (const id of ["overview", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
+    for (const id of ["overview", "home-frontier", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
     $("resource-library").hidden = legacyData;
     $("legacy-data-workspace").hidden = !legacyData;
     $("platform-back").hidden = current === "home" || !!route;

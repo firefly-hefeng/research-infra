@@ -447,6 +447,11 @@ def refresh(cfg, force=False):
                 _publish(cfg, document_path, document, old)
                 write_json(status_path, {**status, 'state': 'ready', 'last_success_at': finished})
             changed = True
+            try:
+                from . import team_updates
+                team_updates.read(cfg, allow_refine=True)
+            except Exception:
+                pass
         except Exception as exc:
             error = str(exc) if isinstance(exc, ValueError) else '进度归纳暂未完成，请稍后重试'
             write_json(status_path, {**status, 'state': 'disabled' if isinstance(exc, model_api.ModelUnavailable) else 'failed',

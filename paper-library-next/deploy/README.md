@@ -33,7 +33,11 @@
 
 ## 部署前检查与回滚
 
-方向简报复用现有 `paper-library.service`。启动时自动从已有的成功雷达缓存生成首期，`literature_editions` 保留各期来源状态与题录快照。后台每分钟查看到期状态，无需另设定时器。停用外部刷新可设置 `PAPER_EXTERNAL_DISCOVERY_ENABLED=0`，已发布简报继续可读。个性化通过已验证的网关成员名和进度服务的 `/api/team/framework` 匹配已有项目。在已有网关的 101 单机部署中，个人方向查询默认读取回环 8766；其他部署用 `PAPER_PROGRESS_API_BASE` 指定进度服务的回环地址。升级时同步服务 web 目录与 Nginx 对外静态目录的页面、CSS、JS，先核对两处版本，再复核公开简报与个人入口的鉴权。
+方向简报复用现有 `paper-library.service`，并新增全自动「研究前沿与领域快讯」分层调度器（统一复用上述 DeepSeek 官方 API 环境变量，无需本地常驻模型服务）：
+- `paper-frontier-daily.service` / `.timer`：每日 `07:15 Asia/Shanghai` 执行 `python -m paperlib.frontier_cli --root /data/rmp/papers refresh --scope daily`，并发采集 10 个外部源（OpenAlex / PubMed / arXiv 全 6 方向 / Europe PMC / HF Daily Papers / HF Models & Datasets / GitHub Releases Atom / Open ASR Leaderboard / 机构研究博客 / ClinicalTrials.gov v2），经 30 天增量评估缓存与 `deepseek-flash` + `deepseek-v4-pro` 生成 `frontier_editions` 新版快照（首页轮播 **4–7 条自适应**，可通过 `PAPER_FRONTIER_MAX_FEATURES` 调整上限；右侧 3–4 条领域快讯 + 近 30 天全量池）。同时由 `paperlib/frontier_covers.py` 为入选轮播条目标配真实来源封面（HF Daily Papers 缩略图 / 机构博客与模型页 `og:image`，经 SSRF 防护、横版尺寸校验后缓存在 `.paperlib/frontier_covers/` 并通过 `GET /api/frontier-cover/<id>` 同源提供；设 `PAPER_FRONTIER_REAL_COVERS=0` 可关闭网络抓图），其余条目自动回落至 8 张本地静物封面 `web/frontier-1..8.webp`。
+- `paper-frontier-briefs.service` / `.timer`：每日 `13:30` 与 `19:30 Asia/Shanghai` 执行 `--scope briefs`，仅增量抓取 HF/GitHub/榜单快源更新领域快讯。
+- `paper-frontier-weekly.service` / `.timer`：每周一 `06:30 Asia/Shanghai` 执行 `--scope weekly`，联动进度服务在研项目刷新动态英文检索词表与全员精选池。
+- 运维试跑与回滚：`python -m paperlib.frontier_cli --root /data/rmp/papers refresh --scope daily --dry-run`、`status`、`rollback --edition-id <id>`。停用外部刷新可设置 `PAPER_EXTERNAL_DISCOVERY_ENABLED=0` 并停用 timer，已发布快照继续可读。个性化通过已验证的网关成员名和进度服务的 `/api/team/framework` 匹配已有项目。在已有网关的 101 单机部署中，个人方向查询默认读取回环 8766；其他部署用 `PAPER_PROGRESS_API_BASE` 指定进度服务的回环地址。升级时同步服务 web 目录与 Nginx 对外静态目录的页面、CSS、JS，先核对两处版本，再复核公开简报与个人入口的鉴权。
 
 升级后的首次后台检查会识别旧期的检索版本，按常规单飞流程主动检索并出刊一次。查看 `journalctl -u paper-library` 中的 `Literature discovery scheduler: started retrieval` 和 `Literature edition committed` 两条记录，随后从 `/api/literature-digest` 核对 `edition_at`、`retrieval_version` 与 `failed_sources`。重启后从同一个数据库识别已成功出刊的版本。
 

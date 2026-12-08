@@ -8,7 +8,7 @@ from .core import (PROJECT, ID, atomic_write, child, date_range, digest, init_di
                    load_config, locked, md_name, member, now, read_text,
                    report_markdown, validate_week, week_id)
 from .reports import parse_report, template, validate_fields
-from . import daily_reports, directions, intake, team_activity, progress_digest, report_sources
+from . import daily_reports, directions, intake, team_activity, progress_digest, report_sources, team_updates
 from .members import NameExists, registered_members, register
 from .lab_review_json import project as shared_review_json
 from .research_agent_api import agent as research_agent
@@ -366,7 +366,15 @@ def create_app(config_path=None):
                 pass
             else:
                 result['has_lab_review'] = True
+            try:
+                result['team_updates'] = team_updates.read(cfg).get('items', [])
+            except Exception:
+                result['team_updates'] = []
         return jsonify(report_sources.add_original_links(cfg, result))
+
+    @app.get('/api/team-updates')
+    def shared_team_updates():
+        return jsonify(team_updates.read(cfg))
 
     @app.get('/api/lab-review')
     def shared_lab_review():

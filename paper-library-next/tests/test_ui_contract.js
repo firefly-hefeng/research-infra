@@ -21,7 +21,7 @@ for (const [id, tag] of Object.entries({'provider-settings': 'dialog', managemen
 check(/\bdisabled\b/.test(byId.get('provider-fields').attributes), 'Settings fields start disabled until loading succeeds');
 const fieldsetStart = html.indexOf('<fieldset id="provider-fields"');
 check(html.indexOf('id="retry-settings"') < fieldsetStart, 'Retry remains outside the fieldset disabled on a load failure');
-for (const [name, route] of Object.entries({discover: '#discover', graph: '#graph', catalog: '#catalog', screen: '#screen', favorites: '#favorites', workspace: '#workspace'})) {
+for (const [name, route] of Object.entries({discover: '#discover', frontier: '#frontier', catalog: '#catalog', screen: '#screen', favorites: '#favorites', workspace: '#workspace'})) {
   const node = byId.get('nav-' + name);
   check(node?.tag === 'a' && node.attributes.includes(`href="${route}"`), `${name} navigation must be a deep link`);
 }
