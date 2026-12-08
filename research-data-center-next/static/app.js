@@ -34,7 +34,7 @@
     resourceView: "cards", resourceGroup: "", resourceQuery: "", resourceGap: "", resourceTopic: "",
     guide: null, ingestion: null, ingestionController: null,
     platform: "home", servers: null, serversController: null,
-    computeReportController: null,
+    computeReportController: null, computeReportStarted: false,
     platformReady: false, serversPollTimer: null,
     literature: null, literatureController: null, literaturePage: 1,
     literatureQuery: { q: "", category: "", domain: "" },
@@ -180,6 +180,10 @@
     const work = [workspaceView?.show(current, value, legacyData, force)];
     if (legacyData && (force || !state.summary)) work.push(fetchSummary(signal));
     if (current === "servers" && (force || !state.servers) && !$("servers-refresh").disabled) work.push(loadServers(signal));
+    if (current === "servers" && !state.computeReportStarted) {
+      state.computeReportStarted = true;
+      $("compute-reports").open = true;
+    }
     if (current === "literature" && (force || !state.literature)) work.push(loadLiterature(signal));
     if (legacyData) {
       if (force || !state.mapping) work.push(loadMapping());
@@ -343,6 +347,58 @@
     return heading + note(coverage + omissions + " 同一账号在一次采样中使用两张卡，记作一个采样点、两卡次。") + table;
   }
 
+  function computeUserReport(report) {
+    const summary = report.account_summary;
+    if (!Array.isArray(summary?.accounts)) return computeAccountReport(report.servers);
+    const names = new Map(report.servers.map(server => [server.id, server.name || server.id]));
+    const serverNames = ids => (ids || []).map(id => names.get(id) || id).join("、") || "未记录";
+    const hours = value => Number.isFinite(value) && value >= 0
+      ? value > 0 && value < .01 ? "< 0.01" : value.toLocaleString("zh-CN", {maximumFractionDigits: 2}) : "无法估算";
+    const cards = value => Number.isFinite(value) && value >= 0 ? `${number(value)} 张` : "未记录";
+    const peakMemory = row => (row.peak_vram_is_lower_bound && Number.isFinite(row.peak_vram_bytes) ? "≥ " : "") + sizeText(row.peak_vram_bytes);
+    const heading = report.kind === "month" ? `${report.start.slice(0, 7).replace("-", " 年 ")} 月 · 各账号用量` : "周度账号用量";
+    const coverage = summary.coverage || {};
+    let coverageText = known(coverage.expected_server_slots)
+      ? `服务器采样 ${number(coverage.observed_server_slots)} / ${number(coverage.expected_server_slots)} 次；` : "";
+    if (known(coverage.total_card_samples)) coverageText += `已取得 ${number(coverage.observed_card_samples)} / ${number(coverage.total_card_samples)} 卡次的进程清单。`;
+    if (coverage.partial_card_samples > 0) coverageText += `${number(coverage.partial_card_samples)} 卡次进程记录不全。`;
+    if (coverage.unknown_card_samples > 0) coverageText += `${number(coverage.unknown_card_samples)} 卡次完整性未知。`;
+    const intro = `<h4 class="compute-account-title">${escape(heading)}</h4>
+      <p class="compute-account-note">仅统计可归属账号的 GPU 资源。占用卡时按相邻采样估计，2 张卡占用 1 小时计 2 卡时；共享同卡的账号分别计入。不是精确作业时长，缺测不计为零。</p>
+      <p class="compute-account-note">${escape(coverageText)}同名登录账号跨服务器汇总，数字 UID 按服务器区分。</p>`;
+    if (!summary.accounts.length) {
+      return intro + `<p class="compute-account-note">${coverage.observed_card_samples > 0 ? "本期未观测到有归属账号的 GPU 进程。" : "暂无可用于账号统计的进程清单。"}</p>`;
+    }
+    const labels = ["服务器登录名", "GPU 卡时（估计）", "使用服务器", "同时用卡峰值", "已知显存峰值"];
+    const cell = (label, value, cls = "") => `<span class="compute-user-value ${cls}"><small class="compute-user-label">${escape(label)}</small>${escape(value)}</span>`;
+    const rows = [...summary.accounts].sort((a, b) => (b.estimated_gpu_hours ?? -1) - (a.estimated_gpu_hours ?? -1)
+      || b.gpu_samples - a.gpu_samples || a.user.localeCompare(b.user));
+    return intro + `<div class="compute-user-columns" aria-hidden="true">${labels.map(label => `<span>${escape(label)}</span>`).join("")}<span></span></div>` + rows.map(account => {
+      const name = /^\d+$/.test(account.user) ? `UID ${account.user} · ${serverNames(account.server_ids)}` : account.user;
+      const perServer = computeTable("按服务器", ["服务器", "GPU 卡时（估计）", "显存 GiB·时（估计）", "同时用卡峰值", "已知显存峰值"], (account.servers || []).map(row => [
+        names.get(row.server_id) || row.server_id, hours(row.estimated_gpu_hours), hours(row.estimated_vram_gib_hours), cards(row.peak_gpus), peakMemory(row),
+      ]));
+      const perDay = computeTable("每日用量", ["日期", "服务器", "GPU 卡时（估计）", "显存 GiB·时（估计）", "同时用卡峰值", "已知显存峰值"], (account.days || []).map(row => [
+        row.date, serverNames(row.server_ids), hours(row.estimated_gpu_hours), hours(row.estimated_vram_gib_hours), cards(row.peak_gpus), peakMemory(row),
+      ]));
+      const sampled = `本期观测到 ${number(account.gpu_samples)} 卡次，${number(account.active_server_slots)} 个服务器采样点。`;
+      const estimate = account.paired_intervals > 0 ? "显存 GiB·时仅计两端显存完整的连续区间。" : "尚无可确认的连续采样区间，暂不能估算用卡时长。";
+      return `<details class="compute-user-row"><summary><strong class="compute-user-name">${escape(name)}</strong>
+        ${cell(labels[1], hours(account.estimated_gpu_hours), "compute-user-hours")}${cell(labels[2], serverNames(account.server_ids))}${cell(labels[3], cards(account.peak_gpus))}${cell(labels[4], peakMemory(account))}
+        <span class="compute-user-expand" aria-hidden="true">明细</span></summary>
+        <div class="compute-user-detail"><p class="compute-account-note">${escape(sampled + estimate)}</p>${perServer}${perDay}</div></details>`;
+    }).join("");
+  }
+
+  function preferredComputePeriod(reports, previous) {
+    const key = report => `${report.kind}:${report.start}`;
+    if (reports.some(report => key(report) === previous)) return previous;
+    const newest = [...reports].sort((a, b) => b.start.localeCompare(a.start));
+    const selected = newest.find(report => report.kind === "month" && !report.complete)
+      || newest.find(report => report.kind === "month") || newest[0];
+    return selected ? key(selected) : "";
+  }
+
   function renderComputeReport(report) {
     const start = report.tracked_from.slice(0, 16).replace("T", " ");
     const generated = report.generated_at.slice(0, 16).replace("T", " ");
@@ -372,7 +428,7 @@
     const disks = computeTable("磁盘挂载点", ["服务器", "挂载点", "最新使用率", "峰值使用率"], report.servers.flatMap((server) => server.disks.map((disk) => [
       server.name, disk.mount, percentText(disk.latest), percentText(disk.peak),
     ])));
-    $("compute-report-data").innerHTML = `${computeAccountReport(report.servers)}
+    $("compute-report-data").innerHTML = `${computeUserReport(report)}
       <details class="compute-device-tables"><summary>服务器、逐卡与磁盘明细</summary>${summary}${daily}${cards}${disks}</details>`;
     status.textContent = `${description} 每 ${report.interval_minutes} 分钟取样，GPU 活跃指有效采样中利用率达到 ${report.gpu_active_threshold_percent}% 的比例。采样覆盖包含不可达记录，均值和峰值只使用有效指标。共享挂载分别显示。`;
   }
@@ -398,15 +454,16 @@
         if (controller.signal.aborted) return;
         const previous = select.value;
         select.replaceChildren();
-        for (const [kind, label] of [["week", "周报"], ["month", "月报"]]) {
+        for (const [kind, label] of [["month", "月报"], ["week", "周报"]]) {
           const group = document.createElement("optgroup");
           group.label = label;
-          for (const report of reports.filter((entry) => entry.kind === kind)) {
-            group.append(new Option(`${label} ${report.start} 至 ${report.end}${report.complete ? "" : "（本期）"}`, `${kind}:${report.start}`));
+          for (const report of reports.filter((entry) => entry.kind === kind).sort((a, b) => b.start.localeCompare(a.start))) {
+            const period = kind === "month" ? report.start.slice(0, 7).replace("-", " 年 ") + " 月" : `${report.start} 至 ${report.end}`;
+            group.append(new Option(`${label} ${period}${report.complete ? "" : "（本期）"}`, `${kind}:${report.start}`));
           }
           if (group.children.length) select.append(group);
         }
-        if (Array.from(select.options).some((option) => option.value === previous)) select.value = previous;
+        select.value = preferredComputePeriod(reports, previous);
         $("compute-report-tools").hidden = !select.options.length;
         needsIndex = false;
       }
@@ -922,6 +979,7 @@
     stopAnimations();
     state.servers = null;
     state.literature = null;
+    state.computeReportStarted = false;
     $("servers-grid").replaceChildren();
     $("gpu-account-usage").replaceChildren();
     $("compute-reports").open = false;

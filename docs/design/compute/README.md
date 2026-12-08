@@ -28,9 +28,27 @@
 | `expected_slots`、节点的 `observed_slots`、`status` | 期望槽数按实际开始跟踪的时间及本次统计截止点计算。已观测槽包含采集器确定节点失联的那些槽。失联计入状态，但不提供 CPU 或 GPU 的有效值。周期已经结束不等于每个槽都采到了。 |
 | `gpu.samples`、`gpu.mean`、`gpu_active_percent` | 每张卡每槽的一次有效利用率各算一个样本。均值只用有效样本，活跃占比的分子是利用率达到 10% 的有效卡样本数。缺测留空，实际读到的 0% 才参与平均。 |
 | 节点的 `accounts[]` | `active_slots` 是出现该账号的时段数，`gpu_samples` 是该账号累计占用卡次。`peak_gpus`、`peak_processes` 和 `peak_vram_bytes` 分别为本节点同一采样时刻的对应峰值。连续两次看到两张卡、一张卡，共三卡次，峰值两张。以节点和登录名关联历史记录，跨节点峰值需有同时刻的原始依据。 |
-| `account_coverage` | 将进程清单可读的 `observed_card_samples`、其中部分可见的 `partial_card_samples` 与全部 `total_card_samples` 一起解释。旧样本可能有设备指标但缺账号信息；依靠离散卡次无法还原作业的精确起止时间。 |
+| `account_coverage` | `observed_card_samples` 是取得进程清单的卡次；其中 `complete_card_samples` 明确完整，`partial_card_samples` 明确有遗漏，`unknown_card_samples` 未知完整性。`total_card_samples` 还包括未取得清单的设备卡次。旧样本的遗漏计数未知，不能据部分缺失数为零推定完整。 |
 
 历史入库的新鲜度窗口为 150 秒，区别于页面五分钟的过期提示。采样器校验整份快照及节点尝试时间，同一次采集重放或同节点同槽重复会被去重。失联只写状态，保留的上次成功值不会再次计入均值或账号用量。[历史采样与聚合](../../../research-data-center-next/compute_history.py)
+
+### 按账号汇总的周月报合同
+
+报告新增 `account_summary`，保留旧 `servers[].accounts`。每月选择 `kind=month&start=YYYY-MM-01`；自然周使用相同汇总结构。按登录名归集，数字 UID 的 `identity_key` 包含服务器，不映射飞书姓名或项目负责人。
+
+| 字段 | 含义与边界 |
+| --- | --- |
+| `group_by`、`identity_note`、`estimation_note` | 分组方式为 `unix_login`，并附账号身份和占用估算口径。 |
+| `coverage` | `expected_server_slots`、`observed_server_slots` 为各服务器槽数之和；卡次覆盖采用上表的五个字段。失联槽可被观测到，但不代表取得了进程数据。 |
+| `accounts[]` | 每行含 `user`、`identity_key`、`server_ids`。具名登录的键为 `login:<user>`，数字 UID 为 `uid:<server>:<uid>`。 |
+| `active_server_slots`、`gpu_samples` | 账号出现的服务器槽数与用卡次数；同槽跨两台服务器分别计入服务器槽。 |
+| `peak_gpus`、`peak_processes`、`peak_vram_bytes` | 同一采样槽的跨机并发峰值。`peak_vram_is_lower_bound=true` 表示仅有已知显存下界。 |
+| `estimated_gpu_hours`、`paired_intervals` | 仅相邻五分钟槽、实际尝试间隔在 `(0,450]` 秒内，且两端同账号同卡 UUID 均出现时估算。后者是纳入的服务器区间数；单区间多卡仍计一个区间。单点、缺口、未知 UUID 或换卡不补时长，无有效区间时为 `null`。 |
+| `estimated_vram_gib_hours`、`vram_paired_intervals` | 两端相关卡的进程清单、进程显存均完整时，以两端显存均值积分。旧记录没有完整性字段时不推定完整，无合格区间时为 `null`。 |
+| `servers[]`、`days[]` | 同一账号的逐机和逐日明细，复用统计字段，分别增加 `server_id` 或北京时间 `date`。跨日、跨月区间按所属日期切分。 |
+| `cpu_status`、`memory_status` | 均为 `not_collected`；当前仅有整机 CPU 和主机内存读数，不按账号猜测归属。 |
+
+GPU 小时描述采样区间的占用估算，不是精确作业运行时长。共享一张卡的账号分别计占用，因此用户小时不能相加当作物理设备独占时长，也不能用整卡利用率分摊。历史重建先备份 SQLite，只重算原始采样仍完整保留的周期，原始采样不变；旧未知状态保持未知。[维护与重建命令](../../../research-data-center-next/docs/portal-history.md#算力历史与报表)
 
 ## 用一组已知读数核对报告
 

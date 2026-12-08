@@ -22,7 +22,7 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 - 资料分类和描述见 [data/README.md](data/README.md)。飞书查看权限和增量刷新见[飞书台账刷新](docs/feishu-library-sync.md)。
 - 从团队进度进入[团队成果总览](/progress/#research)。研究方向、项目归属、证据及报告由进度模块按版本维护；旧门户清册仍可按原接口查询。资料原件的接收见[现有入库协议](docs/agent-protocol.md)，审阅版构建方式见[进度模块说明](../research-progress-next/README.md)。
 - 成员工作区和成员共享区的普通新文件默认可互读。持续维护与实机测试见[新建文献长期互读](experiments/2026-11-23-new-document-readability.md)。
-- 服务器资源页在 `/#servers`。实时账号表由 `static/gpu-accounts.js` 从逐卡进程快照汇总，`compute_history.py` 生成按服务器和账号统计的周报与月报。采样口径见[算力历史与报表](docs/portal-history.md#算力历史与报表)。
+- 服务器资源页在 `/#servers`。实时账号表由 `static/gpu-accounts.js` 从逐卡进程快照汇总；`compute_history.py` 生成按登录账号汇总、可展开服务器和每日明细的周/月报，区分观测卡次、采样区间占用估算和未知覆盖。`--rebuild` 先备份历史库，再从保留的原始采样重算。口径与探针更新见[算力历史与报表](docs/portal-history.md#算力历史与报表)，本次修复见[12 月 8 日记录](experiments/2026-12-08-compute-accounts.md)。
 - 运维读取[部署与恢复](deploy/SHARED-MANAGEMENT-OPERATIONS.md)、[监控细节及历史说明](docs/portal-history.md)。活跃 SQLite 在本机磁盘，服务继续绑定回环地址。
 
 数据资料现支持 `/#datasets/<资源ID>` 独立阅读页：上方为真实格式预览，正文采用 README 结构，右侧集中展示元数据。编辑方式、清单来源和音频样例边界见 [Dataset Card 共读说明](data/README.md#dataset-card-独立详情页)。

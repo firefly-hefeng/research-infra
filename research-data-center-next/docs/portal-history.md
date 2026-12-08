@@ -50,15 +50,27 @@
 
 采集器并行访问各节点。每台机器的显卡和计算进程查询各最多等待 15 秒，单机采集上限为 45 秒，以便八卡机器在空闲后仍有时间返回读数。
 
+受限 SSH 使用节点配置的强制命令，实际执行文件可能与中央发行或 bootstrap 副本不同。更新前先核对强制命令指向的文件，再同步实际探针和 bootstrap 副本，并经原监控连接采一次快照；检查各卡 `processes` 及 `processes_omitted`，不能只凭更新脚本成功判断采集已更新。47 节点实际执行 `/var/lib/research-data-center-monitor/probe.py`；2026-12-08 发现该文件仍为旧版，更新两处后于北京时间 20:25 实采确认 8/8 张卡取得进程清单，遗漏计数均为 0。[修复记录](../experiments/2026-12-08-compute-accounts.md)
+
 ### 算力历史与报表
 
 中央定时任务 `research-compute-history.timer` 每 5 分钟读取一次已保存的服务器快照，写入私有状态目录中的 `compute-history.sqlite3`。快照超过 150 秒时跳过该次采样，失联只计状态。报表按北京时间自然周（周一开始）和自然月统计，整点后刷新本期预览，跨周期后自动归档。原始采样保留 400 天，周报和月报持续保留。
 
-服务器资源页的「资源利用周报与月报」支持选择周期及下载 JSON。报告接口为 `/api/platform/compute-reports`，通过 `kind=week|month` 和 `start=YYYY-MM-DD` 读取指定周期。GPU 活跃采样占比以利用率达到 10% 的有效 GPU 采样计算。周期报告按服务器和 Unix 账号列出出现的采样点、用卡次数、同时用卡峰值、并发进程峰值与已知进程显存峰值。同一账号在同一采样点出现在两张卡上计两卡次，同一台机器的相同 PID 在该采样点只计一个进程。显存取每个采样点已知的进程显存之和，再取周期最大值。一次观测只代表采样当时，不能据此计算任务时长。历史库只保留账号及聚合值，PID、进程名和任务名仅在最近快照中显示。
+服务器资源页的「账号月度用量」默认打开当前月，支持切换历史月份、周报及下载 JSON。报告接口为 `/api/platform/compute-reports`，通过 `kind=week|month` 和 `start=YYYY-MM-DD` 读取指定周期。新增 `account_summary` 按 Unix 登录名汇总，并保留服务器、每日明细；数字 UID 按服务器分别统计，同名账号不代表已核实同一自然人。既有 `servers[].accounts` 保留。同一账号在一次采样中出现在两张卡上计两卡次；并发峰值按同一时间槽合计，不相加各服务器发生在不同时刻的峰值。CPU 和主机内存只有整机读数，账号状态为 `not_collected`，不分摊给用户。
 
-报告的账号采集覆盖以已观察到的设备卡次为分母，区分无进程清单、观测到空清单以及部分进程记录缺失。早期设备采样和已归档的旧报告不回填账号。页面「按账号查看 GPU」按登录名归集近期快照，数字 UID 仅在本机识别。失联或过期的记录在有数据时另行展开。使用受限 SSH 的节点从本机已安装的探针采集。更新该节点的探针后，才会在清单中报告每卡遗漏条数。旧版本以未知显示。
+GPU 小时仅对同一服务器相邻五分钟槽、采集尝试间隔大于 0 且不超过 450 秒、两端均出现同账号同 GPU UUID 的区间估算。单点、断档、无 UUID 或换卡不外推，不能估算时为 `null`。共享卡上的不同账号分别计占用，用户小时之和不代表设备独占时长。显存 GiB·小时使用两端显存的均值，只纳入两端进程清单和显存均完整的区间；`vram_paired_intervals` 说明有效区间数。已知显存峰值不完整时标注下界。GPU 活跃采样占比仍按利用率达到 10% 的有效卡样本计算，与账号占用估算分开。历史库不保存 PID、进程名和任务名。[字段合同](../../docs/design/compute/README.md#按账号汇总的周月报合同)
+
+账号覆盖区分无进程清单、明确完整、明确部分缺失，以及清单可读但遗漏计数未知。`unknown_card_samples` 保留旧探针与历史记录的未知完整性，不能把旧 `partial_card_samples=0` 解释为完整。早期只含设备读数的样本无法补出账号，旧记录也不能补出未保存的显存完整性。失联或过期的最近记录仍可另行查看，不加入当前有效用量。
 
 部署时将 `deploy/research-compute-history.service.in` 的 `@RELEASE@` 替换为当前发行目录，将服务和 `deploy/research-compute-history.timer` 安装到 systemd，再启用定时器。切换发行时同步更新服务中的发行目录，沿用原有状态目录。可用 `systemctl start research-compute-history.service` 立即取样。
+
+新增统计上线后，可在维护窗口重建已有报告：
+
+```sh
+python compute_history.py --root /var/lib/research-data-center/workspace --state-dir /var/lib/research-data-center/state --rebuild
+```
+
+命令先用 SQLite 备份生成同目录的 `compute-history.sqlite3.before-rebuild-<时间>.bak`，再事务重算原始采样仍完整保留的周/月报；不修改或删除原始 `samples`，超过保留窗口的旧报告保持原样。备份与历史库按私有状态文件保护。普通 `--publish` 只刷新当前报告，不等同于历史重建。
 
 ## 管理团队资料
 

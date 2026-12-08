@@ -172,13 +172,13 @@
         <dl id="cluster-metrics" class="cluster-metrics" aria-label="集群观察汇总"></dl>
         <div id="servers-grid" class="servers-grid" aria-label="计算节点" aria-live="polite"><p class="platform-empty">服务器观察尚未载入。</p></div>
         <section class="gpu-accounts-panel" aria-labelledby="gpu-accounts-title">
-          <header class="gpu-section-heading"><h3 id="gpu-accounts-title">账号与任务</h3></header>
+          <header class="gpu-section-heading"><h3 id="gpu-accounts-title">当前账号与任务</h3></header>
           <div id="gpu-account-usage"><p class="gpu-account-empty">正在读取 GPU 进程清单…</p></div>
         </section>
         <details id="compute-reports" class="compute-reports">
-          <summary>资源利用周报与月报 <span class="compute-report-hint">账号用卡记录、设备负载</span></summary>
+          <summary>账号月度用量 <span class="compute-report-hint">按用户汇总，可切换历史月份与周报</span></summary>
           <div class="compute-report-tools" id="compute-report-tools" hidden>
-            <label>报告周期 <select id="compute-report-period"></select></label>
+            <label>月份 / 报告周期 <select id="compute-report-period"></select></label>
             <a id="compute-report-download" class="text-link" download hidden>下载报告 JSON</a>
           </div>
           <p id="compute-report-status" class="platform-footnote" role="status"></p>

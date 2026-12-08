@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from compute_history import DB_NAME, read_reports, update
+from compute_history import DB_NAME, read_reports, update, rebuild_reports
 
 
 def sample(at, *, status='online', gpu=25):
@@ -135,7 +135,8 @@ class ComputeHistoryTests(unittest.TestCase):
                 {'user': 'b', 'active_slots': 1, 'gpu_samples': 1, 'peak_gpus': 1,
                  'peak_processes': 1, 'peak_vram_bytes': None}])
             self.assertEqual(first_host['account_coverage'], {'observed_card_samples': 4, 'total_card_samples': 4,
-                                                             'partial_card_samples': 0})
+                                                             'partial_card_samples': 0, 'unknown_card_samples': 4,
+                                                             'complete_card_samples': 0})
             self.assertEqual(second_host['accounts'][0]['peak_vram_bytes'], 66)
         with closing(sqlite3.connect(self.db)) as db:
             for table in ('samples', 'reports'):
@@ -159,6 +160,159 @@ class ComputeHistoryTests(unittest.TestCase):
         update(self.db, new, later, force=True)
         host = read_reports(self.state, 'week', '2026-11-09')['servers'][0]
         self.assertEqual(host['account_coverage'], {'observed_card_samples': 2, 'total_card_samples': 4,
-                                                    'partial_card_samples': 1})
+                                                    'partial_card_samples': 1, 'unknown_card_samples': 1,
+                                                    'complete_card_samples': 0})
         self.assertEqual(host['accounts'][0]['gpu_samples'], 1)
         self.assertEqual(host['accounts'][0]['peak_vram_bytes'], 10)
+
+    def account_snapshot(self, at, hosts, *, complete=True):
+        snapshot = sample(at)
+        prototype = snapshot['servers'][0]
+        snapshot['servers'] = []
+        for server, users in hosts.items():
+            cards = []
+            for index, user, memory in users:
+                card = {'index': index, 'uuid': f'GPU-{server}-{index}', 'processes': [
+                    {'user': user, 'pid': index + 1, 'process': 'train', 'used_memory_bytes': memory}]}
+                if complete:
+                    card['processes_omitted'] = 0
+                cards.append(card)
+            snapshot['servers'].append({**prototype, 'id': server, 'gpus': cards})
+        return snapshot
+
+    def test_monthly_accounts_integrate_pairs_and_concurrent_cross_host_peaks(self):
+        at = dt.datetime.fromisoformat('2026-12-08T10:00:00+08:00')
+        first = {'server-47': [(0, 'reader', 2**30), (1, 'reader', 2**30)],
+                 'server-101': [(0, 'reader', 2**30)]}
+        second = {'server-47': [(0, 'reader', 3 * 2**30)],
+                  'server-101': [(0, 'reader', 3 * 2**30), (1, 'reader', 2**30)]}
+        update(self.db, self.account_snapshot(at, first), at)
+        later = at + dt.timedelta(minutes=5)
+        update(self.db, self.account_snapshot(later, second), later, force=True)
+        report = read_reports(self.state, 'month', '2026-12-01')
+        overview = report['account_summary']
+        row = overview['accounts'][0]
+        self.assertEqual(row['server_ids'], ['server-101', 'server-47'])
+        self.assertEqual(row['active_server_slots'], 4)
+        self.assertEqual(row['gpu_samples'], 6)
+        self.assertEqual(row['peak_gpus'], 3)  # Do not add each host's different-time peak of 2.
+        self.assertEqual(row['peak_vram_bytes'], 7 * 2**30)
+        self.assertEqual(row['paired_intervals'], 2)
+        self.assertAlmostEqual(row['estimated_gpu_hours'], 2 * 5 / 60, places=4)
+        self.assertAlmostEqual(row['estimated_vram_gib_hours'], 4 * 5 / 60, places=4)
+        self.assertEqual(row['vram_paired_intervals'], 2)
+        self.assertEqual(row['days'][0]['date'], '2026-12-08')
+        self.assertEqual(len(row['servers']), 2)
+        self.assertEqual(overview['cpu_status'], 'not_collected')
+        self.assertEqual(overview['memory_status'], 'not_collected')
+        self.assertEqual(overview['coverage']['complete_card_samples'], 6)
+        self.assertEqual(overview['coverage']['unknown_card_samples'], 0)
+
+    def test_single_points_missing_slots_and_unknown_memory_do_not_imply_use_duration(self):
+        at = dt.datetime.fromisoformat('2026-12-08T10:00:00+08:00')
+        hosts = {'server-47': [(0, 'reader', 2**30)]}
+        update(self.db, self.account_snapshot(at, hosts, complete=False), at, force=True)
+        row = read_reports(self.state, 'month', '2026-12-01')['account_summary']['accounts'][0]
+        self.assertIsNone(row['estimated_gpu_hours'])
+        self.assertIsNone(row['estimated_vram_gib_hours'])
+        gap = at + dt.timedelta(minutes=10)
+        update(self.db, self.account_snapshot(gap, hosts, complete=False), gap, force=True)
+        row = read_reports(self.state, 'month', '2026-12-01')['account_summary']['accounts'][0]
+        self.assertIsNone(row['estimated_gpu_hours'])
+        next_at = gap + dt.timedelta(minutes=5)
+        update(self.db, self.account_snapshot(next_at, hosts, complete=False), next_at, force=True)
+        overview = read_reports(self.state, 'month', '2026-12-01')['account_summary']
+        row = overview['accounts'][0]
+        self.assertAlmostEqual(row['estimated_gpu_hours'], 5 / 60, places=4)
+        self.assertIsNone(row['estimated_vram_gib_hours'])
+        self.assertEqual(overview['coverage']['unknown_card_samples'], 3)
+
+    def test_numeric_uids_are_not_merged_across_servers(self):
+        at = dt.datetime.fromisoformat('2026-12-08T10:00:00+08:00')
+        hosts = {'server-47': [(0, '1001', 0)], 'server-101': [(0, '1001', 0)]}
+        update(self.db, self.account_snapshot(at, hosts), at, force=True)
+        rows = read_reports(self.state, 'month', '2026-12-01')['account_summary']['accounts']
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row['identity_key'] for row in rows}, {'uid:server-47:1001', 'uid:server-101:1001'})
+
+    def test_month_boundary_allocates_pair_to_the_preceding_month(self):
+        at = dt.datetime.fromisoformat('2026-11-30T23:55:00+08:00')
+        hosts = {'server-47': [(0, 'reader', 0)]}
+        update(self.db, self.account_snapshot(at, hosts), at)
+        later = at + dt.timedelta(minutes=5)
+        update(self.db, self.account_snapshot(later, hosts), later, force=True)
+        november = read_reports(self.state, 'month', '2026-11-01')['account_summary']['accounts'][0]
+        december = read_reports(self.state, 'month', '2026-12-01')['account_summary']['accounts'][0]
+        self.assertAlmostEqual(november['estimated_gpu_hours'], 5 / 60, places=4)
+        self.assertEqual(november['estimated_vram_gib_hours'], 0)
+        self.assertEqual(november['days'][0]['date'], '2026-11-30')
+        self.assertIsNone(december['estimated_gpu_hours'])
+
+    def test_rebuild_keeps_raw_samples_and_backs_up_old_report(self):
+        at = dt.datetime.fromisoformat('2026-12-08T10:00:00+08:00')
+        hosts = {'server-47': [(0, 'reader', 2**30)]}
+        update(self.db, self.account_snapshot(at, hosts), at)
+        later = at + dt.timedelta(minutes=5)
+        update(self.db, self.account_snapshot(later, hosts), later, force=True)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            raw_before = db.execute('SELECT * FROM samples ORDER BY slot').fetchall()
+            for kind, start, data in db.execute('SELECT kind,start,data FROM reports').fetchall():
+                old = json.loads(data)
+                old.pop('account_summary')
+                db.execute('UPDATE reports SET data=? WHERE kind=? AND start=?', (json.dumps(old), kind, start))
+        result = rebuild_reports(self.db, later)
+        self.assertEqual(result['rebuilt_reports'], 2)
+        self.assertTrue(Path(result['backup_file']).is_file())
+        self.assertIn('account_summary', read_reports(self.state, 'month', '2026-12-01'))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT * FROM samples ORDER BY slot').fetchall(), raw_before)
+        with closing(sqlite3.connect(result['backup_file'])) as backup:
+            self.assertNotIn('account_summary', json.loads(backup.execute('SELECT data FROM reports LIMIT 1').fetchone()[0]))
+
+    def test_old_samples_keep_uuid_pairs_but_not_unrecorded_memory_completeness(self):
+        at = dt.datetime.fromisoformat('2026-12-08T10:00:00+08:00')
+        hosts = {'server-47': [(0, 'reader', 2**30)]}
+        for when in (at, at + dt.timedelta(minutes=5)):
+            update(self.db, self.account_snapshot(when, hosts), when)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            for slot, payload in db.execute('SELECT slot,data FROM samples').fetchall():
+                data = json.loads(payload)
+                account = data['account_sample']
+                account.pop('complete_cards')
+                account.pop('unknown_cards')
+                for record in account['accounts'].values():
+                    for card in record['cards']:
+                        card.pop('vram_complete')
+                db.execute('UPDATE samples SET data=? WHERE slot=?', (json.dumps(data), slot))
+        rebuild_reports(self.db, at + dt.timedelta(minutes=5))
+        overview = read_reports(self.state, 'month', '2026-12-01')['account_summary']
+        row = overview['accounts'][0]
+        self.assertAlmostEqual(row['estimated_gpu_hours'], 5 / 60, places=4)
+        self.assertIsNone(row['estimated_vram_gib_hours'])
+        self.assertTrue(row['peak_vram_is_lower_bound'])
+        self.assertEqual(overview['coverage']['complete_card_samples'], 0)
+        self.assertEqual(overview['coverage']['unknown_card_samples'], 2)
+
+    def test_gpu_replacement_or_untrustworthy_attempt_spacing_breaks_interval(self):
+        for case in ('replacement', 'attempt_gap', 'missing_uuid', 'unreachable'):
+            with self.subTest(case=case):
+                path = self.state / (case + '.sqlite3')
+                at = dt.datetime.fromisoformat('2026-12-08T10:00:00+08:00')
+                hosts = {'server-47': [(0, 'reader', 2**30)]}
+                update(path, self.account_snapshot(at, hosts), at)
+                later = at + dt.timedelta(minutes=5)
+                second = self.account_snapshot(later, hosts)
+                if case == 'replacement':
+                    second['servers'][0]['gpus'][0]['uuid'] = 'GPU-replaced'
+                elif case == 'missing_uuid':
+                    second['servers'][0]['gpus'][0].pop('uuid')
+                elif case == 'unreachable':
+                    second['servers'][0]['status'] = 'unreachable'
+                else:
+                    with closing(sqlite3.connect(path)) as db, db:
+                        db.execute('UPDATE samples SET attempted=attempted-200')
+                update(path, second, later, force=True)
+                with closing(sqlite3.connect(path)) as db:
+                    report = json.loads(db.execute("SELECT data FROM reports WHERE kind='month'").fetchone()[0])
+                row = report['account_summary']['accounts'][0]
+                self.assertIsNone(row['estimated_gpu_hours'])

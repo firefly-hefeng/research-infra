@@ -548,6 +548,31 @@ main:has(#overview:not([hidden])) { max-width: 1320px; }
 .compute-account-title { margin: 20px 0 0; font-size: 17px; }
 .compute-report-table { max-width: 100%; }
 .compute-account-note + .compute-report-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.compute-user-columns, .compute-user-row > summary {
+  display: grid; grid-template-columns: minmax(7rem, 1.3fr) minmax(6rem, 1fr) minmax(7rem, 1.4fr) minmax(6rem, 1fr) minmax(6rem, 1fr) 2rem;
+  align-items: center; gap: 12px; padding: 12px; font-variant-numeric: tabular-nums;
+}
+.compute-user-columns { margin-top: 16px; background: var(--rp-surface-subtle); color: var(--rp-muted); font-size: 12px; border-block: 1px solid var(--rp-line); }
+.compute-user-row { border-bottom: 1px solid var(--rp-line); }
+.compute-user-row > summary { list-style: none; cursor: pointer; font-size: 14px; }
+.compute-user-row > summary::-webkit-details-marker { display: none; }
+.compute-user-row > summary:hover, .compute-user-row[open] > summary { background: var(--rp-accent-soft); }
+.compute-user-name, .compute-user-value { min-width: 0; overflow-wrap: anywhere; }
+.compute-user-name, .compute-user-hours { color: var(--rp-ink); font-weight: 650; }
+.compute-user-label { display: none; }
+.compute-user-expand { font-size: 11px; color: var(--rp-muted); }
+.compute-user-detail { padding: 0 12px 4px; min-width: 0; }
+.compute-user-detail .compute-report-table { margin-block: 10px 16px; }
+.compute-user-detail .compute-report-table caption { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+@media (max-width: 900px) {
+  .compute-user-columns { display: none; }
+  .compute-user-row:first-of-type { margin-top: 12px; border-top: 1px solid var(--rp-line); }
+  .compute-user-row > summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 16px; padding: 14px 8px; }
+  .compute-user-name { grid-column: 1 / -1; grid-row: 1; padding-right: 2rem; }
+  .compute-user-label { display: block; color: var(--rp-muted); font-size: 11px; font-weight: 400; margin-bottom: 3px; }
+  .compute-user-expand { grid-column: 2; grid-row: 1; justify-self: end; }
+  .compute-user-detail { padding-inline: 8px; }
+}
 .servers-grid-title { margin: 26px 0 14px; }
 @media (max-width: 640px) {
   .gpu-account-columns, .gpu-account-row > summary {
