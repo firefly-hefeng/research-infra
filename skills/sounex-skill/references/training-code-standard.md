@@ -25,7 +25,7 @@
 
 ## 怎样执行
 
-对 Agent 说：“使用 Sounex Skill 检查这个项目的训练代码，列出有证据的问题、影响和建议；先不要修改代码或清理文件。”
+> 请检查这个项目的训练代码，列出有证据的问题、影响和建议。先不要修改代码或清理文件。
 
 ```sh
 python3 /data/share/tools/sounex-skill/current/scripts/machine.py --project-root /实际项目

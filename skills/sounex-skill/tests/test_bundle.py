@@ -48,6 +48,27 @@ class PortablePackageTests(unittest.TestCase):
         history=json.loads((root/'references/managed-rule-history.json').read_bytes())
         self.assertEqual(set(history['sha256']),{'global','project'})
 
+    def test_published_member_examples_work_without_naming_tools(self):
+        root = self.extract()
+        policy = root/'references/member-policy.md'
+        manifest = json.loads((ROOT/'manifest.json').read_bytes())
+        self.assertEqual(policy.read_bytes(), (ROOT.parents[1]/manifest['policy_source']).read_bytes())
+        for name, minimum in [('member-policy.md',2),('upload-standard.md',1),('training-code-standard.md',1)]:
+            text = (root/'references'/name).read_text('utf-8')
+            prompts = [line[2:] for line in text.splitlines()
+                       if line.startswith('> ') and not line.startswith('> 配置 data/share/tools/')]
+            self.assertGreaterEqual(len(prompts), minimum, name)
+            for prompt in prompts:
+                self.assertNotRegex(prompt.lower(), r'sounex|\bmcp\b|\bmlflow\b')
+        self.assertIn('> 配置 data/share/tools/sounex-skill',policy.read_text('utf-8'))
+        # Only inspect member requests. Operator commands and internal routing legitimately name tools.
+        import re
+        for path in root.rglob('*.md'):
+            text=path.read_text('utf-8')
+            for line in text.splitlines():
+                for quoted in re.findall('[“「]([^”」]+)[”」]',line):
+                    self.assertNotRegex(quoted.lower(),r'^(请)?(依照|依據|根据|按照|使用|调用)\s*(sounex[- ]?skill|mcp|mlflow)')
+
     def test_cli_works_outside_source_repository(self):
         root = self.extract()
         for command in ['context', 'validate']:
