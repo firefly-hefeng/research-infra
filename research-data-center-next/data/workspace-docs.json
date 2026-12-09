@@ -724,7 +724,24 @@
       "shelf": "centers",
       "source_mode": "feishu_live",
       "url": "https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0",
-      "summary": "平台与 Skill、三库入库示例、成员运行规范、共享盘各目录和管理员。"
+      "summary": "在 101 或 47 配置后，直接说明研究目的。指南介绍如何查数据、模型、Bench 和团队项目，核对许可与证据，按规范入库，并用实验本和 Run ID 回查获准训练。附共享盘目录和管理员联系方式。"
+    },
+    {
+      "id": "sounex-infra-design",
+      "title": "Sounex 科研基础设施设计与文书体系",
+      "category": "平台设计",
+      "shelf": "centers",
+      "url": "/docs/sounex-infra-design.md",
+      "summary": "现行总设计涵盖成员研究入口、四中心职责、只读 MCP 与 Skill 分工、项目和实验记录归档，以及各类文书的维护位置。原文随 GitHub 主分支更新，访问遵循仓库权限。",
+      "sections": [
+        {
+          "title": "按需阅读",
+          "links": [
+            {"label": "总设计与文书体系（GitHub 主分支）", "url": "https://github.com/firefly-hefeng/research-infra/blob/main/docs/design/sounex-platform.md"},
+            {"label": "实验室成员指南（飞书）", "url": "https://wcn5kauqqbj1.feishu.cn/wiki/El84wB0wSij7UbkEUReczai0no0"}
+          ]
+        }
+      ]
     },
     {
       "id": "sounex-run-policy",
