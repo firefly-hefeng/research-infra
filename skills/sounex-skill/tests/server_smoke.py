@@ -31,7 +31,7 @@ def main():
     p.add_argument('--bundle',type=Path,required=True)
     p.add_argument('--repo',type=Path,required=True)
     p.add_argument('--node',required=True)
-    p.add_argument('--ml-python',type=Path,default=Path('/opt/rmp-notebook-mlflow/venv/bin/python'))
+    p.add_argument('--ml-python',type=Path,default=Path('/opt/lab-mlflow/runtime/bin/python'))
     args=p.parse_args();work=args.work.resolve();work.mkdir(parents=True,exist_ok=False)
     bundle=load('bundle',args.bundle/'scripts/bundle.py');bundle.validate(args.bundle)
     manifest=bundle.read(args.bundle/'manifest.json')
