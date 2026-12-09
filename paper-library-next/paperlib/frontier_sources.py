@@ -375,6 +375,9 @@ def fetch_hf_daily_papers(today, days=literature_digest.RECENT_DAYS):
             if isinstance(a, dict) and a.get('name')
         ]
         thumb = str(row.get('thumbnail') or paper.get('thumbnail') or '').strip()
+        # Never forward HF auto-generated first-page title screenshots as cover hints.
+        if 'cdn-thumbnails.huggingface.co/social-thumbnails/' in thumb.lower():
+            thumb = ''
         results.append({
             'title': title,
             'authors': authors,
@@ -888,15 +891,15 @@ def collect_frontier_candidates(
             'leaderboards': (fetch_leaderboard_updates, wl, ref_today),
         })
     elif scope == 'weekly':
-        # Evergreen / seminal papers across the last 3 years for team_picks.
-        year_from = max(2021, ref_today.year - 3)
+        # Evergreen / seminal papers across the last 5 years for representative baselines.
+        year_from = max(2020, ref_today.year - 5)
         oa_queries = [
             f'({per_dir["psych"][0]}) OR ({per_dir["neuro_speech"][0]}) OR ({per_dir["intervention"][0]})',
             f'({per_dir["representation"][0]}) OR ({per_dir["audio_llm"][0]}) OR ({per_dir["data_review"][0]})',
         ]
         requests.update({
             'openalex': (screening_mod._search_openalex, oa_queries, year_from),
-            'pubmed': (screening_mod._search_pubmed, [per_dir['psych'][0], per_dir['neuro_speech'][0]], year_from),
+            'pubmed': (screening_mod._search_pubmed, [per_dir['psych'][0], per_dir['neuro_speech'][0], per_dir['intervention'][0]], year_from),
         })
 
     results, errors = screening_mod._fetch_in_parallel(requests, default_timeout=20, timeouts=SOURCE_BUDGETS)

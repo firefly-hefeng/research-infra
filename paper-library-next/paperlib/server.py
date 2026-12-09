@@ -9,6 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from . import frontier_covers
+from . import frontier_daily
 from . import literature_digest
 from .worker import Scheduler, configuration
 from .providers import public_settings, save_settings
@@ -175,9 +176,27 @@ def serve(library, host='127.0.0.1', port=4186):
                 community.handle(self, method, path, urlsplit(self.path).query)
             elif path in ('/api/literature-digest', '/api/frontier-edition') and method == 'GET':
                 params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
-                if set(params) - {'direction'} or len(params.get('direction', [])) > 1:
-                    raise ValueError('仅支持一个 direction 参数')
-                self.json(literature_digest.read(library, direction=params.get('direction', [''])[0]))
+                if set(params) - {'direction', 'day'} or len(params.get('direction', [])) > 1 or len(params.get('day', [])) > 1:
+                    raise ValueError('仅支持 direction 与 day 参数')
+                self.json(literature_digest.read(
+                    library,
+                    direction=params.get('direction', [''])[0],
+                    day=params.get('day', [''])[0],
+                ))
+            elif path == '/api/frontier/feed.xml' and method == 'GET':
+                params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                if set(params) - {'scope', 'direction', 'tier'}:
+                    raise ValueError('仅支持 scope、direction 与 tier 参数')
+                xml_bytes = frontier_daily.render_atom_feed(
+                    library,
+                    public_origin=public_origin or 'https://rmp.wuwangwo.top',
+                    scope=params.get('scope', ['all'])[0] or 'all',
+                    direction=params.get('direction', [''])[0],
+                    tier=params.get('tier', [''])[0],
+                ).encode('utf-8')
+                self.send_headers(200, 'application/atom+xml; charset=utf-8', len(xml_bytes),
+                                  {'Cache-Control': 'private, max-age=300'})
+                self.wfile.write(xml_bytes)
             elif path == '/api/home' and method == 'GET':
                 self.json(community.store.home())
             elif path == '/api/graph' and method == 'GET':

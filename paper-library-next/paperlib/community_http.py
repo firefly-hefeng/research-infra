@@ -12,7 +12,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .community import CORE, Community
 from .discovery_radar import DiscoveryRadar
 from . import literature_digest
-from .lens_reader import LensReader
+from . import screening as screening_mod
+from .lens_reader import LensReader, find_frontier_item
 from .library import now
 from .screening import ScreeningAgent
 
@@ -369,6 +370,51 @@ class CommunityRoutes:
                     and reading['status'] == 'ready' and reading.get('markdown')):
                 reading = {**reading, 'answers': _legacy_lens_answers(reading['markdown'])}
             return handler.json(reading)
+        if path == '/api/community/frontier-lens' and method in ('GET', 'POST'):
+            args = handler.body() if method == 'POST' else params
+            item_id = args.get('item_id')
+            if not isinstance(item_id, str) or not item_id.strip():
+                raise ValueError('缺少前沿条目编号')
+            reading = self.reader.read_frontier(
+                item_id.strip(),
+                generate=method == 'POST',
+                force=method == 'POST' and bool(args.get('force')),
+            )
+            return handler.json(reading, extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
+        if path == '/api/community/frontier-import' and method == 'POST':
+            body = handler.body()
+            item_id = str(body.get('item_id') or '').strip()
+            if not item_id:
+                raise ValueError('缺少前沿条目编号')
+            folder_id = str(body.get('folder_id') or '').strip()
+            if folder_id:
+                self.store.folder(folder_id, subject)
+            item = find_frontier_item(self.library, item_id)
+            if not item:
+                raise ValueError('未找到该前沿条目，请刷新研究前沿后再试')
+            core_hint = str(item.get('core_folder_id') or item.get('direction_id') or '').strip()
+            target_folder = folder_id or (core_hint if core_hint in CORE else '')
+            candidate = {
+                'title': item.get('original_title') or item.get('title') or '',
+                'authors': list(item.get('authors') or []),
+                'year': item.get('year'),
+                'venue': item.get('venue') or item.get('source') or '',
+                'doi': item.get('doi') or '',
+                'abstract': item.get('abstract') or item.get('reason') or item.get('note') or '',
+                'landing_url': item.get('landing_url') or item.get('url') or '',
+                'oa_pdf_url': item.get('oa_pdf_url') or '',
+                'sources': list(item.get('corroborated_by') or item.get('sources') or ['frontier']),
+            }
+            res = screening_mod.import_external_candidate(
+                self.library,
+                self.store,
+                candidate,
+                subject,
+                name,
+                target_folder=target_folder,
+                collection_id='member-frontier-import',
+            )
+            return handler.json({**res, 'item_id': item_id}, extra={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
         if path == '/api/community/external-import' and method == 'POST':
             body = handler.body()
             return handler.json(

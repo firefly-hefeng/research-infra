@@ -183,3 +183,47 @@ test('网络恢复时读取现有精读，首次生成失败可重试，旧版�
   assert.equal(cachedFail.action.hidden, true);
   assert.deepEqual(cachedFail.requests.map(r => r.method), ['GET']);
 });
+
+test('openFrontier 在自定义宿主调用 /api/community/frontier-lens 并如实标注摘要模式', async () => {
+  const host = makeNode('section');
+  const seenUrls = [];
+  const window = { location: { pathname: '/papers/', search: '', hash: '#frontier?item=f1' } };
+  const document = {
+    getElementById: () => null,
+    createElement: makeNode,
+    createElementNS: (_ns, tag) => makeNode(tag),
+    createTextNode: text => ({ textContent: text }),
+    dispatchEvent() {},
+  };
+  const responses = [
+    [200, { status: 'available' }],
+    [200, {
+      status: 'ready',
+      model: 'deepseek-v4-pro',
+      model_label: 'DeepSeek V4 Pro',
+      coverage: 'abstract_only',
+      source_mode: 'abstract_only',
+      cached: false,
+      markdown: '> **一句话核心洞见**：摘要模式诚实标注。\n\n## 1. 论文要解决什么任务？\n公开摘要未披露实验细节。',
+    }],
+  ];
+  const fetch = async (url, options) => {
+    seenUrls.push({ url, method: options.method || 'GET', body: options.body && JSON.parse(options.body) });
+    const [status, data] = responses.shift();
+    return { status, ok: status === 200, json: async () => data };
+  };
+  vm.runInNewContext(source, {
+    document, window, fetch, AbortController, URL, URLSearchParams, setTimeout, clearTimeout,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+  });
+  window.PaperLens.openFrontier({ id: 'frt-item-1', reason: '前沿导读' }, host);
+  await flush();
+  await flush();
+  assert.equal(seenUrls.length, 2);
+  assert.match(seenUrls[0].url, /\/community\/frontier-lens\?item_id=frt-item-1/);
+  assert.deepEqual(seenUrls[1].body, { item_id: 'frt-item-1' });
+  const [header, body] = host.children;
+  const subtitle = header.children[0].children[1].children[1];
+  assert.equal(subtitle.textContent, '基于公开摘要与元数据整理（来源未开放 PDF 全文）');
+  assert.ok(body.children[0].children.some(el => el.tagName === 'H2'));
+});

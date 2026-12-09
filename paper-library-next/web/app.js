@@ -218,7 +218,16 @@ function readRoute(hash = window.location.hash || '') {
   }
   if (path === 'categories') return {view: 'discover', section: 'categories', previewFolder: new URLSearchParams(query).get('folder') || ''};
   if (path === 'screen') return {view: 'screen', runId: new URLSearchParams(query).get('id') || ''};
-  if (path === 'frontier') return {view: 'frontier', item: new URLSearchParams(query).get('item') || ''};
+  if (path === 'frontier') {
+    const params = new URLSearchParams(query);
+    return {
+      view: 'frontier',
+      item: params.get('item') || '',
+      issue: params.get('issue') || '',
+      tab: params.get('tab') || '',
+      day: params.get('day') || '',
+    };
+  }
   if (path === 'graph') return {view: 'graph'};
   if (path === 'workspace') return {view: MANAGEMENT_VIEW ? 'workspace' : 'discover'};
   if (!['catalog', 'library-view', 'favorites'].includes(path)) return {view: 'discover'};
@@ -410,7 +419,17 @@ function render(routeFilters = null) {
   }
   $('discovery-view').hidden = pageView !== 'discover';
   $('frontier-view').hidden = pageView !== 'frontier';
-  if (pageView === 'frontier') window.ResearchFrontier?.page($('frontier-view'),readRoute().item);
+  if (pageView === 'frontier') {
+    const frontierRoute = readRoute();
+    window.ResearchFrontier?.page($('frontier-view'), frontierRoute.item, false, {
+      issue: frontierRoute.issue,
+      tab: frontierRoute.tab,
+      day: frontierRoute.day,
+      openPaper,
+    });
+  } else if (!$('detail')?.open) {
+    window.PaperLens?.stop?.();
+  }
   $('graph-view').hidden = pageView !== 'graph';
   if (pageView === 'graph') window.LiteratureGraph?.show(api, state.papers);
   if ($('screen-view')) $('screen-view').hidden = pageView !== 'screen';

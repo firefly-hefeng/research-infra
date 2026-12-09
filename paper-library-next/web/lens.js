@@ -296,12 +296,12 @@
     }
   }
 
-  function appendFallbackSummary(container, paper, restricted) {
+  function appendFallbackSummary(container, paper, restricted, label = '馆内已有导读') {
     const summaryText = paper.insight?.summary?.overview || paper.card?.reading?.takeaway || paper.card?.summary || paper.bibliography?.summary || '';
     if (!summaryText.trim()) return;
     if (container.children.length) container.append(element('hr', 'pi-hr'));
     const sec = element('section', 'pi-section');
-    sec.append(element('h2', '', '馆内已有导读'));
+    sec.append(element('h2', '', label));
     const p = element('p');
     appendInlineRich(p, restricted ? summaryText : summaryText);
     sec.append(p);
@@ -389,8 +389,11 @@
 
     if (ready) {
       const parts = [];
-      if (data.total_pages) parts.push(`已通读全文 ${data.total_pages} 页`);
+      if (data.coverage === 'abstract_only') parts.push('基于公开摘要与元数据整理（来源未开放 PDF 全文）');
+      else if (data.source_mode === 'arxiv_html') parts.push('已通读 arXiv HTML 全文');
+      else if (data.total_pages) parts.push(`已通读全文 ${data.total_pages} 页`);
       else parts.push('基于论文全文完成深度精读');
+      if (data.matched_paper_id) parts.push('复用馆内精读');
       if (data.references_trimmed) parts.push('已精简末尾参考文献');
       if (data.truncated) parts.push('超长正文按首尾保留');
       if (data.cached) parts.push('缓存直读');
@@ -420,11 +423,11 @@
       const copy = element('div', 'pi-progress-copy');
       copy.append(
         element('strong', '', data.stage || '正在由 DeepSeek 通读整篇论文并撰写精读分析…'),
-        element('p', '', '首次打开会完整阅读正文并写入永久缓存；完成后以后每次打开均直接秒开，关闭详情弹窗不会中断后台分析。'),
+        element('p', '', '首次打开会完整阅读正文并写入永久缓存；完成后以后每次打开均直接秒开，离开页面不会中断后台分析。'),
       );
       box.append(spin, copy);
       article.append(box);
-      appendFallbackSummary(article, paper, Boolean(data.restricted));
+      appendFallbackSummary(article, paper, Boolean(data.restricted), view.fallbackLabel);
       body.append(article);
       return;
     }
@@ -436,7 +439,7 @@
         const note = element('p', 'pi-state-note', data.message || subtitle.textContent || '暂时无法生成全文精读。');
         article.append(note);
       }
-      appendFallbackSummary(article, paper, Boolean(data.restricted));
+      appendFallbackSummary(article, paper, Boolean(data.restricted), view.fallbackLabel);
     }
 
     if (!article.children.length) {
@@ -446,11 +449,11 @@
   }
 
   async function refresh(view, generate = false) {
-    const { paper, controller, body } = view;
+    const { paper, controller, body, endpoint, idParam, idValue } = view;
     const current = () => active === view && body.isConnected && !controller.signal.aborted;
     if (!current()) return;
-    const params = { paper_id: paper.id };
-    const query = new URLSearchParams({ paper_id: paper.id });
+    const params = { [idParam]: idValue };
+    const query = new URLSearchParams({ [idParam]: idValue });
     const options = {
       signal: controller.signal,
       credentials: 'same-origin',
@@ -463,7 +466,7 @@
       Object.assign(options.headers, { 'Content-Type': 'application/json', 'X-Paper-Library': '1' });
     }
     try {
-      const res = await fetch(apiRoot + '/community/lens?' + query, options);
+      const res = await fetch(apiRoot + endpoint + '?' + query, options);
       if (!current()) return;
       const data = await res.json().catch(() => null);
       if (!current()) return;
@@ -491,10 +494,11 @@
     }
   }
 
-  function open(paper) {
+  function open(paper, opts = {}) {
     stop();
-    const host = document.getElementById('paper-lens');
-    if (!host || !paper?.id) return;
+    const host = opts.host || document.getElementById('paper-lens');
+    const idValue = String(opts.idValue || paper?.id || '').trim();
+    if (!host || !idValue) return;
     host.replaceChildren();
     host.hidden = false;
 
@@ -502,7 +506,7 @@
     const titleWrap = element('div', 'pi-ai-title-wrap');
     titleWrap.append(sparkleSvg());
     const headingBox = element('div');
-    headingBox.append(element('h3', '', 'AI 精读分析'));
+    headingBox.append(element('h3', '', opts.heading || 'AI 精读分析'));
     const subtitle = element('p', 'pi-ai-sub', '');
     subtitle.setAttribute('role', 'status');
     headingBox.append(subtitle);
@@ -524,7 +528,16 @@
     host.append(header, body);
 
     const view = {
-      paper, body, subtitle, modelBadge, modelLabel, actionButton,
+      paper: paper || { id: idValue },
+      body,
+      subtitle,
+      modelBadge,
+      modelLabel,
+      actionButton,
+      endpoint: opts.endpoint || '/community/lens',
+      idParam: opts.idParam || 'paper_id',
+      idValue,
+      fallbackLabel: opts.fallbackLabel || '馆内已有导读',
       controller: new AbortController(),
     };
     active = view;
@@ -532,5 +545,26 @@
     refresh(view);
   }
 
-  window.PaperLens = { open, stop };
+  function openFrontier(item, host) {
+    if (!item || !host) return;
+    const summary = item.reason || item.note || item.takeaway || '';
+    if (item.in_library && item.paper_id) {
+      open({ id: item.paper_id, card: { summary } }, {
+        host,
+        heading: 'AI 精读分析',
+        fallbackLabel: '馆内已有导读',
+      });
+      return;
+    }
+    open({ id: item.id, card: { summary } }, {
+      host,
+      endpoint: '/community/frontier-lens',
+      idParam: 'item_id',
+      idValue: item.id,
+      heading: 'AI 精读分析',
+      fallbackLabel: '前沿导读摘要',
+    });
+  }
+
+  window.PaperLens = { open, openFrontier, stop };
 })();

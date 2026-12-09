@@ -8,7 +8,9 @@ import re
 import time
 
 from . import community as community_mod
+from . import frontier_columns as columns_mod
 from . import frontier_covers as covers_mod
+from . import frontier_daily as daily_mod
 from . import frontier_sources as sources_mod
 from . import literature_digest
 from . import screening as screening_mod
@@ -179,9 +181,19 @@ def install(db):
         news_json TEXT NOT NULL,
         items_json TEXT NOT NULL,
         team_picks_json TEXT NOT NULL,
-        usage_json TEXT NOT NULL
+        usage_json TEXT NOT NULL,
+        columns_json TEXT NOT NULL DEFAULT '[]',
+        representatives_json TEXT NOT NULL DEFAULT '[]'
     );
     CREATE INDEX IF NOT EXISTS idx_frontier_editions_time ON frontier_editions(published_at DESC);
+
+    CREATE TABLE IF NOT EXISTS frontier_column_cache (
+        direction_id TEXT PRIMARY KEY,
+        bundle_hash TEXT NOT NULL,
+        prompt_version INTEGER NOT NULL,
+        column_json TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS frontier_exposure_log (
         day TEXT NOT NULL,
@@ -197,6 +209,12 @@ def install(db):
         updated_at REAL NOT NULL
     );
     """)
+    cols = {r[1] for r in db.execute('PRAGMA table_info(frontier_editions)')}
+    if 'columns_json' not in cols:
+        db.execute("ALTER TABLE frontier_editions ADD COLUMN columns_json TEXT NOT NULL DEFAULT '[]'")
+    if 'representatives_json' not in cols:
+        db.execute("ALTER TABLE frontier_editions ADD COLUMN representatives_json TEXT NOT NULL DEFAULT '[]'")
+    daily_mod.install(db)
 
 
 def _today_shanghai(today=None):
@@ -468,7 +486,7 @@ def _fallback_editorial(raw_item, direction_id, score_info):
         'short_label': short_base or dir_name[:8],
         'editorial_note': note,
         'reason': note,
-        'focus_points': '建议点击打开权威原始来源，核对数据集、基线设置与适用边界。',
+        'focus_points': '建议点击打开原文，核对数据集、基线设置与适用边界。',
         'caveat': '当前条目为确定性启发式兜底整理，尚未经 DeepSeek 深度研判。',
         'is_brief': bool(raw_item.get('is_brief_hint') or kind in BRIEF_KINDS),
         'eval_mode': 'extractive',
@@ -952,6 +970,15 @@ def refresh_edition(
             }
             for r in db.execute('SELECT * FROM frontier_candidate_evals')
         }
+        cached_columns = {
+            r['direction_id']: {
+                'bundle_hash': r['bundle_hash'],
+                'prompt_version': r['prompt_version'],
+                'column': json.loads(r['column_json']),
+                'updated_at': float(r['updated_at']),
+            }
+            for r in db.execute('SELECT * FROM frontier_column_cache')
+        }
 
     fetch_fn = collector or sources_mod.collect_frontier_candidates
     candidates, source_errors = fetch_fn(
@@ -985,23 +1012,41 @@ def refresh_edition(
                 if fid not in picks_by_dir or mat['score'] > picks_by_dir[fid]['score']:
                     picks_by_dir[fid] = mat
         team_picks = sorted(picks_by_dir.values(), key=lambda x: (-x['score'], x['id']))
+        representatives = columns_mod.build_representative_pool(library, external_picks=team_picks, today=ref_today)
         if dry_run:
-            return {'scope': 'weekly', 'dry_run': True, 'team_picks': len(team_picks), 'failed_sources': sorted(source_errors)}
-        if prev_row and team_picks:
+            return {
+                'scope': 'weekly',
+                'dry_run': True,
+                'team_picks': len(team_picks),
+                'representatives_count': len(representatives),
+                'failed_sources': sorted(source_errors),
+            }
+        if prev_row and (team_picks or representatives):
             edition_id = datetime.fromtimestamp(now_ts, SHANGHAI).strftime('%Y%m%d-%H%M%S-%f-weekly')
+            prev_cols = prev_row['columns_json'] if 'columns_json' in prev_row.keys() else '[]'
             with library.lock(), library.db() as db:
                 install(db)
                 db.execute(
-                    'INSERT INTO frontier_editions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                    'INSERT INTO frontier_editions('
+                    'edition_id,published_at,scope,mode,retrieval_version,failed_sources,'
+                    'features_json,news_json,items_json,team_picks_json,usage_json,columns_json,representatives_json'
+                    ') VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     (
                         edition_id, now_ts, 'weekly', prev_row['mode'], RETRIEVAL_VERSION,
                         json.dumps(sorted(source_errors)),
                         prev_row['features_json'], prev_row['news_json'], prev_row['items_json'],
                         json.dumps(team_picks, ensure_ascii=False),
                         json.dumps({'weekly_queries': len(extra_queries)}, ensure_ascii=False),
+                        prev_cols,
+                        json.dumps(representatives, ensure_ascii=False),
                     ),
                 )
-        return {'scope': 'weekly', 'team_picks': len(team_picks), 'failed_sources': sorted(source_errors)}
+        return {
+            'scope': 'weekly',
+            'team_picks': len(team_picks),
+            'representatives_count': len(representatives),
+            'failed_sources': sorted(source_errors),
+        }
 
     stratified = select_stratified_pool(candidates, limit=90, today=ref_today)
 
@@ -1097,31 +1142,56 @@ def refresh_edition(
 
     features, news, all_items = select_edition_slots(materialized, exposure_counts, today=ref_today)
 
-    # Option B: Resolve real source covers for winning carousel slides (local cache, fallback to 8 studio themes).
+    # Option B: Resolve real paper figures / source covers for winning carousel slides and top detail items.
     allow_cover_net = (collector is None) and os.environ.get('PAPER_FRONTIER_REAL_COVERS', '1') != '0'
-    enriched_features = []
+    resolved_covers = {}
     real_cover_hits = 0
-    for feat in features:
-        resolved = covers_mod.resolve_cover(library, feat, dry_run=dry_run, allow_network=allow_cover_net)
+    cover_targets = list(features)
+    seen_targets = {f['id'] for f in cover_targets}
+    for item in sorted(all_items, key=lambda x: (int(x.get('score') or 0), str(x.get('date') or '')), reverse=True):
+        if len(cover_targets) >= 12:
+            break
+        if item['id'] not in seen_targets:
+            cover_targets.append(item)
+            seen_targets.add(item['id'])
+    for cand in cover_targets:
+        resolved = covers_mod.resolve_cover(library, cand, dry_run=dry_run, allow_network=allow_cover_net)
         if resolved:
-            feat = {**feat, 'cover_url': resolved['cover_url'], 'cover_kind': 'source'}
-            real_cover_hits += 1
-        else:
-            feat = {**feat, 'cover_kind': 'theme'}
-        enriched_features.append(feat)
-    features = enriched_features
+            resolved_covers[cand['id']] = resolved
+
+    def _apply_cover(entry):
+        res = resolved_covers.get(entry['id'])
+        if res:
+            return {
+                **entry,
+                'cover_url': res['cover_url'],
+                'cover_kind': res.get('cover_kind') or 'source',
+                'cover_caption': res.get('cover_caption') or entry.get('cover_caption') or '',
+                'cover_credit': res.get('cover_credit') or entry.get('cover_credit') or '',
+                'cover_version': covers_mod.COVER_PIPELINE_VERSION,
+            }
+        return {**entry, 'cover_url': '', 'cover_kind': 'theme', 'cover_version': covers_mod.COVER_PIPELINE_VERSION}
+
+    features = [_apply_cover(feat) for feat in features]
+    real_cover_hits = sum(1 for f in features if f.get('cover_url'))
     feat_by_id = {f['id']: f for f in features}
-    all_items = [feat_by_id.get(item['id'], item) for item in all_items]
+    all_items = [feat_by_id.get(item['id']) or _apply_cover(item) for item in all_items]
     if not dry_run:
         covers_mod.prune_old_covers(library)
 
     # Carry forward existing Evergreen team_picks or derive from top items if none exist yet.
     team_picks = []
+    prev_columns = []
     if prev_row:
         try:
             team_picks = json.loads(prev_row['team_picks_json'])
         except ValueError:
             team_picks = []
+        if 'columns_json' in prev_row.keys():
+            try:
+                prev_columns = json.loads(prev_row['columns_json'])
+            except ValueError:
+                prev_columns = []
     if not team_picks:
         picks_by_dir = {}
         for item in sorted(all_items, key=lambda x: (-x['score'], x['id'])):
@@ -1129,13 +1199,121 @@ def refresh_edition(
                 picks_by_dir.setdefault(item['core_folder_id'], item)
         team_picks = list(picks_by_dir.values())
 
+    # Build dual-source Representative Literature (local starred/deep-read library + external classics).
+    representatives = columns_mod.build_representative_pool(library, external_picks=team_picks, today=ref_today)
+
+    # Stage 3.5: Synthesize 3-4 focus domain columns ("internal research newsletter") with bundle-hash caching.
+    columns = []
+    new_cached_columns = {}
+    columns_cache_hits = 0
+    columns_generated = 0
+    column_cover_hits = 0
+    if scope == 'briefs' and prev_columns:
+        columns = prev_columns
+    else:
+        focus_bundles = columns_mod.select_focus_domains(
+            all_items, representatives, direction_phrases=direction_phrases, today=ref_today,
+        )
+        pending_bundles = []
+        ordered_slots = []
+        for bundle in focus_bundles:
+            fid = bundle['direction_id']
+            bhash = columns_mod.bundle_hash_for(bundle)
+            hit = cached_columns.get(fid)
+            if (not force and hit and hit['bundle_hash'] == bhash
+                    and hit['prompt_version'] == columns_mod.COLUMN_PROMPT_VERSION
+                    and (hit['column'].get('mode') == 'deepseek' or not client.configured)):
+                columns_cache_hits += 1
+                ordered_slots.append((fid, bhash, hit['column'], False))
+            else:
+                ordered_slots.append((fid, bhash, None, True))
+                pending_bundles.append((fid, bhash, bundle))
+
+        authored_by_dir = {}
+        if pending_bundles:
+            if client.configured and len(pending_bundles) > 1:
+                with ThreadPoolExecutor(max_workers=2) as col_pool:
+                    futs = {
+                        fid: (bhash, col_pool.submit(
+                            columns_mod.curate_domain_column,
+                            client, bundle,
+                            direction_phrases=direction_phrases, today=ref_today, bundle_hash=bhash,
+                        ))
+                        for fid, bhash, bundle in pending_bundles
+                    }
+                    for fid, (bhash, fut) in futs.items():
+                        try:
+                            authored_by_dir[fid] = fut.result()
+                        except Exception:
+                            bundle = next(b for d, _, b in pending_bundles if d == fid)
+                            authored_by_dir[fid] = columns_mod.fallback_domain_column(bundle, today=ref_today, bundle_hash=bhash)
+            else:
+                for fid, bhash, bundle in pending_bundles:
+                    authored_by_dir[fid] = columns_mod.curate_domain_column(
+                        client, bundle, direction_phrases=direction_phrases, today=ref_today, bundle_hash=bhash,
+                    )
+            columns_generated = len(authored_by_dir)
+
+        raw_cols = []
+        slot_hashes = {}
+        for fid, bhash, cached_col, is_new in ordered_slots:
+            col = authored_by_dir[fid] if is_new else cached_col
+            if col:
+                raw_cols.append(col)
+                slot_hashes[fid] = bhash
+                if is_new:
+                    new_cached_columns[fid] = (bhash, col)
+        columns, column_cover_hits = columns_mod.attach_column_covers(
+            library, raw_cols, dry_run=dry_run, allow_network=allow_cover_net,
+        )
+        # Keep cached column cover fields synchronized (upgrading stale v1/theme cached covers automatically).
+        final_by_dir = {c['direction_id']: c for c in columns}
+        for fid, col_final in final_by_dir.items():
+            if fid in new_cached_columns:
+                new_cached_columns[fid] = (new_cached_columns[fid][0], col_final)
+            elif fid in cached_columns:
+                prev_col = cached_columns[fid]['column']
+                if (int(prev_col.get('cover_version') or 0) < covers_mod.COVER_PIPELINE_VERSION
+                        or prev_col.get('cover_url') != col_final.get('cover_url')
+                        or prev_col.get('cover_kind') != col_final.get('cover_kind')):
+                    new_cached_columns[fid] = (slot_hashes.get(fid, cached_columns[fid]['bundle_hash']), col_final)
+
     edition_id = datetime.fromtimestamp(now_ts, SHANGHAI).strftime(f'%Y%m%d-%H%M%S-%f-{scope}')
+    raw_by_id = {c['canonical_id']: c for c in stratified}
+
+    # Build today's Sonic Lab Daily Acoustic Research Briefing (reading tiers, leaderboard, Spotlight + Figure 1).
+    daily_briefing = None
+    existing_today, _ = daily_mod.read_daily_briefing(library, day=ref_today.isoformat())
+    if scope == 'daily' or not existing_today:
+        daily_briefing = daily_mod.build_daily_briefing(
+            library,
+            edition_id,
+            all_items,
+            representatives,
+            columns,
+            raw_by_id=raw_by_id,
+            llm=client if scope == 'daily' else None,
+            today=ref_today,
+            allow_network=allow_cover_net,
+            dry_run=dry_run,
+        )
+    else:
+        daily_briefing = existing_today
+
+    gate = daily_mod.verify_edition_gate(columns, daily_briefing, features, news)
     usage_meta = {
         'candidates_collected': len(candidates),
         'stratified': len(stratified),
         'cache_hits': len(cache_hits),
         'newly_evaluated': len(new_evals),
         'real_cover_hits': real_cover_hits,
+        'column_cover_hits': column_cover_hits,
+        'columns_count': len(columns),
+        'columns_cache_hits': columns_cache_hits,
+        'columns_generated': columns_generated,
+        'representatives_count': len(representatives),
+        'daily_entries_count': int((daily_briefing or {}).get('total_count') or 0),
+        'gate_ok': gate['ok'],
         'fast_batches': fast_batches,
         'deep_batches': deep_batches,
         'model_label': client.info()['label'],
@@ -1149,7 +1327,24 @@ def refresh_edition(
             'mode': mode,
             'features': features,
             'news': news,
+            'columns': columns,
+            'daily_briefing': daily_briefing,
+            'gate': gate,
+            'representatives_count': len(representatives),
             'items_count': len(all_items),
+            'failed_sources': sorted(source_errors),
+            'usage': usage_meta,
+        }
+
+    # Pre-publish quality gate blocks corrupt editions and preserves the last healthy edition.
+    if not gate['ok']:
+        return {
+            'edition_id': prev_row['edition_id'] if prev_row else '',
+            'gate_blocked': True,
+            'gate_errors': gate['errors'],
+            'preserved_previous': bool(prev_row),
+            'scope': scope,
+            'mode': mode,
             'failed_sources': sorted(source_errors),
             'usage': usage_meta,
         }
@@ -1166,7 +1361,6 @@ def refresh_edition(
             'usage': usage_meta,
         }
 
-    raw_by_id = {c['canonical_id']: c for c in stratified}
     cutoff_ts = now_ts - EVAL_CACHE_DAYS * 86400
     today_str = ref_today.isoformat()
     with library.lock(), library.db() as db:
@@ -1187,8 +1381,16 @@ def refresh_edition(
                 ),
             )
         db.execute('DELETE FROM frontier_candidate_evals WHERE evaluated_at < ?', (cutoff_ts,))
+        for fid, (bhash, col_obj) in new_cached_columns.items():
+            db.execute(
+                'INSERT OR REPLACE INTO frontier_column_cache VALUES(?,?,?,?,?)',
+                (fid, bhash, columns_mod.COLUMN_PROMPT_VERSION, json.dumps(col_obj, ensure_ascii=False), now_ts),
+            )
         db.execute(
-            'INSERT INTO frontier_editions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO frontier_editions('
+            'edition_id,published_at,scope,mode,retrieval_version,failed_sources,'
+            'features_json,news_json,items_json,team_picks_json,usage_json,columns_json,representatives_json'
+            ') VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
             (
                 edition_id,
                 now_ts,
@@ -1201,6 +1403,8 @@ def refresh_edition(
                 json.dumps(all_items, ensure_ascii=False),
                 json.dumps(team_picks, ensure_ascii=False),
                 json.dumps(usage_meta, ensure_ascii=False),
+                json.dumps(columns, ensure_ascii=False),
+                json.dumps(representatives, ensure_ascii=False),
             ),
         )
         # Retain latest MAX_EDITIONS_KEPT editions for rollback & audit.
@@ -1215,6 +1419,9 @@ def refresh_edition(
                 'INSERT OR REPLACE INTO frontier_exposure_log(day, slot, canonical_id) VALUES(?,?,?)',
                 (today_str, idx, feat['id']),
             )
+        # Also persist dated Daily Acoustic Research Briefing archive snapshot.
+        if daily_briefing and (scope == 'daily' or not existing_today):
+            daily_mod.save_daily_briefing(db, daily_briefing, now_ts)
         # Also mirror paper items into legacy literature_editions so older consumers stay synchronized.
         literature_digest.install(db)
         mirrored = []
@@ -1229,6 +1436,10 @@ def refresh_edition(
         'mode': mode,
         'features_count': len(features),
         'news_count': len(news),
+        'columns_count': len(columns),
+        'representatives_count': len(representatives),
+        'daily_issue_no': int((daily_briefing or {}).get('issue_no') or 0),
+        'daily_entries_count': int((daily_briefing or {}).get('total_count') or 0),
         'items_count': len(all_items),
         'team_picks_count': len(team_picks),
         'failed_sources': sorted(source_errors),
@@ -1236,12 +1447,15 @@ def refresh_edition(
     }
 
 
-def read_frontier_view(library, *, direction='', dismissed=None, today=None):
+def read_frontier_view(library, *, direction='', dismissed=None, day='', today=None):
     """Read latest frontier_editions snapshot; returns None if no frontier edition has been committed yet."""
     ref_today = _today_shanghai(today)
     skip = set(dismissed or ())
     with library.db() as db:
         row = _load_latest_edition_row(db)
+        history_rows = db.execute(
+            'SELECT edition_id, columns_json FROM frontier_editions ORDER BY published_at DESC LIMIT 12'
+        ).fetchall() if row else []
     if not row:
         return None
     stamp = float(row['published_at'])
@@ -1274,6 +1488,41 @@ def read_frontier_view(library, *, direction='', dismissed=None, today=None):
         it for it in json.loads(row['team_picks_json'])
         if it.get('id') not in skip and (not direction or it.get('core_folder_id') == direction)
     ]
+    raw_columns = json.loads(row['columns_json']) if 'columns_json' in row.keys() and row['columns_json'] else []
+    columns = [
+        c for c in raw_columns
+        if isinstance(c, dict) and (not direction or c.get('direction_id') == direction)
+    ]
+    raw_reps = json.loads(row['representatives_json']) if 'representatives_json' in row.keys() and row['representatives_json'] else []
+    representatives = [
+        r for r in raw_reps
+        if isinstance(r, dict) and r.get('id') not in skip and (not direction or r.get('core_folder_id') == direction)
+    ]
+    # Collect up to 8 distinct archived past issues for the newsletter archive bar.
+    active_col_ids = {c.get('id') for c in columns}
+    seen_arch = set(active_col_ids)
+    archived_columns = []
+    for hrow in history_rows[1:]:
+        try:
+            hcols = json.loads(hrow['columns_json']) if hrow['columns_json'] else []
+        except ValueError:
+            continue
+        for hc in hcols:
+            if not isinstance(hc, dict):
+                continue
+            cid = hc.get('id')
+            if not cid or cid in seen_arch:
+                continue
+            if direction and hc.get('direction_id') != direction:
+                continue
+            seen_arch.add(cid)
+            archived_columns.append(hc)
+            if len(archived_columns) >= 8:
+                break
+        if len(archived_columns) >= 8:
+            break
+
+    daily_briefing, daily_archive = daily_mod.read_daily_briefing(library, day=day)
     return {
         'edition_id': row['edition_id'],
         'published_at': stamp,
@@ -1289,6 +1538,11 @@ def read_frontier_view(library, *, direction='', dismissed=None, today=None):
         'news': news,
         'items': items,
         'team_picks': team_picks,
+        'columns': columns,
+        'archived_columns': archived_columns,
+        'representatives': representatives,
+        'daily_briefing': daily_briefing,
+        'daily_archive': daily_archive,
     }
 
 
@@ -1301,13 +1555,19 @@ def rollback_edition(library, edition_id):
             raise ValueError(f'未找到期次 {edition_id}')
         now_ts = time.time()
         new_id = datetime.fromtimestamp(now_ts, SHANGHAI).strftime('%Y%m%d-%H%M%S-%f-rollback')
+        cols_json = row['columns_json'] if 'columns_json' in row.keys() else '[]'
+        reps_json = row['representatives_json'] if 'representatives_json' in row.keys() else '[]'
         db.execute(
-            'INSERT INTO frontier_editions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO frontier_editions('
+            'edition_id,published_at,scope,mode,retrieval_version,failed_sources,'
+            'features_json,news_json,items_json,team_picks_json,usage_json,columns_json,representatives_json'
+            ') VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
             (
                 new_id, now_ts, 'rollback', row['mode'], row['retrieval_version'],
                 row['failed_sources'], row['features_json'], row['news_json'],
                 row['items_json'], row['team_picks_json'],
                 json.dumps({'rolled_back_from': edition_id}, ensure_ascii=False),
+                cols_json, reps_json,
             ),
         )
     return {'ok': True, 'edition_id': new_id, 'restored_from': edition_id}

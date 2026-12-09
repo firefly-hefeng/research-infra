@@ -123,7 +123,7 @@ def _direction_profile(name):
         return keys, status
 
 
-def read(library, direction='', subject='', name='', today=None):
+def read(library, direction='', subject='', name='', day='', today=None):
     if direction and direction not in CORE:
         raise ValueError('未知文献方向')
     today = today or datetime.now(SHANGHAI).date()
@@ -148,7 +148,7 @@ def read(library, direction='', subject='', name='', today=None):
     stamp = row['refreshed_at'] if row else 0
     # Prefer a committed automated frontier_editions snapshot when present and at least as fresh.
     from . import frontier_curator
-    frontier_view = frontier_curator.read_frontier_view(library, direction=direction, dismissed=dismissed, today=today)
+    frontier_view = frontier_curator.read_frontier_view(library, direction=direction, dismissed=dismissed, day=day, today=today)
     if frontier_view and frontier_view['published_at'] >= stamp:
         all_items = frontier_view['items']
         recent_for_caller = [
@@ -156,7 +156,7 @@ def read(library, direction='', subject='', name='', today=None):
             if i.get('core_folder_id') in keys or (not keys and not subject)
         ]
         return {
-            'schema_version': 2,
+            'schema_version': 3,
             'edition_at': frontier_view['edition_at'],
             'stale': frontier_view['stale'],
             'mode': frontier_view['mode'],
@@ -175,6 +175,11 @@ def read(library, direction='', subject='', name='', today=None):
                 'scope': frontier_view['scope'],
                 'mode': frontier_view['mode'],
                 'direction_counts': frontier_view['direction_counts'],
+                'columns': frontier_view['columns'],
+                'archived_columns': frontier_view['archived_columns'],
+                'representatives': frontier_view['representatives'],
+                'daily_briefing': frontier_view['daily_briefing'],
+                'daily_archive': frontier_view['daily_archive'],
                 'features': frontier_view['features'],
                 'news': frontier_view['news'],
                 'items': all_items,
