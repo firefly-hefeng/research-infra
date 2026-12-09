@@ -1,6 +1,6 @@
 ---
 name: sounex-skill
-description: 在实验室 101、47 服务器配置 Sounex 科研平台连接，查询数据、模型、Bench、团队项目、报告与文献，按规范上传共享资源，并在 101、47 接入训练记录。
+description: 在实验室 101、47 服务器配置 Sounex 科研平台连接，查全项目证据、选择数据模型与适用 Bench、制定实验计划，查询报告与文献，按规范上传共享资源，并在 101、47 接入训练记录。
 ---
 
 # Sounex Skill
@@ -11,7 +11,7 @@ description: 在实验室 101、47 服务器配置 Sounex 科研平台连接，�
 
 在成员自己的 101 或 47 会话中执行[服务器接入](references/connect.md)。从个人电脑发起时通过已有的 SSH 在目标服务器执行，配置和凭据均不写入个人电脑。路径是实验室共享盘 `/data/share/tools/sounex-skill`。采用成员已授权的连接，安装并核验 `sounex-skill`，再通过 `platform_overview` 读回实时库藏。
 
-查询资料、进展或论文时，按 [平台查询与资料流程](references/platform.md) 处理。保持现有 MCP 连接和来源权限；这些查询不需要改训练代码。
+查询资料、进展或论文时，按 [平台查询与资料流程](references/platform.md) 处理。保持现有 MCP 连接和来源权限；这些查询不需要改训练代码。成员询问项目已有工作、可用数据模型、适用评测或下一步实验时，从[项目起步与实验计划](stages/lab-project-init/SKILL.md)进入，按稳定 ID 核实历史、资源和证据缺口。见[项目证据分类与分页](references/platform.md#逐页核实项目证据)。
 
 Codex 配置时将科研指引写入服务器上该成员的全局 `AGENTS.md`，并在选定项目的规则文件维护项目段。新项目会话会继承全局指引。研究起步时使用[新项目与交接](stages/lab-project-init/SKILL.md)；规则范围和安装结果见[成员和项目规则](references/connect.md#成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
 
