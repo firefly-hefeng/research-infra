@@ -29,6 +29,25 @@ class PortablePackageTests(unittest.TestCase):
             archive.extractall(work.name)
         return (Path(work.name) / 'sounex-skill').resolve()
 
+    def test_ordinary_research_guidance_is_discoverable_in_fresh_sessions(self):
+        root=self.extract()
+        entry=(root/'SKILL.md').read_text('utf-8')
+        self.assertIn('普通科研目标',entry.split('---',2)[1])
+        ui=(root/'agents/openai.yaml').read_text('utf-8')
+        self.assertIn('allow_implicit_invocation: true',ui)
+        self.assertNotIn('default_prompt: "配置',ui)
+        for scope in ('global','project'):
+            with self.subTest(scope=scope):
+                guide=(root/'assets'/('agents-'+scope+'.md')).read_text('utf-8')
+                for evidence in ('research_brief','lab-mlflow','Run','私有'):
+                    self.assertIn(evidence,guide)
+        self.assertIn('非科研',entry)
+        self.assertIn('仅咨询',entry)
+        self.assertIn('同一个 MLflow Run',entry)
+        self.assertIn('detail.arguments',(root/'references/platform.md').read_text('utf-8'))
+        history=json.loads((root/'references/managed-rule-history.json').read_bytes())
+        self.assertEqual(set(history['sha256']),{'global','project'})
+
     def test_cli_works_outside_source_repository(self):
         root = self.extract()
         for command in ['context', 'validate']:

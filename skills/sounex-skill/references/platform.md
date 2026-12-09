@@ -4,7 +4,7 @@
 
 > 配置 data/share/tools/sounex-skill
 
-101、47 使用服务器回环 MCP。从个人电脑发起时，由本人已有 SSH 会话在服务器执行查询。配置细节见[连接说明](connect.md)。配置后先检查 `tools/list` 和 `platform_overview()`，日常只读取当前问题需要的中心。新研究从[项目初始化](../stages/lab-project-init/SKILL.md)选资源、查同方向已有结果并确定评测口径。
+101、47 使用服务器回环 MCP。从个人电脑发起时，由本人已有 SSH 会话在服务器执行查询。配置细节见[连接说明](connect.md)。首次配置时检查 `tools/list` 和 `platform_overview()`。已经配置的会话收到普通科研目标后，先调用 `research_brief(query=简短主题)`。在 `data.coverage` 中分别看 `dataset`、`model`、`bench`、`project` 的 `status`、`total`、`truncated` 和 `items`；需要更多候选才沿 `next`，需要查证哪条才依该项 `detail.tool` / `detail.arguments` 打开。未定位、来源不可用及许可不明分别说明。摘要不会确认实验归属、授予数据权限或启动训练。新研究从[项目初始化](../stages/lab-project-init/SKILL.md)选资源、查同方向已有结果并确定评测口径。
 
 | 成员的需求 | 查询顺序与依据 |
 | --- | --- |

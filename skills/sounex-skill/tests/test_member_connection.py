@@ -154,6 +154,34 @@ class ConnectionTests(unittest.TestCase):
                 launcher.symlink_to(other)
                 self.assertIsNone(configure.find_codex())
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux VS Code Remote extension')
+    def test_scoped_vscode_launcher_without_path_or_local_bin(self):
+        import pwd,platform
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as raw:
+            h=Path(raw)/'member';e=h/'.vscode-server/extensions';uid=os.getuid() or 65117
+            def binary(name):
+                p=e/name/'bin/linux-x86_64/codex';p.parent.mkdir(parents=True);p.write_text('fixture');p.chmod(0o755);return p
+            old=binary('openai.chatgpt-26.2.9-linux-x64');new=binary('openai.chatgpt-26.10.1-linux-x64')
+            ignored=binary('thirdparty.chatgpt-99.1.0-linux-x64')
+            alien=binary('openai.chatgpt-99.1.1-linux-arm64')
+            user=SimpleNamespace(pw_dir=str(h),pw_uid=uid,pw_gid=os.getgid(),pw_name='fixture')
+            with patch.object(configure.shutil,'which',return_value=None), patch.object(pwd,'getpwuid',return_value=user), \
+                 patch.object(os,'getuid',return_value=uid),patch.object(os,'geteuid',return_value=uid), \
+                 patch.object(platform,'machine',return_value='x86_64'):
+                self.assertEqual(configure.find_codex(),str(new))
+                new.parent.chmod(0o777)
+                self.assertEqual(configure.find_codex(),str(old))
+                old.unlink();old.symlink_to(ignored)
+                self.assertIsNone(configure.find_codex())
+
+    def test_success_requires_native_codex_readback(self):
+        configure.check_existing(None)
+        with self.assertRaisesRegex(ValueError,"未读回"):
+            configure.check_existing(None,required=True)
+        with self.assertRaises(ValueError):
+            configure.check_existing({"enabled":False},required=True)
+
     def test_cannot_run_cached_helper_when_local_receipt_disagrees_with_release(self):
         with tempfile.TemporaryDirectory() as raw:
             dest = Path(raw)/'skills'/'sounex-skill'

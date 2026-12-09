@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "sha256": {
+    "global": [
+      "70a4275209b485481858a1c2f46ce81e96717e140fc69ac67d7125f01eb60669"
+    ],
+    "project": [
+      "50c8380ce30e917ac326f5f6aebcb353103ac84be0f08a20f508dd83af5f69d4"
+    ]
+  }
+}

@@ -5,7 +5,7 @@ description: 为已有或新建科研项目核对前期证据、选择数据模�
 
 ## 找到项目和可引用的前期依据
 
-从目标任务、研究方向、项目名或成员出发，用 `project_context(query=...,offset=0,limit=20)` 搜索。沿 `next_offset` 读候选；同方向、同成员或同名都可能有多个独立项目。用实际返回的稳定 ID、成员和研究问题选定项目。可用 `member_progress(member=...)` 查成员进展，用 `direction_methods(direction=...)` 查方向方法；当方向查询返回 `match_mode="candidates"` 时，先读 `candidates` 中的稳定 ID 和名称，再按选中 ID 取细节；不要把候选数当作某一个项目的结果。已有实验室项目沿用原编号。
+普通研究目标先调用一次 `research_brief(query=研究主题)`，查看四类来源的小摘要。只深入与研究问题相关或尚待核准的候选；若摘要已给出合适的项目编号，直接按其详情入口回查。需要更多候选时，从目标任务、研究方向、项目名或成员出发，用 `project_context(query=...,offset=0,limit=20)` 搜索。沿 `next_offset` 读候选；同方向、同成员或同名都可能有多个独立项目。用实际返回的稳定 ID、成员和研究问题选定项目。可用 `member_progress(member=...)` 查成员进展，用 `direction_methods(direction=...)` 查方向方法；当方向查询返回 `match_mode="candidates"` 时，先读 `candidates` 中的稳定 ID 和名称，再按选中 ID 取细节；不要把候选数当作某一个项目的结果。已有实验室项目沿用原编号。
 
 用 `project_context(project_id=...,offset=0,limit=20)` 逐页取该卡，按[各类证据和分页说明](../../references/platform.md#逐页核实项目证据)核对。为关键结论标明项目 ID、证据 ID 或 Run ID、指标定义、协议、观察时间和局限。相邻项目的方法可作参考，结果仍归原项目。若结构化卡片或归档暂无指标，仅报告本次检索的覆盖范围。在本人已获准的**本项目**目录核对 README、实验协议、已有实验本、划分清单或结果表，标出相对路径、版本或观察日期，区分计划、已执行步骤和已有结果；不遍历其他成员目录。
 

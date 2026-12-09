@@ -31,7 +31,7 @@ class Conflict(ValueError):
     """Stop without replacing a member's instructions."""
 
 
-def merge(existing, template, scope):
+def merge(existing, template, scope, known=None, upgrade_existing=False):
     """Change only a complete managed block. Keep the member's bytes verbatim."""
     if scope not in SCOPES:
         raise ValueError('未知规则范围')
@@ -56,9 +56,16 @@ def merge(existing, template, scope):
     newline = first_break.group() if first_break else b'\n'
     block = newline.join([start,body.encode('utf-8').replace(b'\n',newline),end])
     if not marks:
+        if upgrade_existing:
+            return None
         gap = b'' if not existing else (newline if existing.endswith((b'\n',b'\r')) else newline*2)
         return existing + gap + block + newline
     first,last = marks[0][0],marks[1][0]
+    if known is not None:
+        # Normalize only the managed block's line endings, never the member's other bytes.
+        present = b'\n'.join(line.rstrip(b'\r\n') for line in rows[first+1:last])
+        if present != body.encode('utf-8') and hashlib.sha256(present).hexdigest() not in known:
+            raise Conflict('managed_block_edited')
     ending = rows[last][len(end):]
     return b''.join(rows[:first]) + block + ending + b''.join(rows[last+1:])
 
@@ -126,7 +133,7 @@ def copy_permissions(original_fd, original, temp_fd):
         raise Conflict('could_not_preserve_permissions')
 
 
-def change(directory, path, template, scope, apply):
+def change(directory, path, template, scope, apply, known=None, upgrade_existing=False):
     check_names(directory)
     try:
         info = os.stat(CANONICAL,dir_fd=directory,follow_symlinks=False)
@@ -173,7 +180,9 @@ def change(directory, path, template, scope, apply):
                 existing = f.read()
         else:
             existing = b''
-        desired = merge(existing,template,scope)
+        desired = merge(existing,template,scope,known,upgrade_existing)
+        if desired is None:
+            return dict(directory=str(path),scope=scope,status='skipped',reason='no_existing_block',applied=False)
         result = dict(directory=str(path),scope=scope,status='unchanged' if info and desired==existing
                       else ('updated' if info else 'created'),applied=apply)
         if not apply or result['status']=='unchanged':
@@ -220,14 +229,14 @@ def change(directory, path, template, scope, apply):
             os.unlink(temp_name,dir_fd=directory)
 
 
-def maintain(path, scope, template, apply):
+def maintain(path, scope, template, apply, known=None, upgrade_existing=False):
     path=Path(path)
     if os.name != 'posix':
         raise Conflict('not_a_lab_server')
     directory=open_directory(path)
     try:
         for _ in range(5):
-            outcome=change(directory,path,template,scope,apply)
+            outcome=change(directory,path,template,scope,apply,known,upgrade_existing)
             if outcome is not None:return outcome
             time.sleep(0.02)
         raise Conflict('concurrent_change')
@@ -296,10 +305,15 @@ def member_global(user,path):
     return path==actual and (path==Path(user.pw_dir)/'.codex' or Path(user.pw_dir) in path.parents)
 
 
-def safe_result(path,scope,apply):
+def safe_result(path,scope,apply,upgrade_existing=False):
     try:
         template=(ROOT/'assets'/('agents-'+scope+'.md')).read_bytes()
-        return maintain(path,scope,template,apply)
+        history = json.loads((ROOT/'references/managed-rule-history.json').read_bytes())
+        hashes = history['sha256'][scope]
+        if history.get('schema_version') != 1 or not isinstance(hashes,list) or not all(
+                isinstance(v,str) and re.fullmatch('[0-9a-f]{64}',v) for v in hashes):
+            raise ValueError('invalid_managed_rule_history')
+        return maintain(path,scope,template,apply,set(hashes),upgrade_existing)
     except (ValueError,OSError) as exc:
         return dict(directory=str(path),scope=scope,status='conflict',reason=(
             str(exc) if isinstance(exc,ValueError) else errno.errorcode.get(exc.errno,'filesystem_error')),applied=False)
@@ -453,6 +467,7 @@ def main(argv=None):
     parser.add_argument('--scope',choices=SCOPES,required=True)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--check',action='store_true');mode.add_argument('--apply',action='store_true')
+    parser.add_argument('--upgrade-existing',action='store_true',help='仅升级已有、字节内容与正式模板匹配的受管段')
     args=parser.parse_args(argv)
     ctx=server_context()
     if ctx is None:parser.error('需要登记的实验室 Linux 节点')
@@ -463,7 +478,7 @@ def main(argv=None):
         if args.scope=='global' and (not confirmed_member(user,spec,directory) or not member_global(user,path)):
             result=dict(directory=str(path),scope=args.scope,status='conflict',reason='explicit_member_codex_home_required',applied=False)
         else:
-            result=safe_result(path,args.scope,args.apply)
+            result=safe_result(path,args.scope,args.apply,upgrade_existing=args.upgrade_existing)
         results.append(result)
     print(json.dumps(results,ensure_ascii=False))
     return int(any(r['status']=='conflict' for r in results))

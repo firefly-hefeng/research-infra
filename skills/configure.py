@@ -191,22 +191,12 @@ def verify_connection():
     return {"protocol":initialized["protocolVersion"], "tools":len(names), "overview":value["data"]["counts"]}
 
 
-def find_codex():
-    client = shutil.which("codex")
-    if client or not sys.platform.startswith("linux"):
-        return client
+def trusted_codex(launcher, home, user):
+    """Trust executables from this Unix account, including its private primary group."""
     import grp
     import pwd
-
-    uid = os.getuid()
-    if uid == 0 or uid != os.geteuid():
-        return None
-    user = pwd.getpwuid(uid)
-    home = Path(user.pw_dir)
-    launcher = home / ".local/bin/codex"
+    uid = user.pw_uid
     try:
-        # Non-login SSH commands often omit the member's normal bin directory.
-        # Use the system account record; HOME and other accounts are not lookup sources.
         if launcher.lstat().st_uid not in (uid, 0) or not os.access(launcher, os.X_OK):
             return None
         resolved = launcher.resolve(strict=True)
@@ -214,7 +204,7 @@ def find_codex():
         root = next((base for base in roots if base in resolved.parents), None)
         if root is None or not stat.S_ISREG(resolved.stat().st_mode):
             return None
-        parents = (home, launcher.parent.parent, launcher.parent,
+        parents = (home, *[p for p in launcher.parents if home in p.parents],
                    root, *[p for p in resolved.parents if root in p.parents])
         for path in (resolved, *set(parents)):
             info = path.lstat()
@@ -222,7 +212,6 @@ def find_codex():
                     (path != resolved and not stat.S_ISDIR(info.st_mode))):
                 return None
             if info.st_mode & 0o020:
-                # Some member workspaces use a writable private primary group.
                 group = grp.getgrgid(info.st_gid)
                 if (group.gr_name != user.pw_name or info.st_gid != user.pw_gid or
                         set(group.gr_mem) - {user.pw_name} or
@@ -231,6 +220,44 @@ def find_codex():
         return str(launcher)
     except (OSError, RuntimeError, KeyError):
         return None
+
+
+def find_codex():
+    client = shutil.which("codex")
+    if client or not sys.platform.startswith("linux"):
+        return client
+    import platform
+    import pwd
+    uid = os.getuid()
+    if uid == 0 or uid != os.geteuid():
+        return None
+    user = pwd.getpwuid(uid)
+    home = Path(user.pw_dir)
+    local = trusted_codex(home/".local/bin/codex",home,user)
+    if local:
+        return local
+    # VS Code Remote can supply Codex without putting it on the SSH shell's PATH.
+    # Inspect only this member's official extension directories, never a workspace or another account.
+    arch = {"x86_64": ("x64","x86_64"), "aarch64": ("arm64","aarch64")}.get(platform.machine().lower())
+    if arch is None:
+        return None
+    folder = home/".vscode-server/extensions"
+    pattern = re.compile(r"openai\.chatgpt-(\d{1,8}\.\d{1,8}\.\d{1,8})-linux-" + arch[0])
+    try:
+        choices = []
+        for path in folder.iterdir():
+            match = pattern.fullmatch(path.name)
+            if match:
+                choices.append((tuple(map(int,match.group(1).split("."))),path))
+    except OSError:
+        return None
+    for _, extension in sorted(choices,reverse=True):
+        binary = extension/"bin"/("linux-"+arch[1])/"codex"
+        if not binary.is_symlink():
+            candidate = trusted_codex(binary,home,user)
+            if candidate:
+                return candidate
+    return None
 
 
 def codex_record(client):
@@ -250,8 +277,10 @@ def configure_codex(client, old):
     return "added"
 
 
-def check_existing(old):
+def check_existing(old, *, required=False):
     if old is None:
+        if required:
+            raise ValueError("实际 Codex 未读回刚注册的 sounex MCP")
         return
     if not old.get("enabled", True):
         raise ValueError("当前同名 MCP 已由成员禁用，已保留此设置")
@@ -311,7 +340,7 @@ def main():
         install_skill(contents,release["sha256"],location)
         if client:
             result["codex_mcp"] = configure_codex(client,old)
-            check_existing(codex_record(client))
+            check_existing(codex_record(client), required=True)
         legacy = retire_old_skills(location.parent)
         if legacy:
             result["prior_skills"] = legacy

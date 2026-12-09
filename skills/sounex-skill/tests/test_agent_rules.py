@@ -120,6 +120,32 @@ class AgentRulesTests(unittest.TestCase):
             with self.assertRaises(rules.Conflict):self.apply()
             self.assertEqual(self.path.read_bytes(),raw)
 
+    def test_upgrade_existing_leaves_missing_and_unmanaged_targets_untouched(self):
+        for existing in (None,b'member content\r\n'):
+            if existing is not None:self.path.write_bytes(existing)
+            result=rules.maintain(self.root,'project',self.body,True,set(),True)
+            self.assertEqual(result['status'],'skipped')
+            self.assertEqual(self.path.read_bytes() if self.path.exists() else None,existing)
+
+    def test_registered_template_upgrade_preserves_manual_bytes_and_is_idempotent(self):
+        import hashlib
+        old=b'Old instructions\n';digest=hashlib.sha256(old.rstrip(b'\n')).hexdigest()
+        initial=rules.merge(b'member\r\n',old,'project')+b'after\n'
+        self.path.write_bytes(initial);self.path.chmod(0o640)
+        for apply,status in ((False,'updated'),(True,'updated'),(True,'unchanged')):
+            v=rules.maintain(self.root,'project',self.body,apply,{digest},True)
+            self.assertEqual(v['status'],status)
+            self.assertEqual(self.path.read_bytes(),rules.merge(initial,self.body,'project') if apply else initial)
+        self.assertEqual(self.path.stat().st_mode & 0o777,0o640)
+
+    def test_customized_block_is_protected_on_reconfigure_and_upgrade(self):
+        original=rules.merge(b'outside',b'member-edited instructions','project')
+        self.path.write_bytes(original)
+        for existing_only in (False,True):
+            v=rules.safe_result(self.root,'project',True,existing_only)
+            self.assertEqual((v['status'],v['reason']),('conflict','managed_block_edited'))
+            self.assertEqual(self.path.read_bytes(),original)
+
     def test_parallel_first_publication_and_update(self):
         for mode in ['create','update']:
             if mode=='update':self.body=b'Version 2\n'
@@ -158,6 +184,7 @@ class AgentRulesTests(unittest.TestCase):
         for path in (fixture/'references', fixture/'assets', project, release):
             path.mkdir(parents=True)
         (fixture/'assets/agents-project.md').write_bytes(self.body)
+        (fixture/'references/managed-rule-history.json').write_text(json.dumps({'schema_version':1,'sha256':{'project':[]}}))
         (release/'sounex-project.json').write_text('{"visibility":"team"}')
         (release/'.research-notebook.json').write_text('{"project_id":"registered"}')
         inventory = fixture/'references/project-rule-scope.json'
