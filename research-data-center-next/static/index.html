@@ -10,8 +10,10 @@
   <link rel="stylesheet" href="/platform-theme.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/sounex-assistant.css">
   <link rel="stylesheet" href="/dataset-hub.css">
   <script src="/workspace.js" defer></script>
+  <script src="/sounex-assistant.js" defer></script>
   <link rel="stylesheet" href="/papers/vendor/swiper/swiper-bundle.min.css">
   <link rel="stylesheet" href="/papers/frontier.css">
   <script src="/papers/vendor/swiper/swiper-bundle.min.js" defer></script>
@@ -97,6 +99,7 @@
           <p class="workbench-brand">守忆科技 · Sonic Lab</p>
           <h1 id="page-title">科研工作台</h1>
           <div class="workbench-actions">
+            <button id="sounex-open" class="sounex-open" type="button" aria-haspopup="dialog" aria-controls="sounex-dialog"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Sounex 小助手</button>
             <a class="workbench-primary" href="/progress/#daily">记录今日进展<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
             <a class="workbench-secondary" href="#data-platform" data-platform-link="data-platform">浏览数据、模型与评测基准</a>
           </div>
@@ -353,6 +356,28 @@
     <nav class="auth-module-links" aria-label="其他科研模块">
       <a href="/progress/#team">团队进度</a><a href="/papers/">文献管理</a>
     </nav>
+  </dialog>
+  <dialog id="sounex-dialog" class="sounex-dialog" aria-labelledby="sounex-title" aria-describedby="sounex-disclosure">
+    <header class="sounex-header">
+      <h2 id="sounex-title">Sounex 小助手</h2>
+      <button type="button" id="sounex-close" aria-label="关闭小助手"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="sounex-disclosure">服务器端 DeepSeek 会处理你的问题、对话上下文及相关的团队可见资料。请勿提交私密内容。</p>
+    <div class="sounex-scroll">
+      <div id="sounex-examples" aria-label="提问示例">
+        <button type="button">如何查找可用的数据集？</button>
+        <button type="button">在哪里查看团队近期进展？</button>
+      </div>
+      <div id="sounex-log" role="log" aria-label="对话记录" aria-live="polite"></div>
+    </div>
+    <form id="sounex-form">
+      <label class="sr-only" for="sounex-question">你的问题</label>
+      <textarea id="sounex-question" rows="2" maxlength="1000" placeholder="输入你的科研平台问题…" required></textarea>
+      <div class="sounex-send-row">
+        <span id="sounex-status" role="status"></span>
+        <button type="submit" id="sounex-send" disabled>发送<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </div>
+    </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <noscript><div class="noscript">此界面需要启用 JavaScript。也可直接访问 <a href="/api/export.json">JSON 台账</a> 或 <a href="/api/export.csv">CSV 台账</a>。</div></noscript>

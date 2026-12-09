@@ -38,7 +38,8 @@ class ReleaseTests(unittest.TestCase):
             with tarfile.open(archive, 'r:gz') as bundle:
                 names = set(bundle.getnames())
             self.assertTrue({
-                'tools/platform_mcp.py', 'tools/platform_mcp_progress.py',
+                'sounex_assistant.py', 'static/sounex-assistant.js', 'static/sounex-assistant.css',
+                'tools/team_updates.py', 'tools/platform_mcp.py', 'tools/platform_mcp_progress.py',
                 'tools/platform_mcp_http.py', 'tools/platform_mcp_source.py',
                 'tools/requirements-platform-mcp.txt',
             } <= names)

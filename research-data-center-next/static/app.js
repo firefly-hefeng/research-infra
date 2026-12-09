@@ -845,6 +845,7 @@
   }
 
   function showSessionRecovery() {
+    document.dispatchEvent(new Event("platform-session-expired"));
     if (!sessionRecovery) {
       sessionRecovery = document.createElement("section");
       sessionRecovery.className = "session-recovery";

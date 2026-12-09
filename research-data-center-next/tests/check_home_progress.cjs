@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const {chromium} = require(process.env.RESEARCH_PLAYWRIGHT_MODULE || 'playwright');
+const checkAssistant = require('./sounex_assistant_ui.cjs');
 
 const staticRoot = path.resolve(__dirname, '../static');
 const paperId = 'a'.repeat(64);
@@ -122,6 +123,7 @@ async function main() {
       const activityBefore=count(activityEndpoint);
       const papersBefore=count('/papers/api/home'),digestBefore=count('/progress/api/progress-digest');
       await page.goto(base+'/');
+      await checkAssistant(page);
       assert.equal(await page.getByRole('link',{name:'看前沿',exact:true}).getAttribute('href'),'#papers/frontier');
       assert.equal(await page.locator('#workbench-carousel').count(),0);
       const frontier=page.locator('#home-frontier');
@@ -198,6 +200,7 @@ async function main() {
       data.paper401='feishu_login_required';
       await refresh();
       await page.locator('.session-recovery').waitFor();
+      assert.equal(await page.locator('#sounex-log').textContent(),'','expired gateway login clears the conversation');
       assert.equal(await page.locator('.home-module-content a').count(),0,'expired gateway login clears all previous private card data');
       await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
       assert.equal(await teamHero.textContent(),'登录后查看。');

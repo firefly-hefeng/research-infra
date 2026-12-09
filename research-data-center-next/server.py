@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from progress_proxy import proxy_progress
+import sounex_assistant
 from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
@@ -255,6 +256,16 @@ def openapi_document(auth_enabled: bool = False) -> dict:
     response = lambda schema: {"200": {"description": "Success", "content": {"application/json": {"schema": schema}}},
                                "400": {"description": "Invalid query"}, "503": {"description": "Catalog unavailable"}}
     paths = {
+        '/api/sounex-assistant': {'post': {
+            'summary': '用 DeepSeek 根据成员可见平台资料回答问题并返回来源',
+            'requestBody': {'required': True, 'content': {'application/json': {'schema': {
+                'type': 'object', 'required': ['question'], 'properties': {
+                    'question': {'type': 'string', 'minLength': 1, 'maxLength': 1000},
+                    'history': {'type': 'array', 'maxItems': 6, 'items': {'type': 'object',
+                        'required': ['role', 'content'], 'properties': {
+                            'role': {'enum': ['user','assistant']}, 'content': {'type':'string','maxLength':1000}}}}}}}}},
+            'responses': response({'type': 'object', 'required': ['answer','sources'], 'properties': {
+                'answer': {'type':'string'}, 'sources': {'type':'array','items':{'type':'object'}}}})}},
         '/api/platform/storage': {'get': {'summary': 'Read registered directory snapshots; never scans disks',
             'parameters': [{'name':key,'in':'query','schema':{'type':'string'}} for key in ('root','relative','page','sort','q')],
             'responses': response({'type':'object'})}},
@@ -748,6 +759,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if self.path == '/api/sounex-assistant':
+            return sounex_assistant.handle(self)
         if self.path == '/api/platform/storage/scan':
             return self._storage_scan()
         if urlsplit(self.path).path == "/progress" or urlsplit(self.path).path.startswith("/progress/"):

@@ -8,6 +8,14 @@
 
 该模块提供统一首页、分类资料浏览、服务器状态、研究成果和文书阅读。六个一级入口由门户导航管理，见[工作区地址表](../docs/design/README.md#运行架构与数据责任)。`static/workspace-navigation.js` 在浏览器里同步进度、实验记录本和文献的地址。业务请求分别发往原有服务。
 
+## 首页 Sounex 小助手
+
+成员在首页点击 **Sounex 小助手** 提问或追问。后端从成员可查的资料卡、项目上下文、运行规范、文献推荐、团队动态和算力快照取证，再由 DeepSeek 回答。回答下方列出本次查询的站内来源。带原件权限的飞书条目只使用平台已发布的题录。资料卡的共享路径表示登记位置，成员访问原件仍需源数据方授权。
+
+同源接口为 `POST /api/sounex-assistant`。请求示例为 `{"question":"ADBench 的版本号和核心数据协议编号是什么？","history":[]}`。响应包含 `answer` 和 `sources`（每项含 `title`、`url`）。问题最多 1000 字，可带最近三轮对话。对话保存在当前页面内存中，发送时 DeepSeek 会处理问题、随请求提交的历史和选中的平台资料。请勿粘贴受限原件或凭据。
+
+部署时随门户安装 `sounex_assistant.py`、当前发行版的 `tools/platform_mcp*.py` 和同名的前端 JS、CSS。模型密钥由门户服务端的受保护配置项 `SOUNEX_ASSISTANT_API_KEY` 提供，也支持 `DEEPSEEK_API_KEY`。默认模型是 `deepseek-flash`，可用 `SOUNEX_ASSISTANT_MODEL` 调整。门户沿用外层飞书登录与已有回环访问方式。模型或知识来源不可用时，接口返回可重试的错误提示。
+
 ## 本地运行
 
 ```sh

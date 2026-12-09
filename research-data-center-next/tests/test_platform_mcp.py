@@ -16,6 +16,7 @@ PAPER = "a" * 64
 OTHER_PAPER = "b" * 64
 EXPERIMENT = "c" * 32
 DIRECT_PATHS = {
+    "home_updates": "/api/home/team-updates",
     "asset": "/api/platform/library/{identity}",
     "project_index": "/api/team/project-cards/context-index",
     "project": "/api/team/project-cards/{identity}/context",
