@@ -21,7 +21,7 @@
 
 ## 逐页核实项目证据
 
-目录用 `project_context(query=关键词,offset=0,limit=20)`，按 `count` 核对候选项目稳定 ID。在每页保持相同查询，跟随 `next_offset` 直到空值，`revision` 改变则从首页重读。零命中只说明这次查询没有匹配项。查看单卡时改传 `project_id`，不带 `query`。单卡的 `data.counts` 是**分类型总数**，相同的 offset/limit 分别作用于各类型。有些数组已空时其他类型仍可能有下一页。核实完整历史时，累加各数组实际条数，与各自的 `counts` 对账；同时核对 `revision` 及返回的 `activity_revision`、`mlflow_revision`。单页摘要不等于全卡历史。
+目录用 `project_context(query=关键词,offset=0,limit=20)`，按 `count` 核对候选项目稳定 ID。在每页保持相同查询，跟随 `next_offset` 直到空值，`revision` 改变则从首页重读。零命中只说明这次查询没有匹配项。候选行的 `matched_fields` 说明命中的字段，`context_url` 指向对应详情；以成员账号搜索时可检查 `data.resolved_member`，成员进展中的映射记录在 `data.member_resolution`。方向查询按来源读取 `data.methods.candidates`、`data.directions.candidates` 或 `data.digest.candidates`，将所选 ID 传回同一工具查看对应 `directions` 或 `record`。查看单卡时改传 `project_id`，不带 `query`。单卡的 `data.counts` 是**分类型总数**，相同的 offset/limit 分别作用于各类型。有些数组已空时其他类型仍可能有下一页。核实完整历史时，累加各数组实际条数，与各自的 `counts` 对账；同时核对 `revision` 及返回的 `activity_revision`、`mlflow_revision`。单页摘要不等于全卡历史。
 
 | 单卡可能返回的证据 | 使用方式 |
 | --- | --- |
