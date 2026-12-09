@@ -260,6 +260,20 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(verify({},False)[0]['probes']['evidence_bundle'],'failed')
         got,calls=verify({'enabled_tools':['platform_overview']});self.assertEqual(calls,['platform_overview'])
 
+    def test_joint_release_needs_only_its_declared_base_and_preserves_parallel_edits(self):
+        import compose_evidence_release as composed
+        ancestor=b'alpha\nmiddle\nomega\n'
+        active=ancestor.replace(b'alpha',b'active')
+        ours=ancestor.replace(b'omega',b'evidence')
+        self.assertEqual(composed.merge(ancestor,ours,active),b'active\nmiddle\nevidence\n')
+        with self.assertRaisesRegex(ValueError,'Overlapping'):
+            composed.merge(ancestor,ancestor.replace(b'alpha',b'evidence'),active)
+        with tempfile.TemporaryDirectory() as td:
+            base=Path(td)/'different.zip';base.write_bytes(b'wrong base')
+            with self.assertRaisesRegex(ValueError,'approved'):
+                composed.build(base,Path(td)/'output.zip','0'*40)
+            self.assertFalse((Path(td)/'output.zip').exists())
+
     def test_readiness_distinguishes_service_client_file_and_model(self):
         tools=set(configure.MEMBER_TOOLS);probes=dict(platform_overview='ok',research_brief='ok',evidence_bundle='ok')
         def report(policy,**kw):return configure.capability_report(tools,policy,probes,**kw)

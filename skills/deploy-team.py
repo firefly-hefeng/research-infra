@@ -172,7 +172,7 @@ def deploy(archive, expected, apply=False):
     install.shared_links(skel,root,names,CLIENTS,True)
     result=dict(version=manifest['version'],sha256=expected,root=str(root),
                 accounts=[u.pw_name for u in users],clients=CLIENTS,skills=names,
-                links_per_account=33,skel=True,applied=apply)
+                links_per_account=len(names)*len(CLIENTS),skel=True,applied=apply)
     if not apply:return result
     base.mkdir(mode=0o755,parents=True,exist_ok=True)
     lock=base/('.'+product+'-deploy.lock')

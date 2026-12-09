@@ -83,7 +83,7 @@ def package(archive, expected):
         raise ValueError('不支持的 Skill 包')
     names = [product] + [s['skill'] for s in manifest['stages']]
     import re
-    if len(names)!=11 or len(set(names))!=11 or any(not re.fullmatch('[a-z][a-z0-9-]+',n) for n in names):
+    if len(names) not in {11, 13} or len(set(names))!=len(names) or any(not re.fullmatch('[a-z][a-z0-9-]+',n) for n in names):
         raise ValueError('阶段名称或数量无效')
     for name in names:
         key = 'SKILL.md' if name==product else 'stages/'+name+'/SKILL.md'

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "sounex-skill",
-  "version": "2026.12.09.4",
+  "version": "2026.12.09.5-dev",
   "policy_revision": "2026-12-07",
   "policy_source": "docs/guides/research-workflow.md",
   "ingestion_protocol_source": "research-data-center-next/docs/incoming-guide.md",
