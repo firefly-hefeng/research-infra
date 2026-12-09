@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 510 274">
+  <!-- Generator: Adobe Illustrator 30.8.2, SVG Export Plug-In . SVG Version: 2.1.4 Build 7)  -->
+  <g id="Title">
+    <g id="Title_and_scope">
+      <rect width="510" height="274" style="fill: #fff;"/>
+      <text transform="translate(17 22.766)" style="fill: #142e3b; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 16px; font-weight: 700;"><tspan x="0" y="0">研究证据要核对到哪一层？</tspan></text>
+      <text transform="translate(17 38.945)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 8.1px;"><tspan x="0" y="0">同一项评分结果，有三种不同的依据：目录登记、文件实读、历史执行。</tspan></text>
+    </g>
+  </g>
+  <g id="A_-_Published_evidence">
+    <g id="A_-_Published_evidence_labels">
+      <rect x="17" y="54" width="16" height="16" style="fill: #285b80;"/>
+      <text transform="translate(21 63.004)" style="fill: #fff; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 10px; font-weight: 700;"><tspan x="0" y="0">A</tspan></text>
+      <text transform="translate(39 62.722)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 11.3px; font-weight: 700;"><tspan x="0" y="0">团队公开查询</tspan></text>
+      <text transform="translate(39 75.603)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.7px;"><tspan x="0" y="0">从研究目的取得候选，再按用途查看已有登记。此处不读取成员文件。</tspan></text>
+      <line x1="162" y1="109" x2="177" y2="109" style="fill: none; stroke: #285b80; stroke-miterlimit: 10;"/>
+      <polyline points="172 106 177 109 172 112" style="fill: none; stroke: #285b80; stroke-miterlimit: 10;"/>
+      <line x1="332" y1="109" x2="347" y2="109" style="fill: none; stroke: #285b80; stroke-miterlimit: 10;"/>
+      <polyline points="342 106 347 109 342 112" style="fill: none; stroke: #285b80; stroke-miterlimit: 10;"/>
+    </g>
+    <g id="_方向摘要" data-name="方向摘要">
+      <rect x="17" y="85" width="136" height="48" style="fill: #eff4f8; stroke: #b4c0c3; stroke-miterlimit: 10; stroke-width: .6px;"/>
+      <text transform="translate(24 96.743)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 9px; font-weight: 700;"><tspan x="0" y="0">方向摘要</tspan></text>
+      <text transform="translate(24 110.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">数据、模型、Bench、项目</tspan></text>
+      <text transform="translate(24 122.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">命中数、缺项与分页</tspan></text>
+    </g>
+    <g id="_按_ID_批量取证" data-name="按_ID_批量取证">
+      <rect x="187" y="85" width="136" height="48" style="fill: #eff4f8; stroke: #b4c0c3; stroke-miterlimit: 10; stroke-width: .6px;"/>
+      <text transform="translate(194 96.743)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 9px; font-weight: 700;"><tspan x="0" y="0">按 ID 批量取证</tspan></text>
+      <text transform="translate(194 110.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">只选规格、位置或运行等分节</tspan></text>
+      <text transform="translate(194 122.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">保留来源和截断状态</tspan></text>
+    </g>
+    <g id="_定位原件" data-name="定位原件">
+      <rect x="357" y="85" width="136" height="48" style="fill: #eff4f8; stroke: #b4c0c3; stroke-miterlimit: 10; stroke-width: .6px;"/>
+      <text transform="translate(364 96.743)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 9px; font-weight: 700;"><tspan x="0" y="0">定位原件</tspan></text>
+      <text transform="translate(364 110.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">节点、正式目录或历史位置</tspan></text>
+      <text transform="translate(364 122.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">卡片不能证明本人可读</tspan></text>
+    </g>
+  </g>
+  <g id="B_-_Member_verification">
+    <g id="B_-_Member_verification_labels">
+      <rect x="17" y="146" width="16" height="16" style="fill: #24674f;"/>
+      <text transform="translate(21 155.004)" style="fill: #fff; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 10px; font-weight: 700;"><tspan x="0" y="0">B</tspan></text>
+      <text transform="translate(39 154.722)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 11.3px; font-weight: 700;"><tspan x="0" y="0">本人账号核验</tspan></text>
+      <text transform="translate(39 167.603)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.7px;"><tspan x="0" y="0">沿已知位置在正确节点核对原件。仅有 MCP 连接时，应明确原件尚未读取。</tspan></text>
+      <line x1="162" y1="201" x2="177" y2="201" style="fill: none; stroke: #24674f; stroke-miterlimit: 10;"/>
+      <polyline points="172 198 177 201 172 204" style="fill: none; stroke: #24674f; stroke-miterlimit: 10;"/>
+      <line x1="332" y1="201" x2="347" y2="201" style="fill: none; stroke: #24674f; stroke-miterlimit: 10;"/>
+      <polyline points="342 198 347 201 342 204" style="fill: none; stroke: #24674f; stroke-miterlimit: 10;"/>
+    </g>
+    <g id="_固定评测版本" data-name="固定评测版本">
+      <rect x="17" y="177" width="136" height="48" style="fill: #eef5f1; stroke: #b4c0c3; stroke-miterlimit: 10; stroke-width: .6px;"/>
+      <text transform="translate(24 188.743)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 9px; font-weight: 700;"><tspan x="0" y="0">固定评测版本</tspan></text>
+      <text transform="translate(24 202.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">读 README、协议和配置</tspan></text>
+      <text transform="translate(24 214.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">确认评价单位和指标定义</tspan></text>
+    </g>
+    <g id="_核对代码行" data-name="核对代码行">
+      <rect x="187" y="177" width="136" height="48" style="fill: #eef5f1; stroke: #b4c0c3; stroke-miterlimit: 10; stroke-width: .6px;"/>
+      <text transform="translate(194 188.743)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 9px; font-weight: 700;"><tspan x="0" y="0">核对代码行</tspan></text>
+      <text transform="translate(194 202.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">只读相关源文件及行号</tspan></text>
+      <text transform="translate(194 214.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">记录版本与文件 SHA-256</tspan></text>
+    </g>
+    <g id="_关联一次_Run" data-name="关联一次_Run">
+      <rect x="357" y="177" width="136" height="48" style="fill: #eef5f1; stroke: #b4c0c3; stroke-miterlimit: 10; stroke-width: .6px;"/>
+      <text transform="translate(364 188.743)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 9px; font-weight: 700;"><tspan x="0" y="0">关联一次 Run</tspan></text>
+      <text transform="translate(364 202.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">比对实验本内记录的指纹</tspan></text>
+      <text transform="translate(364 214.388)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 7.45px;"><tspan x="0" y="0">未记录则历史关联未证</tspan></text>
+    </g>
+  </g>
+  <g id="Decision">
+    <g id="Evidence_decision">
+      <line x1="17" y1="240" x2="493" y2="240" style="fill: none; stroke: #94a9ad; stroke-miterlimit: 10; stroke-width: .55px;"/>
+      <text transform="translate(17 254.312)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 8.5px; font-weight: 700;"><tspan x="0" y="0">已读代码</tspan></text>
+      <text transform="translate(72 254.288)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 8.5px;"><tspan x="0" y="0">能解释当前实现的计算方法</tspan></text>
+      <text transform="translate(214 254.312)" style="fill: #243f4e; font-family: MicrosoftYaHei-Bold, &apos;Microsoft YaHei&apos;; font-size: 8.5px; font-weight: 700;"><tspan x="0" y="0">已核对运行指纹</tspan></text>
+      <text transform="translate(301 254.288)" style="fill: #243f4e; font-family: MicrosoftYaHei, &apos;Microsoft YaHei&apos;; font-size: 8.5px;"><tspan x="0" y="0">才可关联到该次运行的实现</tspan></text>
+    </g>
+  </g>
+</svg>

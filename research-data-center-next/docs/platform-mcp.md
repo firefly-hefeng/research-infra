@@ -5,6 +5,7 @@
 | 查询 | 返回 |
 | --- | --- |
 | `research_brief(query="研究主题词")` | 分别查看数据、模型、Bench 和团队项目的匹配数、少量候选、缺项与详情入口。 |
+| `evidence_bundle(kind="asset",ids=[已选ID],sections=["specification","locations"])` | 批量读已选择的资源或项目，核对研究字段、访问位置、来源和缺失。 |
 | `platform_overview()` | 三类资产计数、规范地址及中心工具名。 |
 | `asset_catalog(kind="bench", query="ADBench")` | 团队公开资源摘要；用返回的 asset_id 单独查详情。 |
 | `asset_catalog(kind="dataset", limit=50, offset=0)` | 查看完整清单时按同一 `revision` 逐页跟随 `next_offset`，到空值结束并与 `total` 对账；版本变化时重读该库。详情只传 `asset_id`。 |
@@ -14,7 +15,23 @@
 
 
 
-统一 MCP 地址为 `http://127.0.0.1:8772/mcp`。服务器上的成员和 Agent 可调用十六个只读工具。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
+统一 MCP 地址为 `http://127.0.0.1:8772/mcp`。服务器上的成员和 Agent 可调用十七个只读工具。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
+
+## 从定向清单追到原件或运行
+
+调用 `evidence_bundle(kind, ids, sections, limit)`。先从搜索取得稳定编号，然后按同一种类提交 1–8 个 ID。保持输入顺序并去重。资产共享一次公开目录读取；项目逐个查询已发布的项目上下文。默认返回 `overview` 和 `locations`，单节的 `limit` 为 1–10，默认 5。
+
+| 分节 | 资产 | 项目 |
+| --- | --- | --- |
+| `overview` | 标题、用途、数量、观测时间与版本 | 稳定编号、研究问题、阶段和进展 |
+| `specification` | 公开卡实际登记的模态、标签、划分、指标、架构、许可及局限 | 已有方法、结论、局限与下一步 |
+| `locations` | 单独标出登记资产根和历史抽查位置，含节点或共享范围、版本、来源、观测时间及是否需成员实读 | 公共项目卡未发布根目录时返回 `not_published`，由本人服务器上的项目绑定核对 |
+| `evidence` | 卡片依据、已登记版本、格式及存储抽查状态 | 分别给出实验、结果、指标与观测的来源页和计数 |
+| `runs` | 不适用 | 已归档的团队 Run ID、指标与对应实验本链接。没有团队归档索引时标明未知 |
+
+`data.requested/unique/returned` 分别为输入数、去重数与实际找到且能投影的记录数。每项有自己的 `status`、`source`、`sections` 和指向完整记录的 `detail`。项目还有来源提供的修订及下一页。每个分节的紧凑 UTF-8 JSON 上限为 6 KiB。超过上限优先缩短该节的集合或字段，保留 `size_truncated`、原计数及详情入口；整个 MCP 还含外层元数据与 SDK 的双重表示。分节的 `fields` 只返回已有信息，`missing_fields` 与 `clipped_or_withheld_fields` 记录字段缺失或缩短。集合的 `total/truncated` 说明覆盖；原始详情可通过 `detail` 或 `next_page` 读取。 `projection_revision` 校验本次选择并返回的字段，不是文件摘要、代码提交或全库快照。未命中、未发布、读取受限、暂不可用分别报告。当前代码是否等于历史 Run 使用的代码，须按那次实验本登记的提交或文件摘要核对。
+
+`locations.items[].role=asset_root` 是正式三库的单项根目录；`observed_location` 只保留历史抽查中可公开的定位。两者都不能作为可用许可或当前账号可读的证明。缺少结构化根时不会根据名称、项目文字或某个媒体文件反推。用服务器本人账号和适用版本读取公开说明、协议与代码。原件、执行命令与私人项目文件不经过共用查询服务。
 
 ## 从研究目标开始
 

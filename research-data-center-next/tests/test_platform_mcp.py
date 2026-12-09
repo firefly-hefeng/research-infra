@@ -249,6 +249,7 @@ class PlatformToolsTest(unittest.TestCase):
     def test_every_tool_uses_the_envelope_and_preserves_public_expansions(self):
         results = {
             "research_brief": self.api.research_brief("unit"),
+            "evidence_bundle": self.api.evidence_bundle("asset", ["absent"]),
             "platform_overview": self.api.platform_overview(), "asset_catalog": self.api.asset_catalog(kind="bench"),
             "project_context": self.api.project_context("AD-S20"), "member_reports": self.api.member_reports("2026-W50"),
             "literature_digest": self.api.literature_digest(),

@@ -173,7 +173,28 @@ def rpc(send, ident, method, params):
     return result["result"]
 
 
-def verify_connection():
+MEMBER_TOOLS = ("platform_overview", "research_brief", "asset_catalog", "evidence_bundle", "project_context", "member_reports", "workspace_documents")
+
+
+def tool_allowed(client, name):
+    allow = client.get("enabled_tools")
+    return (client.get("enabled", True) and (allow is None or name in allow)
+            and name not in (client.get("disabled_tools") or ()))
+
+
+def capability_report(names, client, probes, *, registered=True):
+    result = {}
+    for tool in MEMBER_TOOLS:
+        enabled = tool_allowed(client, tool) if isinstance(client,dict) else None
+        result[tool] = {"server_advertised": tool in names, "client_allowed": enabled,
+                        "service_probe": probes.get(tool, "not_run")}
+    healthy = all(v["server_advertised"] and v["client_allowed"] is True for v in result.values())
+    checked = all(probes.get(k)=="ok" for k in ("platform_overview","research_brief","evidence_bundle"))
+    return {"status": ("client_unverified" if not registered else "ready" if healthy and checked else "degraded"),
+            "tools": result, "model_connectivity": "not_tested", "filesystem_access": "per_file_member_check"}
+
+
+def verify_connection(client_policy=None):
     send = http_messages(LOOPBACK)
     initialized = rpc(send,1,"initialize",{"protocolVersion":"2025-03-26","capabilities":{},
                       "clientInfo":{"name":"sounex-configure","version":"1"}})
@@ -182,13 +203,35 @@ def verify_connection():
     names = {tool["name"] for tool in listed["tools"]}
     if not {"platform_overview", "asset_catalog", "project_context", "member_reports"} <= names:
         raise ValueError("所选地址未提供预期的 Sounex 工具")
-    overview = rpc(send,3,"tools/call",{"name":"platform_overview","arguments":{}})
-    if overview.get("isError"):
-        raise ValueError("平台概览未能读取")
-    value = overview.get("structuredContent") or json.loads(overview["content"][0]["text"])
+    def query(ident,name,args):
+        reply=rpc(send,ident,"tools/call",{"name":name,"arguments":args})
+        if reply.get("isError"): raise ValueError(f"{name} 未能读取")
+        return reply.get("structuredContent") or json.loads(reply["content"][0]["text"])
+    value=query(3,"platform_overview",{})
     if value.get("status") != "ok" or not isinstance(value.get("data", {}).get("counts"), dict):
         raise ValueError("平台概览缺少可核验的三库统计")
-    return {"protocol":initialized["protocolVersion"], "tools":len(names), "overview":value["data"]["counts"]}
+    probes={"platform_overview":"ok"}
+    sample=None
+    if "research_brief" in names and tool_allowed(client_policy or {},"research_brief"):
+        try:
+            brief=query(4,"research_brief",{"query":"语音","limit":1})
+            coverage=brief["data"]["coverage"]
+            if not {"dataset","model","bench","project"} <= coverage.keys():raise ValueError("coverage")
+            probes["research_brief"]="ok" if brief.get("status")=="ok" else "partial"
+            sample=next((i["id"] for k in ("dataset","model","bench") for i in coverage[k]["items"]
+                         if isinstance(i.get("id"),str)),None)
+        except (ValueError,KeyError,TypeError,IndexError,OSError):probes["research_brief"]="failed"
+    if "evidence_bundle" in names and tool_allowed(client_policy or {},"evidence_bundle"):
+        if sample is None:probes["evidence_bundle"]="no_sample"
+        else:
+            try:
+                batch=query(5,"evidence_bundle",{"kind":"asset","ids":[sample],"sections":["locations"]})
+                item=next((i for i in batch["data"]["items"] if i.get("id")==sample),{})
+                probes["evidence_bundle"]=("ok" if item.get("status") in ("ok","partial","found") and
+                                         isinstance(item.get("sections",{}).get("locations"),dict) else "failed")
+            except (ValueError,KeyError,TypeError,IndexError,OSError):probes["evidence_bundle"]="failed"
+    return {"protocol":initialized["protocolVersion"], "tools":len(names), "overview":value["data"]["counts"],
+            "advertised":sorted(names),"probes":probes}
 
 
 def trusted_codex(launcher, home, user):
@@ -329,7 +372,7 @@ def main():
     contents, manifest, _ = package(archive,release["sha256"])
     if manifest["name"] != PRODUCT or manifest["version"] != release["version"]:
         raise ValueError("发行说明与 sounex-skill 正式包的名称或版本不一致")
-    verified = verify_connection()
+    verified = verify_connection(old)
     location = (args.skills_dir or home/"skills").expanduser()/PRODUCT
     result = {"node":node,"version":manifest["version"],"sha256":release["sha256"],"skill":str(location),"verified":verified}
     with setup_lock(location.parent):
@@ -340,13 +383,16 @@ def main():
         install_skill(contents,release["sha256"],location)
         if client:
             result["codex_mcp"] = configure_codex(client,old)
-            check_existing(codex_record(client), required=True)
+            registered = codex_record(client)
+            check_existing(registered, required=True)
         legacy = retire_old_skills(location.parent)
         if legacy:
             result["prior_skills"] = legacy
         result["agent_rules"] = configure_rules(
             location, home if client else None, cwd, project_root=project_root,
             excluded_roots=(*excluded_roots, location.absolute()))
+    result["capabilities"] = capability_report(verified.get("advertised",[]), registered if client else None,
+                                               verified.get("probes",{}),registered=bool(client))
     if not client:
         result["mcp"] = {"url": LOOPBACK}
     print(json.dumps(result,ensure_ascii=False))
