@@ -40,11 +40,9 @@ class AgentAccessTests(unittest.TestCase):
         self.assertEqual(mcp['bind'],'127.0.0.1:8772')
         self.assertEqual(mcp['transport'],'streamable_http')
         self.assertEqual(mcp['guide'],'/docs/platform-mcp.md')
-        self.assertEqual(len(mcp['tools']),10)
-        self.assertEqual(set(mcp['tools']),{
-            'team_progress','member_progress','direction_progress','direction_methods',
-            'data_storage','compute_resources','workspace_documents','paper_catalog',
-            'paper_graph','research_experiments'})
+        from tools.platform_mcp import TOOL_NAMES
+        self.assertEqual(set(mcp['tools']),TOOL_NAMES)
+        self.assertIn('research_brief',mcp['tools'])
         self.assertTrue(mcp['read_only'])
         self.assertNotIn('mcp_oauth_bearer',contract['access'])
         self.assertEqual(openapi_document()['externalDocs']['url'],'/docs/agent-guide.md')

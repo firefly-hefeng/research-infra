@@ -16,6 +16,7 @@ from tools.platform_mcp import TOOL_NAMES
 HAS_SDK = importlib.util.find_spec("mcp") is not None
 HAS_UVICORN = importlib.util.find_spec("uvicorn") is not None
 CALLS = {
+    "research_brief": {"query": "unit"},
     "platform_overview": {}, "asset_catalog": {"kind": "bench"}, "project_context": {"project_id": "AD-S20"},
     "member_reports": {"week": "2026-W50"}, "literature_digest": {},
     "team_progress": {},
@@ -41,7 +42,7 @@ async def exercise_official_client(test, url, http_client=None):
             test.assertEqual(hello.serverInfo.name, "research-platform")
             tools = (await client.list_tools()).tools
             test.assertEqual({tool.name for tool in tools}, TOOL_NAMES)
-            test.assertEqual(len(tools), 15)
+            test.assertEqual(len(tools), 16)
             for tool in tools:
                 test.assertTrue(tool.annotations.readOnlyHint)
                 test.assertFalse(tool.annotations.destructiveHint)

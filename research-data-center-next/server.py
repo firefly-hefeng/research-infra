@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from progress_proxy import proxy_progress
 import sounex_assistant
+from tools.platform_mcp import TOOL_NAMES
 from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
@@ -209,9 +210,7 @@ def agent_manifest(auth_enabled: bool = False) -> dict:
             "bind": "127.0.0.1:8772",
             "authentication": "none; authorized server or SSH-forwarded loopback only",
             "transport": "streamable_http",
-            "tools": ["team_progress", "member_progress", "direction_progress", "direction_methods",
-                      "data_storage", "compute_resources", "workspace_documents", "paper_catalog",
-                      "paper_graph", "research_experiments"],
+            "tools": sorted(TOOL_NAMES),
             "read_only": True,
             "boundary": "Team-shared read-only progress, data/storage, compute, documents, papers and experiment records through fixed loopback APIs; no writes, original-file downloads or experiment execution.",
             "guide": "/docs/platform-mcp.md",

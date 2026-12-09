@@ -4,6 +4,7 @@
 
 | 查询 | 返回 |
 | --- | --- |
+| `research_brief(query="研究主题词")` | 分别查看数据、模型、Bench 和团队项目的匹配数、少量候选、缺项与详情入口。 |
 | `platform_overview()` | 三类资产计数、规范地址及中心工具名。 |
 | `asset_catalog(kind="bench", query="ADBench")` | 团队公开资源摘要；用返回的 asset_id 单独查详情。 |
 | `asset_catalog(kind="dataset", limit=50, offset=0)` | 查看完整清单时按同一 `revision` 逐页跟随 `next_offset`，到空值结束并与 `total` 对账；版本变化时重读该库。详情只传 `asset_id`。 |
@@ -13,7 +14,15 @@
 
 
 
-统一 MCP 地址：`http://127.0.0.1:8772/mcp`。它向服务器上的成员和 Agent 提供十五个只读工具，不需要 OAuth、token、飞书授权页或 stdio 配置。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
+统一 MCP 地址为 `http://127.0.0.1:8772/mcp`。服务器上的成员和 Agent 可调用十六个只读工具。完整设计与扩充规则见[回环设计合同](mcp-loopback-design.md)。
+
+## 从研究目标开始
+
+先由成员或 Agent 从目标中选一个短主题词，调用 `research_brief(query, limit=2)`。若要单独寻找某类素材，可覆盖 `dataset_query`、`model_query`、`bench_query` 或 `project_query`。每类显示 1–3 条。平台读取一次公开三库目录和一页团队项目索引，各栏独立检索。
+
+查看 `data.coverage` 的四栏。`status=empty` 表示这次检索词匹配 0 条，`unavailable` 表示来源不可用、总数未知。`truncated=true` 时可执行 `next.tool` 和 `next.arguments` 续查。需要论证方法或引用结果时，执行候选的 `detail.tool` 和 `detail.arguments`，按对应工具的版本及证据规则核查。
+
+资产的 `license.status=recorded` 表示该卡有许可文字，`statement` 保留登记措辞。实际用途和个人授权须按完整许可核对。`missing_fields` 列出卡片缺少的结构化字段，`clipped_fields` 标明摘要中缩短的内容。项目摘要只列目录证据和状态，实验结果与 Run 须读单项目上下文。多个中心同时命中某个词只表示关键词相关，项目使用的模型、数据和 Bench 需有独立依据。
 
 ## 成员接入
 

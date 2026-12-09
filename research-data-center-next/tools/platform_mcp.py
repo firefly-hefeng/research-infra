@@ -10,17 +10,19 @@ try:
         EXPERIMENT_ID, PATHS, REGISTRY_ID, NotFound, PlatformSource, Unavailable,
     )
     from .platform_mcp_progress import ProgressTools, search_terms
+    from .platform_mcp_brief import build as build_brief, matching_assets
 except ImportError:
     from platform_mcp_source import (
         EXPERIMENT_ID, PATHS, REGISTRY_ID, NotFound, PlatformSource, Unavailable,
     )
     from platform_mcp_progress import ProgressTools, search_terms
+    from platform_mcp_brief import build as build_brief, matching_assets
 
 
 PAPER_ID = re.compile(r"[0-9a-f]{64}", re.ASCII)
 TOOL_NAMES = {
     "team_progress", "member_progress", "direction_progress", "direction_methods",
-    "platform_overview", "asset_catalog", "project_context", "member_reports", "literature_digest",
+    "platform_overview", "research_brief", "asset_catalog", "project_context", "member_reports", "literature_digest",
     "data_storage", "compute_resources", "workspace_documents", "paper_catalog",
     "paper_graph", "research_experiments",
 }
@@ -146,6 +148,16 @@ class PlatformTools:
         })
         return snapshot
 
+    def research_brief(self, query, limit=2, dataset_query="", model_query="", bench_query="", project_query=""):
+        query = _query(query)
+        if not query:
+            raise ValueError("请提供从研究目标选取的主题词或资源名称。")
+        limit = _limit(limit, 3)
+        queries = {kind: _query(value) or query for kind, value in (
+            ("dataset", dataset_query), ("model", model_query), ("bench", bench_query), ("project", project_query))}
+        coverage, reads, issues = build_brief(self.source, self.project_context, queries, limit)
+        return envelope({"query": query, "coverage": coverage}, reads, issues)
+
     def asset_catalog(self, kind="", query="", asset_id="", limit=12, offset=0):
         if kind not in ("", "dataset", "model", "bench"):
             raise ValueError("kind 仅允许 dataset、model 或 bench。")
@@ -165,16 +177,7 @@ class PlatformTools:
         rows = _rows(raw, "items")
         if len(terms) > 1:
             # All aliases must see one edition of the published directory.
-            hits = {}
-            for row in rows:
-                text = " ".join(_strings([row.get(k) for k in ("id", "title", "summary", "aliases", "use_cases")]))
-                metadata = (row.get("card") or {}).get("metadata") or {}
-                tasks = metadata.get("tasks")
-                corpus = (text + " " + " ".join(_strings(tasks))).casefold()
-                ident = row.get("id") or row.get("registry_id")
-                if ident and any(term.casefold() in corpus for term in terms):
-                    hits.setdefault(ident, row)
-            rows = list(hits.values())
+            rows = matching_assets(rows, "", query)
         keys = ("id", "kind", "title", "summary", "version", "updated_at")
         end = offset + limit
         ids = [row.get("id", row.get("registry_id")) for row in rows]
@@ -355,6 +358,12 @@ def create_server(source=None, **transport_settings):
     async def platform_overview() -> dict[str, object]:
         """获取三库数量、三份入库规范和各中心查询入口。"""
         return await to_thread.run_sync(api.platform_overview)
+
+    @server.tool(annotations=readonly)
+    async def research_brief(query: str, limit: int = 2, dataset_query: str = "", model_query: str = "",
+                             bench_query: str = "", project_query: str = "") -> dict[str, object]:
+        """用研究主题词首次查询数据、模型、Bench、项目摘要。可为各库单给关键词；每类1–3条，按返回的稳定ID和调用提示取证。"""
+        return await to_thread.run_sync(api.research_brief, query, limit, dataset_query, model_query, bench_query, project_query)
 
     @server.tool(annotations=readonly)
     async def asset_catalog(kind: str = "", query: str = "", asset_id: str = "", limit: int = 12, offset: int = 0) -> dict[str, object]:

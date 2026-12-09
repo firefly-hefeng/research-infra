@@ -65,7 +65,7 @@ def public_responses():
         "directions": {"items": []},
         "methods": {"status": "published", "directions": [], "sources": []},
         "library": {"items": [{"registry_id": "reg-a"}], "future_top_level": 7},
-        "project_index": {"items":[{"id":"AD-S20"}]}, "project": {"id":"AD-S20"}, "activity": {"daily_records":[]},
+        "project_index": {"count":0, "projects":[], "revision":"r1"}, "project": {"id":"AD-S20"}, "activity": {"daily_records":[]},
         "asset": {"id":"asset-a"}, "literature_digest": {"items":[]},
         "registry": {"registry_id": "reg-a", "future_detail_field": [1, 2]},
         "servers": {"servers": [], "mode": "snapshot"},
@@ -137,7 +137,7 @@ class PlatformToolsTest(unittest.TestCase):
 
     def test_project_discovery_uses_team_index(self):
         value = self.api.project_context(query="AD")
-        self.assertEqual(value["data"]["items"][0]["id"], "AD-S20")
+        self.assertEqual(value["data"]["projects"], [])
         self.assertEqual(self.source.calls[-1], ("project_index", "", {"q":"AD"}))
         self.api.project_context()
         self.assertEqual(self.source.calls[-1], ("project_index", "", None))
@@ -195,8 +195,55 @@ class PlatformToolsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api.asset_catalog(offset=-1)
 
+    def test_research_brief_two_reads_ids_source_license_gaps_and_continuation(self):
+        self.source.responses["library"] = {"items": [
+            {"id":"d1","title":"Alpha data one","kind":"dataset","source":"catalog","summary":"x"*250,
+             "card":{"metadata":{"license":"Restricted test use","splits":"v1"}}},
+            {"id":"d2","title":"Alpha data two","kind":"dataset","source":"other"},
+            {"id":"m1","title":"Encoder","kind":"model","card":{"metadata":{}}},
+            {"id":"b1","title":"Unrelated bench","kind":"bench"}]}
+        self.source.responses["project_index"] = {"count":2,"revision":"rev","projects":[
+            {"id":"p1","name":"Team study","basis":"published_card","matched_fields":["overview"]}]}
+        brief = self.api.research_brief("alpha", limit=1, model_query="encoder")
+        self.assert_envelope(brief)
+        self.assertEqual([r["key"] for r in brief["reads"]],["library","project_index"])
+        c = brief["data"]["coverage"]
+        self.assertEqual(len(self.source.calls),2)
+        self.assertEqual((c["dataset"]["total"],c["dataset"]["truncated"]), (2,True))
+        self.assertEqual(c["dataset"]["next"]["arguments"],{"kind":"dataset","query":"alpha","offset":1,"limit":1})
+        d = c["dataset"]["items"][0]
+        self.assertEqual(d["detail"],{"tool":"asset_catalog","arguments":{"asset_id":"d1"}})
+        self.assertEqual(d["license"],{"status":"recorded","statement":"Restricted test use"})
+        self.assertIn("summary",d["clipped_fields"])
+        self.assertIn("version",d["missing_fields"])
+        self.assertNotIn("splits",d["missing_fields"])
+        self.assertEqual(c["model"]["items"][0]["license"]["status"],"unrecorded")
+        self.assertEqual((c["bench"]["status"],c["bench"]["total"],c["bench"]["next"]),("empty",0,None))
+        self.assertEqual(c["project"]["items"][0]["detail"]["arguments"]["project_id"],"p1")
+        self.assertEqual(c["project"]["next"]["arguments"]["offset"],1)
+
+    def test_research_brief_partial_sources_do_not_fabricate_absence(self):
+        self.source.failures.add("project_index")
+        c = self.api.research_brief("test")
+        self.assert_envelope(c,"partial")
+        self.assertIsNone(c["data"]["coverage"]["project"]["total"])
+        self.assertIsNone(c["data"]["coverage"]["project"]["truncated"])
+        self.assertEqual(c["data"]["coverage"]["dataset"]["status"],"empty")
+        self.source.failures = {"library"}
+        c = self.api.research_brief("test")
+        self.assertEqual(c["data"]["coverage"]["project"]["status"],"empty")
+        self.assertTrue(all(c["data"]["coverage"][k]["status"]=="unavailable" for k in ("dataset","model","bench")))
+        self.source.failures.clear()
+        self.source.responses["library"] = {"items":[{"kind":"model","title":"test","id":"INVALID/ID"}]}
+        cats = self.api.research_brief("test")["data"]["coverage"]
+        self.assertEqual((cats["model"]["status"],cats["dataset"]["status"]),("unavailable","empty"))
+        for bad in ({"query":""},{"query":"a","limit":4},{"query":"a","model_query":False}):
+            with self.assertRaises(ValueError):
+                self.api.research_brief(**bad)
+
     def test_every_tool_uses_the_envelope_and_preserves_public_expansions(self):
         results = {
+            "research_brief": self.api.research_brief("unit"),
             "platform_overview": self.api.platform_overview(), "asset_catalog": self.api.asset_catalog(kind="bench"),
             "project_context": self.api.project_context("AD-S20"), "member_reports": self.api.member_reports("2026-W50"),
             "literature_digest": self.api.literature_digest(),
