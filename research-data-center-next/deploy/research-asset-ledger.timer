@@ -1,0 +1,10 @@
+[Unit]
+Description=Check completed public uploads for ledger synchronization every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+Unit=research-asset-ledger.service
+
+[Install]
+WantedBy=timers.target

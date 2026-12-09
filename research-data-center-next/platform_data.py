@@ -88,7 +88,10 @@ def metrics(raw):
             continue
         object_storage = row.get('filesystem') in ('fuse.ossfs', 'ossfs')
         result['disks'].append({'mount': row['mount'], 'filesystem': plain(row.get('filesystem'), 40),
+            'storage_id': row.get('storage_id') if isinstance(row.get('storage_id'), str) and re.fullmatch('[a-f0-9]{24}', row['storage_id']) else None,
             'total_bytes': None if object_storage else number(row.get('total_bytes'), integer=True),
+            'used_bytes': None if object_storage else number(row.get('used_bytes'), integer=True),
+            'reserved_bytes': None if object_storage else number(row.get('reserved_bytes'), integer=True),
             'available_bytes': None if object_storage else number(row.get('available_bytes'), integer=True),
             'used_percent': None if object_storage else number(row.get('used_percent'), 100),
             'capacity_note': 'object_storage_capacity_not_applicable' if object_storage else None})

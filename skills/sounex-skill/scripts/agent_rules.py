@@ -150,12 +150,13 @@ def change(directory, path, template, scope, apply, known=None, upgrade_existing
                     continue
                 if (info.st_dev,info.st_ino)==(other.st_dev,other.st_ino):
                     return None
-        if not same_entry(directory,info):
-            try:
-                if os.stat(CANONICAL,dir_fd=directory,follow_symlinks=False).st_nlink==1:
-                    return None
-            except FileNotFoundError:
+        # The staging link can disappear between stat() and listdir() while the
+        # canonical inode remains unchanged. Retry with a fresh link count too.
+        try:
+            if os.stat(CANONICAL,dir_fd=directory,follow_symlinks=False).st_nlink==1:
                 return None
+        except FileNotFoundError:
+            return None
     if info and (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1):
         raise Conflict('linked_or_nonregular_file')
     if info and info.st_uid!=owner:

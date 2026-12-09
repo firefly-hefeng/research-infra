@@ -63,5 +63,22 @@ class InstallTests(unittest.TestCase):
         result=installer.install(second,hashlib.sha256(second.read_bytes()).hexdigest(),self.home,['codex'])
         self.assertNotEqual(first['root'],result['root']);self.assertTrue(Path(first['root']).is_dir())
 
+    def test_installer_still_accepts_legacy_ten_stage_manifest(self):
+        import zipfile,json
+        with zipfile.ZipFile(self.archive) as z:files={n:z.read(n) for n in z.namelist()}
+        key='sounex-skill/manifest.json'
+        manifest=json.loads(files[key])
+        manifest['stages']=[s for s in manifest['stages'] if s['id'] not in {'resource-curate','resource-reconcile'}]
+        self.assertEqual(len(manifest['stages']),10)
+        files[key]=json.dumps(manifest).encode()
+        receipt=json.loads(files['sounex-skill/source-info.json'])
+        receipt['files']['manifest.json']=hashlib.sha256(files[key]).hexdigest()
+        files['sounex-skill/source-info.json']=json.dumps(receipt).encode()
+        older=self.base/'legacy.zip'
+        with zipfile.ZipFile(older,'w') as z:
+            for n,v in files.items():z.writestr(n,v)
+        _,_,names=installer.package(older,hashlib.sha256(older.read_bytes()).hexdigest())
+        self.assertEqual(len(names),11)
+
 
 if __name__=='__main__':unittest.main()

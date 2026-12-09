@@ -155,6 +155,20 @@ class AgentRulesTests(unittest.TestCase):
             self.assertEqual(states.count('unchanged'),15)
             self.assertEqual(self.path.read_bytes().count(rules.MARK),2)
 
+    def test_staging_link_removed_after_initial_stat_is_retried(self):
+        self.path.write_bytes(b'Existing member rules\n')
+        staging=self.root/('.sounex-agents-'+'a'*24+'.tmp')
+        os.link(self.path,staging)
+        original_listdir=os.listdir
+        def list_after_publish(directory):
+            if staging.exists():staging.unlink()
+            return original_listdir(directory)
+        with patch.object(rules.os,'listdir',side_effect=list_after_publish):
+            self.apply()
+        self.assertIn(b'Existing member rules',self.path.read_bytes())
+        self.assertEqual(self.path.read_bytes().count(rules.MARK),2)
+        self.assertEqual(self.path.stat().st_nlink,1)
+
     def test_explicit_server_and_member_scope(self):
         user=type('User',(),dict(pw_name='member',pw_dir='/home/member',pw_uid=1027,pw_gid=1027,pw_shell='/bin/bash'))
         ctx={'node':'101','shared_accounts':['rmp','root']}

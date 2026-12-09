@@ -43,7 +43,7 @@ class TeamInstallTests(unittest.TestCase):
         mlflow=self.home/'.codex/skills/lab-mlflow';mlflow.symlink_to('/opt/lab-mlflow')
         self.attach(True)
         self.assertEqual((self.home/'.codex/skills/sounex-skill').resolve(),Path(old['root']))
-        self.attach();self.assertEqual(self.attach()['links'],33)
+        self.attach();self.assertEqual(self.attach()['links'],3 * len(self.names))
         self.assertTrue(Path(old['root']).is_dir())
         self.assertEqual(str(mlflow.readlink()),'/opt/lab-mlflow')
         for client in team.CLIENTS:

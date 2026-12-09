@@ -15,7 +15,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_ROOTS = {'static', 'docs', 'tests', 'deploy', 'tools', 'data'}
-ALLOWED_FILES = {'storage_tree_full.py','storage_tree.py', 'catalog.py', 'server.py', 'sounex_assistant.py', 'progress_proxy.py', 'ingestion.py', 'platform_data.py', 'compute_history.py', 'research_portfolio.py', 'dataset_cards.py','resource_library.py','shared_assets.py', 'resource_directory.py', 'README.md', 'AGENTS.md', '.gitignore', 'release-manifest.json'}
+ALLOWED_FILES = {'storage_tree_full.py','storage_tree.py', 'catalog.py', 'server.py', 'sounex_assistant.py', 'progress_proxy.py', 'ingestion.py', 'platform_data.py', 'compute_history.py', 'research_portfolio.py', 'dataset_cards.py','resource_library.py','shared_assets.py', 'resource_directory.py', 'asset_ledger.py', 'card_provenance.py', 'resource_curation.py', 'resource_reconcile.py', 'resource_review.py', 'resource_workflow.py', 'README.md', 'AGENTS.md', '.gitignore', 'release-manifest.json'}
 
 
 def validate_name(name):

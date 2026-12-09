@@ -38,6 +38,12 @@ def validated(raw, kind):
     return {k: text_field(raw, k, 160 if k in ("title", "version") else 2048) for k in names}
 
 
+def publication_digest(kind, fields):
+    # Hash only the short declaration, not large payloads.
+    data = json.dumps(dict(kind=kind, fields=fields), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
 def read_manifest(fd):
     try:
         manifest = os.open(MANIFEST, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
@@ -105,6 +111,13 @@ def collect(share):
                 location = f"/data/share/{root}/{slug}"
                 row = dict(id=f"shared-{kind}-" + hashlib.sha256(slug.encode()).hexdigest()[:24],
                            kind=kind, location=location, declared=raw is not None, fields=data)
+                # Only completed, explicitly submitted uploads enter the write queue.
+                # Old declarations remain readable without creating new ledger rows.
+                request = raw.get("ledger_sync") if isinstance(raw, dict) else None
+                if (isinstance(request, dict) and request.get("ready") is True
+                        and request == {"ready": True, "version": data.get("version"),
+                                        "metadata_sha256": publication_digest(kind, data)}):
+                    row["ledger_requested"] = True
                 rows.append(row)
         finally:
             os.close(rootfd)

@@ -39,11 +39,19 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 
 数据集与模型页沿用平台原有导航和主题配色，资料区采用紧凑列表与独立详情布局，支持研究方向、样例、文件清单和来源筛选，以及名称/更新时间排序、网格/列表切换。资料区样式集中在 `static/dataset-hub.css`，仅对数据资料库生效；底色、文字和强调色复用 `static/platform-theme.css`，不单独设置页面主题；布局和交互分别在 `static/index.html` 与 `static/workspace.js` 中维护。卡片只展示已有规模和记录日期，不填充下载量、点赞等虚构指标。
 
+方案 B 已提供自动草稿工作流 `resource_workflow.py` 和独立管理员审核 `resource_review.py`；网页入口“数据管理 → 资源审核”，运行配置、权限、夜间定时模板与现网启用条件见[自动起草与人工发布](docs/resource-card-review.md)。它不启用飞书写回或扩大只读 MCP 权限。
+
+资源卡与台账独立维护，字段规范、发布入口和 Agent 补齐步骤见[资源卡维护规范](docs/resource-card-standard.md)。`GET /api/platform/library?view=audit` 返回逐卡缺项，可用 `tools/audit_resource_cards.py` 导出报告。卡片整理不写回人工台账。`resource_curation.py` 供内置 `lab-resource-curate` 生成带字段级模型标记的待核验草稿，JSON、README 与详情页保留来源和人工核验状态。
+
+`resource_reconcile.py` 与 `lab-resource-reconcile` 复用已有扫描索引，输出管理员私有差异报告及处理日志；[配置和处理说明](docs/resource-reconciliation.md)。飞书授权尚未通过，生产实时对账和新定时器未启用。
+
 ### 存储文件树
 
 服务器资源 → 存储文件树：复用团队进度的目录登记，后台完整遍历并保存可续扫检查点；分页读取磁盘索引，不以条目上限截断目录。配置、状态与本地演示见 [storage-tree.md](docs/storage-tree.md)。扫描只写私有元数据与任务状态，不更改原始文件；现有 MCP 保持只读。
 
 2026-12-07 起，生产深扫按成员工作目录、成员共享目录及 datasets/models 白名单组织。Bench 采用独立浅层资产目录，旧 incoming 退出日常扫描和权限维护。系统和运维目录不扫、不展示；退出范围的旧任务取消，历史快照保留。项目导入仅更新关联，不恢复重复子目录入口。成员一键安装工作流见 [Skill 安装指南](docs/skill-install.md)。
+
+磁盘容量采用电池式展示，支持按实际占用或文件大小从大到小排序。页面仅在可见时读取快照：平时每 30 秒、扫描任务进行中每 4 秒；容量快照最多每分钟读取一次。离开页面取消读取，失败保留同一目录的上次结果，操作不额外触发扫盘。
 
 两节点完整扫描的实际覆盖、权限缺口和验证结果见 [2026-12-04 完整扫描验收记录](docs/storage-tree-full-scan-validation-20261204.md)。
 
@@ -52,3 +60,5 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 ## 数据、模型与 Bench 目录
 
 数据管理内三个同级入口为 `/#data-platform`、`/#library-models`、`/#library-bench`。三个库的共享根 README 与站点使用同一份[数据集规范](docs/intake/datasets.md)、[模型规范](docs/intake/models.md)、[Bench 规范](docs/intake/bench.md)。`/api/platform/library?view=summary` 给出数量、来源和规范链接；列表接受 `kind=dataset|model|bench` 及 `q`，详情沿用原资源 ID。只读采集器 `shared_assets.py` 在 101 用服务账户每五分钟刷新一次私有状态文件 `shared-assets.json`。门户读取已完成的快照。采集器仅读取一级目录元数据、声明为实验室可见的短清单和已核实的旧入口。历史 incoming 的过渡处置与盘点见[实验记录](experiments/2026-12-07-three-libraries.md)。
+
+公库上传回写飞书总台账的实现与部署见[同步说明](docs/asset-ledger-sync.md)。`asset_ledger.py` 持久化请求、维护原记录映射、回写后回读；`deploy/research-asset-ledger.*` 提供单写入者的分钟调度配置，须配置应用权限并通过真实写入测试后启用。成员用 `lab-asset-submit` 提交完成标记，从目录 API／MCP 的 `ledger_sync` 核对回执。已有资源不会因安装 worker 自动新增台账行。

@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'research-progress-next'))
 from research_weekly.project_storage import entries_at, tree_entry, measure
 import storage_tree as tree
-from storage_tree_full import scan, publish
+from storage_tree_full import scan, publish, connect
 from tools.storage_tree_worker import queue_all, run_once
 
 
@@ -60,6 +60,20 @@ class FullStorageTests(unittest.TestCase):
         self.assertEqual(result['current']['logical_bytes'],3)
         self.assertEqual(result['status'],'complete')
 
+    def test_size_order_across_types_and_pages(self):
+        (self.data/'a-small-directory').mkdir()
+        for number in range(105):
+            (self.data/f'file-{number:03d}').write_bytes(b'x' * (8192 + number * 8192))
+        self.finish()
+        first = self.view(sort='size')['items']
+        second = self.view(page=2, sort='size')['items']
+        self.assertEqual(first[0]['name'], 'file-104')
+        self.assertEqual(second[-1]['name'], 'a-small-directory')
+        values = [row['disk_bytes'] for row in first + second]
+        self.assertEqual(values, sorted(values, reverse=True))
+        self.assertEqual(len({row['name'] for row in first + second}), 106)
+        self.assertEqual(self.view(sort='file_size')['items'][0]['name'], 'file-104')
+
     def test_interrupted_listing_is_retried_without_stale_duplicates(self):
         (self.data/'old').touch()
         def stop(progress): raise RuntimeError('simulate process termination after checkpoint')
@@ -68,6 +82,26 @@ class FullStorageTests(unittest.TestCase):
         result=self.finish()
         self.assertEqual(result['counts']['files'],1)
         self.assertEqual([r['name'] for r in self.view()['items']],['new'])
+
+    def test_unknown_sizes_follow_measured_entries_across_pages_in_legacy_snapshot(self):
+        for number in range(105):
+            (self.data/f'file-{number:03d}').write_bytes(b'x')
+        for name in ('denied', 'mounted'):
+            (self.data/name).mkdir()
+        result=scan(self.db,self.root,'','generation',self.helpers)
+        # Legacy indices retained inode sizes while the API hid them as unknown.
+        with connect(self.db) as db:
+            for name,status in [('denied','unreadable'),('mounted','mount_boundary')]:
+                db.execute('UPDATE entries SET status=?,disk_bytes=?,logical_bytes=? WHERE name=?',
+                           (status,2**40,2**40,name))
+        publish(self.state,self.root,'',self.db,'generation',result)
+        for sort in ('size','file_size'):
+            first=self.view(sort=sort)['items']
+            second=self.view(page=2,sort=sort)['items']
+            self.assertEqual(len(first),100)
+            self.assertTrue(all(row['disk_bytes'] is not None for row in first+second[:-2]))
+            self.assertEqual({row['name'] for row in second[-2:]},{'denied','mounted'})
+            self.assertTrue(all(row['logical_bytes'] is None for row in second[-2:]))
 
     def test_sparse_hardlinks_and_symlinks_never_duplicate_or_follow(self):
         with (self.data/'weight').open('wb') as f: f.truncate(128*1024**2)

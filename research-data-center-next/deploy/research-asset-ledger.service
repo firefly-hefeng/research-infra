@@ -1,0 +1,22 @@
+[Unit]
+Description=Reconcile completed public uploads with the Feishu master ledger
+RequiresMountsFor=/data/share/datasets /data/share/models /data/share/bench
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/research-asset-ledger.json
+ConditionPathExists=/etc/research-asset-ledger.env
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+UMask=0077
+EnvironmentFile=/etc/research-asset-ledger.env
+ExecStart=/data/services/miniforge3/bin/python /opt/sounex/shared-assets/asset_ledger.py run --config /etc/research-asset-ledger.json
+SuccessExitStatus=2
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/research-data-center/state/asset-ledger

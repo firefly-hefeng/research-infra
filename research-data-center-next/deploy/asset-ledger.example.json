@@ -1,0 +1,8 @@
+{
+  "base_token": "REPLACE_WITH_BASE_OBJ_TOKEN",
+  "tables": {
+    "dataset": {"table_id": "tbl9Ggk0cGF0Zlxz", "name_field": "数据名称"},
+    "model": {"table_id": "tblrgUauqxBr0Sb5", "name_field": "模型名称"}
+  },
+  "bindings": {}
+}

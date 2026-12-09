@@ -16,6 +16,16 @@ from tools.collect_server_resources import collect, save_snapshot
 
 
 class PlatformTests(unittest.TestCase):
+    def test_disk_identity_and_free_reserved_capacity_are_sanitized(self):
+        result = metrics({'disks': [dict(mount='/data/share', filesystem='nfs', storage_id='a'*24,
+                                        total_bytes=100, used_bytes=70, reserved_bytes=5, available_bytes=25),
+                                   dict(mount='/',filesystem='ext4',storage_id='private-token',used_bytes=-1)]})
+        self.assertEqual(result['disks'][0]['storage_id'], 'a'*24)
+        self.assertEqual(result['disks'][0]['used_bytes'],70)
+        self.assertEqual(result['disks'][0]['reserved_bytes'],5)
+        self.assertIsNone(result['disks'][1]['storage_id'])
+        self.assertIsNone(result['disks'][1]['used_bytes'])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

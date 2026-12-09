@@ -196,8 +196,8 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
                 notify(progress(db,'aggregating'))
         db.commit()
         notify(progress(db,'indexing'))
-        db.execute("CREATE INDEX IF NOT EXISTS browse_size ON entries(parent,kind,disk_bytes DESC,name)")
         db.execute("CREATE INDEX IF NOT EXISTS browse_name ON entries(parent,kind,name)")
+        db.execute("CREATE INDEX IF NOT EXISTS browse_visible_size ON entries(parent,(status IN ('unreadable','mount_boundary')),disk_bytes DESC,name,key)")
         db.commit()
         row = db.execute('SELECT * FROM entries WHERE key=?',(rootkey,)).fetchone()
         counts = dict(entries=db.execute('SELECT COUNT(*)-1 FROM entries').fetchone()[0],
@@ -253,6 +253,10 @@ def page(state, record, rel, number, sort, q):
             where += ' AND instr(name,?)>0'
             args.append(q.casefold())
         total = db.execute('SELECT COUNT(*) FROM entries WHERE '+where,args).fetchone()[0]
-        order = {'size':'disk_bytes DESC,name','name':'name','modified':"json_extract(data,'$.mtime_ns') DESC,name"}[sort]
-        rows = db.execute('SELECT * FROM entries WHERE '+where+' ORDER BY kind,'+order+' LIMIT 100 OFFSET ?',[*args,(number-1)*100]).fetchall()
+        # Unknown content sizes must sort after measured entries, including in
+        # old snapshots that retained the unreadable directory's inode blocks.
+        unknown = "status IN ('unreadable','mount_boundary'),"
+        order = {'size':unknown+'disk_bytes DESC,name,key', 'file_size':unknown+"CASE WHEN kind='file' THEN own_logical ELSE logical_bytes END DESC,name,key",
+                 'name':'kind,name,key','modified':"json_extract(data,'$.mtime_ns') DESC,name,key"}[sort]
+        rows = db.execute('SELECT * FROM entries WHERE '+where+' ORDER BY '+order+' LIMIT 100 OFFSET ?',[*args,(number-1)*100]).fetchall()
         return public_row(current),[public_row(row) for row in rows],total

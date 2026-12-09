@@ -41,6 +41,13 @@ class StorageTests(unittest.TestCase):
         tree.enqueue(self.state, self.root['id'], rel)
         return run_once(self.state, 'local', measure, limit=limit)
 
+    def test_size_sort_puts_large_file_before_small_directory(self):
+        (self.data/'a-small-directory').mkdir()
+        (self.data/'z-large-file.bin').write_bytes(b'x' * 131072)
+        self.scan()
+        self.assertEqual(self.view(sort='size')['items'][0]['name'], 'z-large-file.bin')
+        self.assertEqual(self.view(sort='file_size')['items'][0]['name'], 'z-large-file.bin')
+
     def test_unknown_not_empty_then_scan_and_subtree(self):
         self.assertIsNone(self.view()['current']['disk_bytes'])
         self.assertFalse(self.view()['current']['listing_complete'])

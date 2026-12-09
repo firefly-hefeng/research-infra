@@ -241,6 +241,11 @@ class PlatformToolsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.api.research_brief(**bad)
 
+    def test_asset_catalog_preserves_readonly_ledger_receipt(self):
+        receipt = {'state': 'synced', 'version': 'v1', 'record_id': 'recfixture', 'verified_at': '2026-12-08T12:00:00Z'}
+        self.source.responses['library'] = {'items': [{'id': 'shared-fixture', 'kind': 'dataset', 'ledger_sync': receipt}]}
+        self.assertEqual(self.api.asset_catalog()['data']['items'][0]['ledger_sync'], receipt)
+
     def test_every_tool_uses_the_envelope_and_preserves_public_expansions(self):
         results = {
             "research_brief": self.api.research_brief("unit"),

@@ -11,7 +11,7 @@ class FeishuLibraryPreparationTests(unittest.TestCase):
     def test_browse_uses_explicit_topic_and_keeps_historical_cache_from_reverting_the_ledger(self):
         current = library_payload(builder.DATA_ROOT)
         ordered = [theme["id"] for theme in current["themes"]]
-        rows = [item for item in current["items"] if item["source"] == "feishu"]
+        rows = current['ledger']['items']
         self.assertEqual([ordered.index(item["theme_id"]) for item in rows],
                          sorted(ordered.index(item["theme_id"]) for item in rows))
         examples = {item["title"]: item for item in rows}
@@ -28,8 +28,9 @@ class FeishuLibraryPreparationTests(unittest.TestCase):
             {"id": "recTestNew", "数据名称": "待登记资料", "一级标签": "空间音频"},
         ]}
         result = library_payload(builder.DATA_ROOT, ledger_override=feed)
-        actual = [(item["id"], item["theme_id"]) for item in result["items"] if item["source"] == "feishu"]
+        actual = [(item["id"], item["theme_id"]) for item in result['ledger']['items']]
         self.assertEqual(actual, [("recTestNew", "spatial-audio"), (sample["id"], "unconfirmed")])
+        self.assertEqual(result['items'], current['items'])
 
     def test_rebuild_keeps_quantity_date_only_for_the_same_table_record_and_quantity(self):
         table = "https://example.com/ledger?table=test"

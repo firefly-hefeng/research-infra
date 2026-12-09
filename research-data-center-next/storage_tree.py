@@ -173,7 +173,7 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
     if root is None:
         raise ValueError('目录未登记')
     rel = relative(rel)
-    if not 1 <= page <= 100000 or sort not in ('size', 'name', 'modified') or len(q) > 200:
+    if not 1 <= page <= 100000 or sort not in ('size', 'file_size', 'name', 'modified') or len(q) > 200:
         raise ValueError('分页或筛选参数无效')
     record = saved(state, root, rel)
     if record.get('database'):
@@ -208,8 +208,12 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
                 row['observed_at'] = override['observed_at']
     if q:
         children = [r for r in children if q.casefold() in r['name'].casefold()]
-    key = (lambda r: r['name'].casefold()) if sort == 'name' else (lambda r: -(r.get('mtime_ns') or 0)) if sort == 'modified' else (lambda r: -(r.get('disk_bytes') or 0))
-    children.sort(key=lambda r: (r['kind'] != 'directory', key(r), r['name']))
+    field = {'size': 'disk_bytes', 'file_size': 'logical_bytes', 'modified': 'mtime_ns'}.get(sort)
+    def order(row):
+        if sort == 'name': return (row['kind'] != 'directory', row['name'].casefold(), row['name'])
+        value = row.get('file_bytes', row.get(field)) if sort == 'file_size' else row.get(field)
+        return (value is None, -(value or 0), row['name'].casefold(), row['name'])
+    children.sort(key=order)
     return dict(root={k: v for k, v in root.items() if k != 'seed'}, relative=rel,
                 current=current, observed_at=record.get('observed_at'), stale=not fresh(record.get('observed_at')),
                 source=record['source'], scan_status=record['status'], total=len(children), page=page, page_size=100,

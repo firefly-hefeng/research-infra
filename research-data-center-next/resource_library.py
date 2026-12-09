@@ -1,7 +1,8 @@
 """Read-only browsing view of the server catalog and the supplemental Feishu ledger."""
 
 import json
-from dataset_cards import enrich_cards
+import hashlib
+from dataset_cards import enrich_cards, finalize_cards, apply_card_editorials
 from shared_assets import ROOTS, TITLES
 import re
 from datetime import datetime, timezone
@@ -89,6 +90,34 @@ SECRET_PARAMS = {"access_token", "api_key", "app_secret", "key", "password", "si
 
 def read_document(root, filename):
     return json.loads((root / filename).read_text(encoding="utf-8"))
+
+
+def load_library(data_root, state_dir=None):
+    """Use the same cached sources for browsing and draft conflict checks."""
+    payload = None
+    if state_dir:
+        try:
+            payload = library_payload(data_root, ledger_override=read_document(state_dir, 'feishu-library-sync.json'))
+        except (ValueError, OSError, TypeError, KeyError):
+            pass
+    payload = payload or library_payload(data_root)
+    if state_dir:
+        try:
+            shared = read_document(state_dir, 'shared-assets.json')
+        except FileNotFoundError:
+            pass
+        else:
+            try:
+                ledger = read_document(state_dir, 'asset-ledger/status.json')
+                if not isinstance(ledger, dict) or ledger.get('schema') != 'sounex.ledger-status.v1':
+                    ledger = None
+            except (OSError, ValueError):
+                ledger = None
+            add_shared_assets(payload, shared, ledger)
+    apply_card_editorials(payload, data_root)
+    apply_storage_review(payload, data_root)
+    finalize_cards(payload)
+    return payload
 
 
 def taxonomy_index(categories):
@@ -369,13 +398,16 @@ def recent_library(payload):
     return {"items": [row for _, row in dated[:2]]}
 
 
-def add_shared_assets(payload, snapshot):
+def add_shared_assets(payload, snapshot, ledger_status=None):
     """Merge a collector observation without conflating a directory and its releases."""
     if not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1 or not isinstance(snapshot.get("items"), list):
         raise ValueError("Invalid shared library observation")
     observed = snapshot["observed_at"]
     existing = {(i["kind"], i["card"].get("location")): i for i in payload["items"]}
     initial_count = len(payload["items"])
+    ledger_status = ledger_status if isinstance(ledger_status, dict) and isinstance(ledger_status.get("items"), list) else {}
+    receipts = {(r["kind"], r["location"]): r for r in ledger_status.get("items", [])
+                if isinstance(r, dict) and isinstance(r.get("kind"), str) and isinstance(r.get("location"), str)}
     for row in snapshot["items"]:
         kind, location, fields = row["kind"], row["location"], row["fields"]
         prefix = "/data/share/" + ROOTS[kind] + "/"
@@ -394,20 +426,39 @@ def add_shared_assets(payload, snapshot):
                     "evidence": "共享盘已发布的资源说明" if row["declared"] else "已核对共享盘一级目录。"}}
             payload["items"].append(item)
         item["shared_location"] = location
+        if row.get("ledger_requested"):
+            receipt = receipts.get((kind, location), {})
+            encoded = json.dumps(dict(kind=kind, location=location, fields=fields), ensure_ascii=False,
+                                 sort_keys=True, separators=(",", ":"))
+            digest = hashlib.sha256(encoded.encode()).hexdigest()
+            if receipt.get("digest") == digest:
+                item["ledger_sync"] = {key: receipt.get(key) for key in
+                                       ("state", "version", "record_id", "verified_at", "error")}
+            else:
+                item["ledger_sync"] = {"state": "requested", "version": fields.get("version"),
+                                       "verified_at": None, "record_id": None}
+            if (ledger_status or {}).get("worker_error"):
+                item["ledger_sync"]["worker_error"] = ledger_status["worker_error"]
+            item["card"]["ledger_sync"] = item["ledger_sync"]
+            record_id = item['ledger_sync'].get('record_id')
+            if item['ledger_sync']['state'] == 'synced' and isinstance(record_id, str) and FEISHU_RECORD_ID.fullmatch(record_id):
+                item['ledger_refs'] = sorted(set(item.get('ledger_refs', [])) | {record_id})
         if fields.get("versions"):
             item["versions"] = fields["versions"]
             item["card"]["versions"] = fields["versions"]
         meta = item["card"]["metadata"]
         if row["declared"] or item["source"] == "shared":
-            item["summary"], item["title"] = fields["summary"], fields["title"]
+            if item["source"] == "shared":
+                item["summary"], item["title"] = fields["summary"], fields["title"]
             translations = {"summary": "description", "source": "collection", "version": "version",
                             "license": "license", "usage": "usage", "split": "splits"}
-            meta.update({dst: fields[src] for src, dst in translations.items() if fields.get(src)})
-            if fields.get("quantity"):
+            meta.update({dst: fields[src] for src, dst in translations.items()
+                         if fields.get(src) and (item['source'] == 'shared' or not meta.get(dst))})
+            if fields.get("quantity") and (item['source'] == 'shared' or not item['card'].get('size')):
                 item["count_label"] = item["card"]["size"] = fields["quantity"]
-            if fields.get("task"):
+            if fields.get("task") and not meta.get('tasks'):
                 meta["tasks"] = [fields["task"]]
-            if fields.get("metric"):
+            if fields.get("metric") and not meta.get('metric'):
                 meta["metric"] = fields["metric"]
     payload["sources"].append({"id": "shared", "label": "共享盘资源入口", "mode": "snapshot",
                                "observed_at": observed, "count": len(payload["items"]) - initial_count,
@@ -466,7 +517,7 @@ def apply_storage_review(payload, data_root):
 
 
 def query_library(payload, kind="", query="", view=""):
-    if kind and kind not in ROOTS or len(query) > 200 or view not in ("", "summary", "recent"):
+    if kind and kind not in ROOTS or len(query) > 200 or view not in ("", "summary", "recent", "audit"):
         raise ValueError("Invalid library filter")
     terms = query.casefold().split()
     items = [item for item in payload["items"] if (not kind or item["kind"] == kind)
@@ -476,6 +527,10 @@ def query_library(payload, kind="", query="", view=""):
     if view == "summary":
         return {"counts": {key: sum(i["kind"] == key for i in items) for key in ROOTS}, "sources": payload["sources"],
                 "standards": {key: "/docs/intake/" + root + ".md" for key, root in ROOTS.items()}}
+    if view == "audit":
+        return {'items': [{'id': item['id'], 'title': item['title'], 'kind': item['kind'],
+                           **item['card']['quality']} for item in items],
+                'note': payload['card_audit']['note']}
     filtered = {**payload, "items": items}
     return recent_library(filtered) if view == "recent" else filtered
 
@@ -516,7 +571,30 @@ def library_payload(data_root, *, ledger_override=None):
             item["theme_id"] = by_subcategory.get(item["subcategory_id"], "unconfirmed")
     theme_order = {theme["id"]: position for position, theme in enumerate(themes)}
     ledger_items.sort(key=lambda item: theme_order.get(item["theme_id"], len(themes)))
-    return {
+    index_path = data_root / 'resource-card-index.json'
+    editorial = ledger_items
+    if index_path.is_file():
+        index = read_document(data_root, index_path.name)
+        if index.get('schema_version') != '1.0' or not isinstance(index.get('items'), list):
+            raise ValueError('Invalid independent card index')
+        editorial, used = [], {i['id'] for i in catalog + supplement}
+        for row in index['items']:
+            if row.get('publication') not in ('published', 'draft', 'withdrawn'):
+                raise ValueError('Explicit card publication state required')
+            if row['publication'] != 'published': continue
+            item = row['item']
+            if item['id'] in used or item['kind'] not in ROOTS or not isinstance(item.get('title'), str):
+                raise ValueError('Invalid independent card identity')
+            for url in ('source_url', 'reference_url'):
+                if item.get(url) and not safe_url(item[url]): raise ValueError('Invalid card source URL')
+            refs = row.get('ledger_refs', [])
+            if not isinstance(refs, list) or any(not isinstance(v, str) or not FEISHU_RECORD_ID.fullmatch(v) for v in refs):
+                raise ValueError('Invalid ledger reference')
+            item['ledger_refs'] = refs
+            item['theme_id'] = item.get('theme_id') or by_label.get(item.pop('theme_label', ''), 'unconfirmed')
+            editorial.append(item); used.add(item['id'])
+        editorial.sort(key=lambda item: theme_order.get(item['theme_id'], len(themes)))
+    return finalize_cards(apply_card_editorials({
         "schema_version": "1.0",
         "themes": [{"id": theme["id"], "label": theme["label"]} for theme in themes],
         "categories": categories,
@@ -526,5 +604,6 @@ def library_payload(data_root, *, ledger_override=None):
             {"id": "feishu", "label": "飞书数据与申请台账", "url": snapshot["url"], "count": len(ledger_items),
              "observed_at": ledger_observation, "mode": ledger_mode},
         ] + ([{"id": "inventory", "label": "用户补充资料清单", "count": len(supplement), "observed_at": "2026-11-30", "mode": "snapshot"}] if supplement else []),
-        "items": enrich_cards(data_root, catalog + ledger_items + supplement, mapping),
-    }
+        "ledger": {"items": ledger_items, "observed_at": ledger_observation, "mode": ledger_mode},
+        "items": enrich_cards(data_root, catalog + editorial + supplement, mapping),
+    }, data_root))

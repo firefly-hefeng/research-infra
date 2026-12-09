@@ -142,7 +142,7 @@
     }
     const route = window.RmpWorkspace?.parse(location.hash);
     const section = selectModuleNavigation(route);
-    const dataViews = ["data", "data-platform", "library-models", "library-bench", "feishu-ledger"];
+    const dataViews = ["data", "data-platform", "library-models", "library-bench", "feishu-ledger", "resource-review"];
     const view = value.startsWith("documents/") ? "documents" : value.startsWith("datasets/") ? "data-platform" : value;
     const legacyData = legacyDataAnchors.has(value);
     const current = route?.module || (["servers", "literature", "documents"].includes(view) ? view : (dataViews.includes(view) || legacyData) ? "data-platform" : "home");
@@ -154,7 +154,10 @@
     document.body.classList.toggle("dataset-detail-mode", value.startsWith("datasets/"));
     for (const id of ["servers", "literature", "data-platform", "documents"]) $(id).hidden = id !== current;
     for (const id of ["overview", "home-frontier", "platform-launchers", "home-guide"]) $(id).hidden = current !== "home";
-    $("resource-library").hidden = legacyData;
+    $("resource-library").hidden = legacyData || value === 'resource-review';
+    $("resource-review").hidden = value !== 'resource-review';
+    $("data-platform").querySelector('.dataset-page-heading').hidden = value === 'resource-review';
+    if (value === 'resource-review') $("dataset-detail").hidden = true;
     $("legacy-data-workspace").hidden = !legacyData;
     $("platform-back").hidden = current === "home" || !!route;
     $("data-navigation").hidden = current !== "data-platform";

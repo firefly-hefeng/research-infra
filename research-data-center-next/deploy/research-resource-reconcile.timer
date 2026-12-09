@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily comparison of saved resource and ledger metadata (enable only after source authorization)
+
+[Timer]
+OnCalendar=*-*-* 06:30:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=5min
+Unit=research-resource-reconcile.service
+
+[Install]
+WantedBy=timers.target

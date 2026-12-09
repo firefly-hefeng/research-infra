@@ -22,9 +22,9 @@ Agent 可读 `GET /api/platform/library`。`kind` 选择 `dataset` 或 `model`�
 
 ## Dataset Card 独立详情页
 
-列表链接为 `/#datasets/<原资源ID>`，介绍、文件、预览和使用指南都沿用该 ID。`dataset_cards.py` 把现有服务器说明和飞书记录投影为每条资源的 `card.metadata`；不根据名字合并资源。
+列表链接为 `/#datasets/<原资源ID>`，介绍、文件、预览和使用指南都沿用该 ID。`dataset_cards.py` 为现有服务器说明和独立编辑记录生成 `card.metadata`；不根据名字合并资源。卡片与台账的独立发布、字段要求、Agent 整理步骤和缺项检查见[资源卡维护规范](../docs/resource-card-standard.md)。
 
-人工补充写在 `data/dataset-card-overrides.json` 的 `cards.<原资源ID>` 下。可维护字段为：`summary`（简短简介）、`description`（完整介绍）、`maintainer`、`version`、`license`、`languages`、`modalities`、`tasks`、`diseases`、`biological_models`、`model_architectures`、`collection`、`annotations`、`splits`、`limitations`、`citation`、`usage`。其中语言、模态、任务、疾病、生物模型及算法架构为字符串数组，其余为文字或 null。用 `evidence` 说明依据，`reviewed_at` 记录实际审核日期；`related_ids` 只填写已人工确认关联的原资源 ID，不做名称匹配。同步源暂时不可见的条目不会因编辑覆盖再次公开。
+人工补充写在 `data/dataset-card-overrides.json` 的 `cards.<原资源ID>` 下。可维护字段为：`summary`（简短简介）、`description`（完整介绍）、`maintainer`、`version`、`license`、`languages`、`modalities`、`tasks`、`diseases`、`biological_models`、`model_architectures`、`collection`、`annotations`、`splits`、`limitations`、`citation`、`usage`。其中语言、模态、任务、疾病、生物模型及算法架构为字符串数组，其余为文字或 null。用 `evidence` 说明依据，`reviewed_at` 记录实际审核日期；`related_ids` 只填写已人工确认关联的原资源 ID，不做名称匹配。没有独立发布入口的旧编辑记录不会自动公开。明确在 `resource-card-index.json` 发布的卡片独立维护，不因台账改名或暂时不可读而被覆盖；撤回须调整卡片发布状态并核对其他资源入口。
 
 正文与侧栏从同一份元数据渲染。重要的采集方式、标注、划分、规模、语言、疾病及限制直接进入介绍正文。未知信息保留 null 或空数组，不能用目录日期替代版本。Coswara 提供一条编辑示例，未核验字段仍为空。其余条目继承既有说明，后续逐条补齐研究内容；界面改版不代表完成所有资料的学术核验。
 
@@ -43,3 +43,5 @@ Agent 可读 `GET /api/platform/library`。`kind` 选择 `dataset` 或 `model`�
 `data/dataset-previews/coswara-cough.wav` 是从 Coswara 20200413 归档读取的完整咳嗽 WAV，约 7.06 秒。按 CC BY 4.0 保留 Coswara / Indian Institute of Science 署名及官方来源链接；不附带参与者编号、位置、健康记录。摘要在对应 preview 的 `audio_sha256`。通过 `/api/platform/library/<ID>/preview/<允许文件名>` 提供，沿用 API 认证，只接受该卡列出的样例文件；不会打开任意服务器路径。其他受限库没有开放录音试听。
 
 目录文件、归档元数据和 WAV 文件头均为只读检查；没有远端解压落盘、删除、移动、修改权限或运行模型。文件可读不代表许可允许二次发布。MiDasheng 目录仍受限，不生成伪文件清单。冷盘归档仅列目录，不遍历解包大文件。
+
+资料卡 `provenance` 按字段记录大模型/程序/人工来源，与人工核验分开。新生成文字必须使用卡片整理工具，不能把旧 `reviewed_at` 当成人工核验；字段合同与操作见[资源卡维护规范](../docs/resource-card-standard.md)。历史无记录的资料保留未知来源。

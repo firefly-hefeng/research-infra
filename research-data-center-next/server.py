@@ -27,8 +27,10 @@ from tools.platform_mcp import TOOL_NAMES
 from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
-from dataset_cards import card_readme
-from resource_library import library_payload, add_shared_assets, apply_storage_review, query_library
+from dataset_cards import card_readme, finalize_cards
+from resource_library import load_library, query_library
+import resource_review
+import resource_workflow
 from resource_directory import load_directory, query_directory, resource_readme
 import storage_tree
 
@@ -278,7 +280,7 @@ def openapi_document(auth_enabled: bool = False) -> dict:
             "responses": response({"type": "object"})}},
         "/api/platform/research": {"get": {"summary": "Read the manually reviewed research and model portfolio; never invokes inference", "responses": response({"type": "object"})}},
         "/api/platform/library": {"get": {"summary": "Browse datasets, models and benchmarks",
-            "parameters": [{"name": "view", "in": "query", "schema": {"type": "string", "enum": ["recent", "summary"]}},
+            "parameters": [{"name": "view", "in": "query", "schema": {"type": "string", "enum": ["recent", "summary", "audit"]}},
                            {"name": "kind", "in": "query", "schema": {"type": "string", "enum": ["dataset", "model", "bench"]}},
                            {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}}],
             "responses": response({"type": "object"})}},
@@ -441,6 +443,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 return self._error(400, "invalid_path", "Invalid URL path.")
             if path == "/progress" or path.startswith("/progress/"):
                 return proxy_progress(self)
+            if path == resource_review.PREFIX or path.startswith(resource_review.PREFIX + '/'):
+                return resource_review.handle(self)
             if path.startswith("/api/") or path.startswith("/docs/"):
                 if not self._same_origin():
                     return self._error(403, "invalid_origin", "A same-origin request is required.")
@@ -471,24 +475,11 @@ class CatalogHandler(BaseHTTPRequestHandler):
             params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
             if query and (path != "/api/platform/library" or any(k not in {"kind", "q", "view"} or len(v) != 1 for k, v in params.items())):
                 return self._error(400, "invalid_query", "Use kind, q and view on the library listing.")
-            data_dir = self.server.root / "data"
-            payload = None
-            if self.server.state_dir is not None:
-                try:
-                    snapshot = (self.server.state_dir / "feishu-library-sync.json").read_text(encoding="utf-8")
-                    payload = library_payload(data_dir, ledger_override=json.loads(snapshot))
-                except (ValueError, OSError, TypeError, KeyError):
-                    pass
             try:
-                payload = payload or library_payload(data_dir)
-                if self.server.state_dir:
-                    try:
-                        shared = (self.server.state_dir / "shared-assets.json").read_text(encoding="utf-8")
-                    except FileNotFoundError:
-                        pass
-                    else:
-                        add_shared_assets(payload, json.loads(shared))
-                apply_storage_review(payload, data_dir)
+                payload = load_library(self.server.root / 'data', self.server.state_dir)
+                if self.server.card_review:
+                    resource_workflow.apply_publications(payload, self.server.card_review.cfg)
+                    finalize_cards(payload)
             except (ValueError, OSError, TypeError, KeyError):
                 return self._error(503, "library_unavailable", "The curated resource library is unavailable.")
             if path == "/api/platform/library":
@@ -760,6 +751,12 @@ class CatalogHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == '/api/sounex-assistant':
             return sounex_assistant.handle(self)
+
+        if urlsplit(self.path).path == resource_review.PREFIX or urlsplit(self.path).path.startswith(resource_review.PREFIX + '/'):
+            try:
+                return resource_review.handle(self)
+            except (OSError, sqlite3.Error):
+                return self._error(503, 'review_unavailable', '审核服务暂不可用，请刷新查看操作结果。')
         if self.path == '/api/platform/storage/scan':
             return self._storage_scan()
         if urlsplit(self.path).path == "/progress" or urlsplit(self.path).path.startswith("/progress/"):
@@ -821,7 +818,14 @@ class CatalogHandler(BaseHTTPRequestHandler):
 
 def create_server(db_path: str | Path, host: str = "127.0.0.1", port: int = 8765, root: str | Path = ROOT,
                   token: str | None = None, state_dir: str | Path | None = None,
-                  storage_state: str | Path | None = None) -> ThreadingHTTPServer:
+                  storage_state: str | Path | None = None,
+                  card_workflow_config: str | Path | None = None) -> ThreadingHTTPServer:
+    cfg = resource_workflow.settings(card_workflow_config) if card_workflow_config else None
+    review = resource_review.ReviewAccess(cfg) if cfg else None
+    if cfg and (Path(cfg['data_root']).resolve() != (Path(root) / 'data').resolve()
+                or (Path(cfg['platform_state']).resolve() if cfg.get('platform_state') else None)
+                != (Path(state_dir).resolve() if state_dir else None)):
+        raise ValueError('审核与门户必须使用同一 data_root 和 platform_state')
     host = loopback_host(host)
     server_type = ThreadingHTTPServer
     if ":" in host:
@@ -832,6 +836,7 @@ def create_server(db_path: str | Path, host: str = "127.0.0.1", port: int = 8765
     server.daemon_threads = True
     server.db_path = Path(db_path).expanduser().resolve()
     server.root = Path(root).resolve()
+    server.card_review = review
     server.auth_token = token
     server.session_key = secrets.token_bytes(32)
     server.state_dir = Path(state_dir).expanduser().resolve() if state_dir else None
@@ -850,13 +855,14 @@ def main() -> int:
                         help="Local ingestion state directory (or RCA_STATE_DIR); read-only, never created by this server")
     parser.add_argument('--storage-state', type=Path, default=os.environ.get('RCA_STORAGE_STATE') or None,
                         help='Private storage snapshot/job directory; allows bounded scan requests only')
+    parser.add_argument('--card-workflow-config', type=Path, help='Private Plan B configuration; enables separate administrator review only')
     args = parser.parse_args()
     try:
         # Fail at startup rather than serving an empty or malformed database.
         with closing(open_catalog(args.db)) as connection:
             get_summary(connection)
         token = read_token_file(args.token_file) if args.token_file else None
-        server = create_server(args.db, args.host, args.port, root=args.root, token=token, state_dir=args.state_dir, storage_state=args.storage_state)
+        server = create_server(args.db, args.host, args.port, root=args.root, token=token, state_dir=args.state_dir, storage_state=args.storage_state, card_workflow_config=args.card_workflow_config)
     except (ValueError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f"Cannot start catalog server: {exc}\n")
     host_label = f"[{server.server_address[0]}]" if ":" in server.server_address[0] else server.server_address[0]

@@ -2,7 +2,7 @@
 """Repeatable Linux scenario checks after an Agent reviews the stage instructions.
 
 All writes stay under a NEW --work directory. This is service/fixture validation,
-not a claim of ten independent LLM evaluations or production publication.
+not a claim of independent LLM evaluations or production publication.
 """
 import argparse
 from datetime import datetime, timezone
@@ -164,6 +164,26 @@ Path("run-id.txt").write_text(mlflow.active_run().info.run_id)
     record('project-review','检查真实短训练代码；识别同摘要副本并区分角色，不把候选当可删除空间',[work/'review.json',work/'syntax.log'])
     report=reports/'weekly.md';report.write_text('# 隔离演练周报\n\n## 本周完成\n完成合成数据投递和 5 步 CPU 训练。\n\n## 结果与证据\n运行 '+rid+'；证据见 '+str(work/'run-readback.log')+'。只验证工程链路，无科学性能结论。\n\n## 问题与阻塞\n正式项目登记、生产授权、GPU/多卡及管理端实验本尚未在本演练验证。\n\n## 下周计划\n成员按真实项目配置开展首次短运行。\n\n周检：'+str(work/'review.json')+'。\n交付：仅本地生成，未提交正式团队报告。\n')
     record('progress-report','按证据生成四栏报告并关联周检，明确未提交正式团队汇总',[report])
+    sys.path.insert(0, str(args.bundle/'dependencies/resource-maintenance'))
+    from resource_curation import prepare, draft
+    from resource_reconcile import reconcile
+    overrides = {'schema_version':'1.0','cards':{}}
+    card_item = dict(id='smoke-card',kind='dataset',title='Synthetic fixture',summary='Fixture',card={'metadata':{}})
+    evidence = prepare(card_item, overrides, project, ['README.md'])
+    proposal = dict(card_id='smoke-card',fields={'description':dict(value='合成训练工程的演练资料。',source_ids=['file-1'])})
+    candidate = draft(overrides,evidence,proposal,'deterministic fixture; no model invocation')
+    assert candidate['candidate']['cards']['smoke-card']['provenance']['description']['origin']=='llm'
+    write(work/'resource-card-draft.json',candidate)
+    record('resource-curate','隔离草稿 CLI 内核：真实短文件引用、模型标记和未发布状态；未声称调用真实模型',[work/'resource-card-draft.json'])
+    at=datetime.now(timezone.utc).isoformat()
+    feed=dict(schema='sounex.ledger-snapshot.v1',tables=[dict(kind=k,table_id='fixture-'+k,observed_at=at,status='complete',records=[]) for k in ('dataset','model','bench')])
+    inv=dict(assets=[dict(kind='dataset',key='share:/data/share/datasets/fixture',path='/data/share/datasets/fixture',node='share',observed_at=at)],coverage=[],gaps=[],member_candidates=[])
+    report=reconcile(inv,feed,as_of=at)
+    assert len(report['findings'])==1 and report['findings'][0]['code']=='unregistered'
+    unavailable=reconcile(inv,None,previous=report,as_of=at)
+    assert unavailable['status']=='skipped' and unavailable['findings'][0]['observation']=='not_rechecked'
+    write(work/'resource-reconcile.json',unavailable)
+    record('resource-reconcile','隔离快照核对识别未登记条目；台账不可用时保留旧问题，不误关闭',[work/'resource-reconcile.json'])
     assert {r['stage'] for r in results}=={s['id'] for s in manifest['stages']}
     print(json.dumps(dict(node=args.node,passed=len(results),work=str(work)),ensure_ascii=False))
 

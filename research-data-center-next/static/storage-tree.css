@@ -112,3 +112,32 @@
 }
 @media(max-width:1100px) { .storage-layout { grid-template-columns:210px minmax(0,1fr); } .storage-browser { padding:16px; } }
 @media(max-width:760px) { .storage-layout { grid-template-columns:1fr; } .storage-roots { border-right:0; border-bottom:1px solid var(--rp-line); } #storage-root-list { max-height:200px; } .storage-heading { align-items:start; } .storage-heading h3 { font-size:18px; } .storage-heading .button { flex-shrink:0; } .storage-metrics strong { font-size:16px; } .storage-directory-tools { align-items:start; } }
+
+/* Capacity cards inherit the workspace surface and palette. */
+.storage-capacity { margin:20px 24px 24px; }
+.storage-capacity-heading { display:flex;align-items:baseline;gap:16px;flex-wrap:wrap; }
+.storage-capacity-heading h4 { margin:0;font-size:16px; }
+.storage-capacity-heading p { color:var(--rp-muted);font-size:12px; }
+.storage-disks { display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px; }
+.storage-disk { padding:16px;border:1px solid var(--rp-line);border-radius:10px;background:var(--rp-surface);min-width:0; }
+.storage-disk-title { display:flex;align-items:baseline;justify-content:space-between;gap:8px; }
+.storage-disk h5 { margin:0;font-size:14px; }
+.storage-disk-title span,.storage-disk small { color:var(--rp-muted);font-size:11px; }
+.storage-disk-body { display:flex;align-items:center;gap:22px;margin:19px 0 14px; }
+.storage-battery { position:relative;isolation:isolate;width:64px;height:94px;flex-shrink:0;border:2px solid var(--rp-line);border-radius:8px;background:var(--rp-surface); }
+.storage-battery::before { content:'';position:absolute;top:-7px;width:24px;height:5px;left:18px;background:var(--rp-line);border-radius:3px 3px 0 0; }
+.storage-battery svg { position:absolute;inset:0;width:100%;height:100%;border-radius:5px; }
+.storage-battery rect { fill:color-mix(in srgb,var(--rp-accent) 25%,var(--rp-surface)); }
+.storage-disk.is-full .storage-battery rect { fill:color-mix(in srgb,var(--rp-warning) 25%,var(--rp-surface)); }
+.storage-battery strong { position:absolute;inset:0;display:grid;place-items:center;font:650 13px ui-monospace,monospace;color:var(--rp-ink); }
+.storage-disk dl { margin:0;flex:1; }
+.storage-disk dl>div { display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:5px 0; }
+.storage-disk dt { font-size:11px;color:var(--rp-muted); }
+.storage-disk dd { margin:0;font:600 12px ui-monospace,monospace;color:var(--rp-ink); }
+.storage-disk dl>div:first-child dd { font-size:16px; }
+.storage-disk p { margin:8px 0;font-size:11px;line-height:1.6;color:var(--rp-muted);overflow-wrap:anywhere; }
+@media(max-width:520px) { .storage-disks { grid-template-columns:minmax(0,1fr); } }
+
+.storage-other-disks { grid-column:1 / -1;font-size:12px;color:var(--rp-muted); }
+.storage-other-disks summary { padding:12px 0;cursor:pointer; }
+.storage-disk dt,.storage-disk dd { white-space:nowrap; }

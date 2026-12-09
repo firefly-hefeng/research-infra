@@ -1,0 +1,21 @@
+{
+  "schema": "sounex.card-workflow.v1",
+  "enabled": false,
+  "state_dir": "/var/lib/research-data-center/state/resource-cards",
+  "data_root": "/var/lib/research-data-center/workspace/data",
+  "platform_state": "/var/lib/research-data-center/state",
+  "max_jobs": 5,
+  "max_attempts": 3,
+  "targets": [],
+  "provider": {
+    "mode": "api",
+    "api_base": "",
+    "model": "",
+    "api_key_env": "RESEARCH_CARD_API_KEY",
+    "allow_remote_cards": false,
+    "timeout_seconds": 120,
+    "max_tokens": 8192
+  },
+  "reviewers": [],
+  "review_origins": ["https://rmp.wuwangwo.top"]
+}

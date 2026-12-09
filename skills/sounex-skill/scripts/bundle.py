@@ -73,8 +73,8 @@ def validate(root=ROOT):
     if m['schema_version'] != 1 or m['name'] != 'sounex-skill':
         raise ValueError('Unsupported workflow manifest')
     ids = [s['id'] for s in m['stages']]
-    if len(ids) != len(set(ids)) or len(ids) != 10:
-        raise ValueError('Expected ten distinct stages')
+    if len(ids) != len(set(ids)) or len(ids) != 12:
+        raise ValueError('Expected twelve distinct stages')
     info = context(root)
     paths = [root / 'SKILL.md', *(Path(p) for p in info['stages'].values()),
              Path(info['lab_mlflow']), Path(info['paper_curator'])]
@@ -130,6 +130,15 @@ def build(output, root=ROOT):
     contents['references/ingestion-protocol.md'] = Path(info['ingestion_protocol']).read_bytes()
     # Keep the three live standards next to the current intake guide for offline use.
     docs = Path(info['ingestion_protocol']).parent
+    contents['references/asset-ledger-sync.md'] = inside(docs, 'asset-ledger-sync.md').read_text(encoding='utf-8').replace(
+        '(incoming-guide.md)', '(ingestion-protocol.md)').encode('utf-8')
+    for name in ('resource-card-standard.md', 'resource-reconciliation.md', 'resource-card-review.md'):
+        contents['references/' + name] = inside(docs, name).read_bytes()
+    for name in ('card_provenance.py', 'dataset_cards.py', 'resource_curation.py', 'resource_reconcile.py', 'resource_workflow.py', 'resource_library.py', 'shared_assets.py'):
+        contents['dependencies/resource-maintenance/' + name] = inside(docs.parent, name).read_bytes()
+    contents['dependencies/resource-maintenance/resource_model_api.py'] = inside(root.parents[1], 'research-progress-next/research_weekly/model_api.py').read_bytes()
+    for name in ('resource-card-workflow.example.json', 'research-resource-cards.service', 'research-resource-cards.timer', 'resource-reconciliation.example.json', 'research-resource-reconcile.service', 'research-resource-reconcile.timer'):
+        contents['assets/' + name] = inside(docs.parent, 'deploy/' + name).read_bytes()
     for name in ('datasets', 'models', 'bench'):
         contents['references/intake/' + name + '.md'] = inside(docs, 'intake/' + name + '.md').read_bytes()
     for name in m['dependencies']:

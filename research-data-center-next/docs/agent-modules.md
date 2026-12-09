@@ -139,3 +139,9 @@ GET /api/platform/compute-reports?kind=week&start=<周一YYYY-MM-DD>
 - **研究执行：**当前可找到资料、成果、文献和进度，尚无统一的“输入方向→制定实验→申请算力→运行分析/训练”执行器。Agent 可按明确任务草拟方案；实际实验沿用已有代码、服务器账号和任务范围，在对应项目独立实验记录本记录输入版本、划分、配置、产物及负结果。
 
 维护命令和更新责任见[自动维护说明](agent-maintenance.md)。优先链接已有 README、报告和实验记录。
+
+### 资源卡缺项检查
+
+`GET /api/platform/library?view=audit&kind=model` 返回逐卡的缺失字段；`kind` 还可选 `dataset`、`bench`，省略时查询全部。信息完整度不代表许可获批或结果通过验证。列表 `items` 为独立卡片，`ledger.items` 为人工台账视图；卡片通过 `ledger_refs` 关联台账，数量不要求相等。整理步骤见[资源卡维护规范](resource-card-standard.md)。现有 MCP `asset_catalog` 详情沿用相同的卡片 JSON。
+
+卡片自动整理采用[自动起草、人工确认发布](resource-card-review.md)。内置 Skill 的 `workflow` 只生成私有草稿；`/api/admin/resource-cards` 属于单独配置的管理员审核入口，不加入统一只读 MCP，也不接受普通目录令牌作为审核身份。确认后仍通过原资源接口提供带生成标记的正文。是否启用以部署记录为准。

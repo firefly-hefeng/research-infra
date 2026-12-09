@@ -6,6 +6,8 @@
 | --- | --- |
 | sounex-skill/SKILL.md | 总入口、按需查询工具和阶段，references/connect.md 给出服务器与远程连接示例。 |
 | sounex-skill/scripts/bundle.py | 构建和校验带来源清单的 ZIP。 |
+| sounex-skill/scripts/asset_check.py | 检查新公库资源；正式发布后用 `--request-ledger-sync` 请求内置 Agent 更新飞书总台账。成员不持有平台应用密钥，完成状态以目录 API／MCP 的 `ledger_sync` 回执为准。 |
+| sounex-skill/scripts/resource_maintenance.py | `workflow` 自动起草、网页人工审核发布；`cards` 离线准备证据和带来源的模型草稿；`reconcile` 复用扫描快照生成管理员差异报告。两个新增阶段分别为 lab-resource-curate、lab-resource-reconcile；飞书未授权时实时对账保持关闭。 |
 | install.py、deploy-team.py | 当前 Linux 账号或两节点中央发行，保留既有客户端和发行版本。 |
 | sounex-skill/scripts/agent_rules.py、sounex-skill/assets/agents-*.md | 在 101 或 47 的成员账号中维护全局及选中项目 `AGENTS.md` 中的 Sounex 段落。脚本按指定目录预检或应用，模板随 Skill 发行。 |
 | sounex-skill/references/project-rule-scope.json | 服务器自动配置时可维护的已审核团队项目目录。成员在本人项目容器内显式选中的新建空项目由配置器另行核验。每项记录节点或共享挂载、目录属主 UID、规范化绝对路径的 SHA-256。项目调整时，先核对它是成员实际维护的工作区，再随发行更新。 |

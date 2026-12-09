@@ -24,7 +24,7 @@ class DatasetCardTests(unittest.TestCase):
 
     def test_all_records_have_cards_and_unknowns_remain_unknown(self):
         data = library_payload(ROOT/'data')
-        self.assertEqual(len(data['items']),318)
+        self.assertEqual(len(data['items']),334)
         self.assertEqual(sum(item['kind']=='model' and item['source']=='inventory' for item in data['items']),9)
         coswara = next(i for i in data['items'] if i['title']=='Coswara')
         self.assertNotIn('153',coswara['summary'])
@@ -32,7 +32,7 @@ class DatasetCardTests(unittest.TestCase):
         for item in data['items']:
             self.assertIn('metadata',item['card'])
             if item['card']['location']:
-                self.assertTrue(item['card']['location'].startswith(('/data/share/datasets/', '/data/share/models/')))
+                self.assertTrue(item['card']['location'].startswith(('/data/share/datasets/', '/data/share/models/', '/data/share/bench/')))
         self.assertEqual(sum(bool(i['card']['files']) for i in data['items']),35)
         self.assertEqual(sum(i['card']['preview']['available'] for i in data['items']),7)
         readme=card_readme(coswara)
@@ -61,7 +61,8 @@ class DatasetCardTests(unittest.TestCase):
         for path in ('../secret.wav', '/etc/secret.wav', '.hidden.wav'):
             with self.assertRaises(ValueError):
                 validate_observation({'preview': {'available':True,'rows':[{'audio_file':path}],'schemas':[]}})
-        self.assertEqual(sum(source['count'] for source in payload['sources']),len(payload['items']))
+        self.assertEqual(payload['card_audit']['total'],len(payload['items']))
+        self.assertEqual(next(s['count'] for s in payload['sources'] if s['id']=='feishu'),len(payload['ledger']['items']))
 
     def test_exports_do_not_interpret_descriptive_text(self):
         data=library_payload(ROOT/'data')['items'][0]
@@ -70,6 +71,46 @@ class DatasetCardTests(unittest.TestCase):
         self.assertIn('    # fake heading',card_readme(data))
 
 class DatasetCardHTTPTests(unittest.TestCase):
+    def test_ledger_receipt_is_readonly_and_bound_to_visible_asset(self):
+        import hashlib
+        import threading
+        from urllib.request import Request, urlopen
+        from catalog import import_catalog
+        from server import create_server
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            db = state/'catalog.db'
+            import_catalog({'schema_version':'1.0','assets':[{'id':'example','name':'Example','kind':'dataset','status':'documented'}]},db)
+            fields = dict(title='Ledger fixture', version='v1', summary='synthetic fixture', source='test', license='CC0', usage='test only', quantity='1 file')
+            row = dict(id='shared-dataset-ledger-fixture', kind='dataset', location='/data/share/datasets/ledger-fixture',
+                       fields=fields, declared=True, ledger_requested=True)
+            digest = hashlib.sha256(json.dumps({key:row[key] for key in ('kind','location','fields')}, ensure_ascii=False,
+                                               sort_keys=True,separators=(',',':')).encode()).hexdigest()
+            (state/'shared-assets.json').write_text(json.dumps(dict(schema_version=1,observed_at='2026-12-08T12:00:00Z',items=[row])))
+            (state/'asset-ledger').mkdir()
+            receipt = dict(kind='dataset', location=row['location'], digest=digest, version='v1', state='synced',
+                           record_id='recfixture', verified_at='2026-12-08T12:01:00Z', attempts=1)
+            status_file = state/'asset-ledger/status.json'
+            status_file.write_text(json.dumps(dict(schema='sounex.ledger-status.v1',items=[receipt])))
+            token = 'synthetic-ledger-receipt-token-long-enough'
+            server = create_server(db, port=0, root=ROOT, token=token, state_dir=state)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            def read():
+                req = Request(f'http://127.0.0.1:{server.server_port}/api/platform/library/'+row['id'],
+                              headers={'Authorization':'Bearer '+token})
+                with urlopen(req,timeout=5) as result:
+                    return json.load(result)
+            try:
+                result = read()
+                self.assertEqual(result['ledger_sync']['state'],'synced')
+                self.assertEqual(result['card']['ledger_sync']['record_id'],'recfixture')
+                self.assertNotIn('attempts',result['ledger_sync'])
+                status_file.write_text('{malformed')
+                self.assertEqual(read()['ledger_sync']['state'],'requested')
+            finally:
+                server.shutdown();server.server_close();thread.join(timeout=3)
+
     def test_detail_and_readme_keep_auth_and_missing_record_contract(self):
         import http.client
         import threading

@@ -178,7 +178,7 @@ class PlatformTools:
         if len(terms) > 1:
             # All aliases must see one edition of the published directory.
             rows = matching_assets(rows, "", query)
-        keys = ("id", "kind", "title", "summary", "version", "updated_at")
+        keys = ("id", "kind", "title", "summary", "version", "updated_at", "ledger_sync")
         end = offset + limit
         ids = [row.get("id", row.get("registry_id")) for row in rows]
         revision = hashlib.sha256(json.dumps(ids, ensure_ascii=False).encode()).hexdigest()

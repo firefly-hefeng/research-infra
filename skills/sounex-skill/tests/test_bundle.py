@@ -80,7 +80,26 @@ class PortablePackageTests(unittest.TestCase):
                 for key in ['policy', 'ingestion_protocol', 'lab_mlflow', 'paper_curator', 'training_access']:
                     self.assertTrue(Path(value[key]).is_file())
                     self.assertTrue(Path(value[key]).is_relative_to(root))
-                self.assertEqual(len(value['stages']), 10)
+                self.assertEqual(set(value['stages']), {stage['id'] for stage in bundle.read(ROOT / 'manifest.json')['stages']})
+
+    @unittest.skipIf(sys.version_info < (3, 10), 'Resource maintenance requires Python 3.10+')
+    def test_card_and_reconcile_commands_work_without_source_repo(self):
+        root = self.extract()
+        script = root / 'scripts/resource_maintenance.py'
+        for command in ('cards', 'reconcile', 'workflow'):
+            subprocess.run([sys.executable, str(script), command, '--help'], cwd=root.parent,
+                           check=True, capture_output=True, text=True)
+        config = root / 'assets/resource-reconciliation.example.json'
+        self.assertFalse(json.loads(config.read_text())['enabled'])
+        result = subprocess.run([sys.executable, str(script), 'reconcile', 'run', '--config', str(config)],
+                                cwd=root.parent, check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(result.stdout)['status'], 'disabled')
+        workflow_config = root / 'assets/resource-card-workflow.example.json'
+        result = subprocess.run([sys.executable, str(script), 'workflow', 'run', '--config', str(workflow_config)],
+                                cwd=root.parent, check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(result.stdout)['status'], 'disabled')
+        self.assertTrue((root / 'dependencies/resource-maintenance/resource_model_api.py').is_file())
+        self.assertTrue((root / 'references/resource-card-review.md').is_file())
 
     def test_policy_and_original_dependencies_are_unchanged(self):
         root = self.extract()

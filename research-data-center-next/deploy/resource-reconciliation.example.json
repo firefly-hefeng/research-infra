@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "state_dir": "/var/lib/research-data-center/state/resource-reconciliation",
+  "storage_state": "/data/share/public/rmp/.storage-tree",
+  "shared_snapshot": "/var/lib/research-data-center/state/shared-assets.json",
+  "ledger_snapshot": "/var/lib/research-data-center/state/asset-ledger/three-tables.json",
+  "library_snapshot": "/var/lib/research-data-center/state/resource-library.json",
+  "max_age_hours": 36
+}

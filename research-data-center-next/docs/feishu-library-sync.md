@@ -9,3 +9,5 @@
 刷新失败时继续使用上一次成功的快照。简介按飞书记录 ID 和标题匹配，新条目出现后可补简介。门户读取上述五列；已有四列缓存可按细分类显示一级标签。飞书原表权限由原文档管理。
 
 [飞书开放平台多维表格说明](https://open.feishu.cn/document/docs/bitable-v1/faq?lang=zh-CN)
+
+上传完成后反向更新总台账由独立的 `asset_ledger.py` 负责，见[公库上传与飞书总台账同步](asset-ledger-sync.md)。本文件中的 `sync_feishu_library.py` 仍只负责读台账、刷新网页缓存。不要用“读缓存成功”代替实际写入权限测试。

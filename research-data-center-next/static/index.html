@@ -24,6 +24,8 @@
   <script src="/app.js" defer></script>
   <script src="/storage-tree.js" defer></script>
   <link rel="stylesheet" href="/storage-tree.css">
+  <link rel="stylesheet" href="/resource-review.css">
+  <script src="/resource-review.js" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -84,6 +86,7 @@
       <a class="nav-link" href="#library-models">模型</a>
       <a class="nav-link" href="#library-bench">评测基准</a>
       <a class="nav-link" href="#feishu-ledger">飞书台账</a>
+      <a class="nav-link" href="#resource-review">资源审核</a>
       <a class="nav-link" href="#catalog" data-nav="catalog">服务器目录</a>
     </nav>
     <div class="sidebar-bottom"><a href="#documents/workspace-guide" class="nav-link"><svg class="icon"><use href="#i-book"/></svg>如何使用</a><a href="#agent" class="nav-link"><svg class="icon"><use href="#i-code"/></svg>Agent 接入</a></div>
@@ -168,6 +171,7 @@
         </div>
         <section id="storage-panel" class="storage-panel" aria-labelledby="storage-title" hidden>
           <header class="storage-heading"><div><h3 id="storage-title">文件存在哪里，空间用在哪里</h3><p>复用项目目录登记，完整扫描文件明细与空间占用。</p></div><button type="button" class="button button-secondary" id="storage-refresh">刷新结果</button></header>
+          <section class="storage-capacity" aria-label="磁盘容量"><div class="storage-capacity-heading"><h4>磁盘容量</h4><p>已用与可用空间 · 读取服务器快照</p></div><div id="storage-disks" class="storage-disks"></div><p id="storage-capacity-status" class="storage-small" role="status">正在读取容量…</p></section>
           <p class="storage-notice" id="storage-coverage" role="status">正在读取目录清单…</p>
           <div class="storage-layout">
             <aside class="storage-roots" aria-label="已登记的存储目录">
@@ -182,7 +186,7 @@
                 <p id="storage-full-path" class="storage-full-path"></p>
                 <div id="storage-metrics" class="storage-metrics"></div>
                 <div class="storage-directory-tools"><div><p id="storage-observed"></p><p id="storage-job" role="status"></p></div><button id="storage-scan" type="button" class="button button-primary">完整扫描此目录</button></div>
-                <div class="storage-file-tools"><label class="sr-only" for="storage-file-search">筛选当前层名称</label><input id="storage-file-search" type="search" placeholder="筛选当前层文件名"><label>排序 <select id="storage-sort"><option value="size">实际占用</option><option value="name">名称</option><option value="modified">修改时间</option></select></label></div>
+                <div class="storage-file-tools"><label class="sr-only" for="storage-file-search">筛选当前层名称</label><input id="storage-file-search" type="search" placeholder="筛选当前层文件名"><label>排序 <select id="storage-sort"><option value="size">实际占用：从大到小</option><option value="file_size">文件大小：从大到小</option><option value="name">名称</option><option value="modified">最近修改</option></select></label></div>
                 <div class="storage-table-wrap"><table class="storage-table"><thead><tr><th>名称</th><th>实际占用</th><th>文件大小</th><th>修改时间 / 所有者</th><th>扫描状态</th></tr></thead><tbody id="storage-entries"></tbody></table></div>
                 <div class="storage-pagination"><span id="storage-page-info"></span><div><button type="button" id="storage-prev">上一页</button><button type="button" id="storage-next">下一页</button></div></div>
                 <p class="storage-small">完整扫描会自动处理整个目录；存在读取异常时，容量只包含可读取的部分。文件大小与实际占用可能因稀疏文件、硬链接而不同。补扫子目录不会改写父目录旧的汇总值，请留意各自的更新时间。</p>
@@ -208,6 +212,7 @@
             <a id="data-reference-link" href="#literature" class="workspace-link">资料参考 <span aria-hidden="true">↗</span></a>
           </div>
         </div>
+        <section id="resource-review" class="resource-review" hidden aria-label="资源草稿审核"></section>
         <section id="dataset-detail" class="dataset-detail" hidden aria-label="资源详情"></section>
         <section id="resource-library" class="resource-library" aria-label="数据与模型浏览">
           <nav class="library-tabs" aria-label="资源类型与来源">

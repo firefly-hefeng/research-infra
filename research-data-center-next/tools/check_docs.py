@@ -28,7 +28,7 @@ def main():
     docs_index = json.loads((ROOT / 'data' / 'workspace-docs.json').read_text(encoding='utf-8'))
     app_routes = {'library-models', 'library-bench', 'feishu-ledger'} | {f"documents/{item['id']}" for item in docs_index['items']}
     # Verified default child views in workspace-navigation.js, not HTML anchors.
-    app_routes.update({'papers/discover', 'progress/team', 'progress/team?section=digest'})
+    app_routes.update({'papers/discover', 'papers/frontier', 'progress/team', 'progress/team?section=digest'})
     documents = list((ROOT / 'docs').rglob('*.html')) + [ROOT / 'static' / 'index.html']
     parsed, errors, checked = {}, [], 0
     for source in documents:

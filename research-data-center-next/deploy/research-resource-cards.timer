@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly resource-card drafts; publication requires human review
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=5min
+Unit=research-resource-cards.service
+
+[Install]
+WantedBy=timers.target

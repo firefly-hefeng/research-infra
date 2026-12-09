@@ -1,0 +1,18 @@
+[Unit]
+Description=Compare existing resource metadata with authorized ledger snapshots
+After=network-online.target
+ConditionPathExists=/etc/research-resource-reconcile.json
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+UMask=0077
+ExecStart=/data/services/miniforge3/bin/python /data/share/tools/sounex-skill/current/scripts/resource_maintenance.py reconcile run --config /etc/research-resource-reconcile.json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/research-data-center/state/resource-reconciliation
+Nice=15
+TimeoutStartSec=15min

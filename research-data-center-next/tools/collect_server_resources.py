@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from platform_data import SERVERS, metrics, public_server, stamp
 
 REMOTE_PROBE = r'''
-import csv, datetime, json, os, subprocess, time
+import csv, datetime, hashlib, json, os, subprocess, time
 from io import StringIO
 try:import pwd
 except ImportError:pwd=None
@@ -129,12 +129,17 @@ except Exception: fail('gpu','unavailable')
 disks=[]
 try:
     with open('/proc/self/mountinfo') as f:
-        mounted={line.split()[4]:line.split(' - ',1)[1].split()[0] for line in f}
+        mounted={line.split()[4]:line.split(' - ',1)[1].split()[:2] for line in f}
     for path in ('/','/data','/data/share','/data/share_cold'):
         if path not in mounted:continue
         try:
             info=os.statvfs(path);total=info.f_blocks*info.f_frsize;available=info.f_bavail*info.f_frsize
-            disks.append({'mount':path,'filesystem':mounted[path],'total_bytes':total,'available_bytes':available,'used_percent':round(100*(1-available/total),2) if total else None})
+            free=info.f_bfree*info.f_frsize
+            filesystem,source=mounted[path]
+            identity=hashlib.sha256((filesystem+':'+source).encode()).hexdigest()[:24] if filesystem.startswith('nfs') else None
+            disks.append({'mount':path,'filesystem':filesystem,'storage_id':identity,'total_bytes':total,
+                          'used_bytes':total-free,'reserved_bytes':max(0,free-available),
+                          'available_bytes':available,'used_percent':round(100*(1-available/total),2) if total else None})
         except Exception:fail('disk','unavailable')
 except Exception:fail('disk','unavailable')
 print(json.dumps({'observed_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'cpu':cpu,'memory':memory,'gpus':gpus,'disks':disks,'errors':errors}))

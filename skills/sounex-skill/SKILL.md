@@ -1,6 +1,6 @@
 ---
 name: sounex-skill
-description: 在实验室 101、47 接到普通科研目标时主动使用：先查询轻量研究摘要，按需核对数据、模型、Bench 与既有项目，制定方案；对获准的训练或评估自动跟踪和回查真实电子实验本。也用于成员配置、归档报告、文献查询与资产入库。
+description: 在实验室 101、47 接到普通科研目标时主动使用：先查询轻量研究摘要，按需核对数据、模型、Bench 与既有项目，制定方案；对获准的训练或评估自动跟踪和回查真实电子实验本。也用于成员配置、归档报告、文献查询与资产入库。并为资料维护者整理带来源标记的资源卡和私有对账报告。
 ---
 
 # Sounex Skill
@@ -27,6 +27,10 @@ Codex 配置时将科研指引写入服务器上该成员的全局 `AGENTS.md`�
 
 - 上传公开数据集或模型：使用 [lab-asset-submit](stages/lab-asset-submit/SKILL.md)，读取 [上传规范](references/upload-standard.md)。核对 Data sheet／资料卡的实际目录、许可与已有版本，准备人读说明和现有平台清单，核验后发布到 datasets 或 models。
 - 训练前、活跃项目每周检查或交接：使用 [lab-project-review](stages/lab-project-review/SKILL.md)，读取 [训练代码规范](references/training-code-standard.md)。`scripts/code_audit.py` 只读扫描小型源码和文件元数据，输出复查线索；不哈希大权重、不执行代码、不删除文件。
+
+## 维护资源卡与核对台账
+
+资料维护者使用 [lab-resource-curate](stages/lab-resource-curate/SKILL.md)，按方案 B 从授权的短元数据自动起草卡片，经管理员在“资源审核”核对后发布；配置见包内 `references/resource-card-review.md`。模型生成内容逐字段标注，人工核验与生成来源分开记录；卡片整理不依赖飞书写权限。管理员使用 [lab-resource-reconcile](stages/lab-resource-reconcile/SKILL.md)，复用已有扫描和三库台账快照生成私有差异报告。飞书未授权时跳过实时对账，不启用调度。
 
 ## 自动匹配当前机器
 

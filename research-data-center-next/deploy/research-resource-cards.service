@@ -1,0 +1,22 @@
+[Unit]
+Description=Generate private resource-card drafts from approved short metadata
+After=network-online.target
+ConditionPathExists=/etc/research-resource-cards.json
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+UMask=0077
+EnvironmentFile=-/etc/research-resource-cards.env
+ExecStart=/data/services/miniforge3/bin/python /data/share/tools/sounex-skill/current/scripts/resource_maintenance.py workflow run --config /etc/research-resource-cards.json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/research-data-center/state/resource-cards
+Nice=15
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target
