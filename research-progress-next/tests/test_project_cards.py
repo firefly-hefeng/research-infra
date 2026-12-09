@@ -10,6 +10,40 @@ from research_weekly.project_cards import blueprint, build_cards, public_text
 from research_weekly.team_inventory import FILENAME
 
 
+def test_public_search_fields_account_resolution_and_stable_pages(monkeypatch):
+    from research_weekly import members, project_cards, project_context
+    app = Flask(__name__)
+    app.config['RESEARCH'] = {}
+    app.register_blueprint(blueprint)
+    cards = [
+        {'id':'P1','name':'情感筛查','members':['甲'],'abstract':{'text':'评估抑郁症状'}},
+        {'id':'P2','name':'访谈','members':['乙'],'keywords':['depression']},
+        {'id':'AD','name':'认知基准','members':[],'private_notes':'抑郁'},
+    ]
+    monkeypatch.setattr(project_cards,'published_cards',lambda: {'revision':'r','projects':cards})
+    monkeypatch.setattr(project_context,'notebook_contexts',lambda cfg: [])
+    monkeypatch.setattr(members,'registered_members',lambda cfg: [{'id':'member-a','name':'甲'}])
+    contributor = {'id':'member-a','name':'甲','linux_account':'account-a'}
+    discovered = {'id':'candidate','name':'试验','members':['甲'],'contributors':[contributor],
+                  'as_of':'2026-12-01','pending_merge':True}
+    monkeypatch.setattr(project_context,'discoveries',lambda cfg: {'candidate':discovered})
+    client = app.test_client()
+    base = '/api/team/project-cards/context-index'
+    params = {'q':'MDD','aliases':'抑郁|depression','limit':1}
+    a = client.get(base,query_string=params).get_json()
+    b = client.get(base,query_string={**params,'offset':1}).get_json()
+    assert (a['count'],a['next_offset'],b['next_offset'],a['revision']) == (2,1,None,b['revision'])
+    assert [p['matched_fields'] for p in a['projects']+b['projects']] == [['abstract'],['keywords']]
+    assert all(p['id'] in p['context_url'] for p in a['projects']+b['projects'])
+    matched = client.get(base,query_string={'q':'account-a'}).get_json()
+    assert matched['resolved_member'] == {'id':'member-a','name':'甲'}
+    assert {p['id'] for p in matched['projects']} == {'P1','candidate'}
+    discovered['contributors'].append({'id':'b','name':'乙','linux_account':'account-a'})
+    ambiguous = client.get(base,query_string={'q':'account-a'}).get_json()
+    assert ambiguous['resolved_member'] is None and ambiguous['count']==0
+    assert client.get(base,query_string={'limit':51}).status_code==400
+
+
 def sheet(book, name, columns, rows):
     page = book.create_sheet(name)
     for row in [[name], ['供团队维护'], columns, *rows]:

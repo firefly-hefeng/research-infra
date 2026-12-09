@@ -139,8 +139,48 @@ class PlatformToolsTest(unittest.TestCase):
         value = self.api.project_context(query="AD")
         self.assertEqual(value["data"]["items"][0]["id"], "AD-S20")
         self.assertEqual(self.source.calls[-1], ("project_index", "", {"q":"AD"}))
+        self.api.project_context()
+        self.assertEqual(self.source.calls[-1], ("project_index", "", None))
+        self.api.project_context(offset=0)
+        self.assertEqual(self.source.calls[-1], ("project_index", "", {"offset":0, "limit":20}))
         with self.assertRaises(ValueError):
             self.api.project_context("AD-S20", query="AD")
+
+    def test_topic_discovery_pages_projects_and_uses_one_row_per_asset_id(self):
+        self.source.responses["library"] = {"items": [
+            {"id":"d1","title":"一","aliases":["depression"]}, {"id":"d2","title":"二","card":{"metadata":{"tasks":"抑郁"}}},
+            {"id":"d1","title":"一","summary":"MDD"}, {"id":"AD","title":"认知评测","private_note":"depression"}]}
+        page = self.api.asset_catalog(kind="dataset", query="MDD", limit=1, offset=1)
+        self.assertEqual([row["id"] for row in page["data"]["items"]], ["d2"])
+        self.assertEqual(page["data"]["total"], 2)
+        self.assertIsNone(page["data"]["next_offset"])
+        self.assertEqual(len(page["reads"]), 1)
+        self.assertEqual(len(page["data"]["search_terms"]), 7)
+        for query in ("忧郁","抑郁症","重性抑郁障碍","抑鬱症"):
+            other = self.api.asset_catalog(kind="dataset", query=query)
+            self.assertEqual(other["reads"], page["reads"])
+            self.assertEqual(other["data"]["revision"], page["data"]["revision"])
+        self.api.project_context(query="depression", offset=2, limit=1)
+        params = self.source.calls[-1][2]
+        self.assertEqual((params["q"], params["offset"], params["limit"]), ("depression", 2, 1))
+        self.assertIn("抑郁", params["aliases"].split("|"))
+
+    def test_multiple_topic_candidates_and_unique_account_resolution(self):
+        self.source.responses["methods"]["directions"] = [
+            {"id":"p1","title":"抑郁筛查","methods":[]}, {"id":"p2","title":"访谈","summary":"MDD","methods":[]}]
+        methods = self.api.direction_methods("忧郁")["data"]["methods"]
+        self.assertEqual([r["id"] for r in methods["candidates"]], ["p1","p2"])
+        self.assertEqual(methods["directions"], [])
+        self.assertEqual(self.api.direction_methods("p2")["data"]["methods"]["directions"][0]["id"], "p2")
+        self.source.responses["directions"]["items"] = [{"id":"p1","title":"抑郁筛查"}]
+        self.assertEqual(self.api.direction_progress("depression")["data"]["directions"]["candidates"][0]["id"], "p1")
+        self.source.responses["project_index"] = {"resolved_member":{"id":"m_test","name":"甲"}}
+        self.source.responses["digest"]["document"]["members"] = [
+            {"id":"m_test","name":"甲","done":[],"results":[],"blockers":[],"next":[]}]
+        member = self.api.member_progress("loginname")
+        self.assertEqual(member["data"]["member_resolution"]["id"], "m_test")
+        self.assertEqual(member["data"]["digest"]["record"]["id"], "m_test")
+        self.assertIn("project_index",[r["key"] for r in member["reads"]])
 
     def test_asset_directory_pagination(self):
         rows = [{"id": "asset-" + str(i), "kind": "dataset"} for i in range(52)]
@@ -379,6 +419,17 @@ class PlatformSourceHttpTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.source.get("experiment", "not-an-id")
         self.assertEqual(len(self.server.requests), 1)
+
+    def test_project_index_allows_only_declared_search_and_paging_fields(self):
+        from urllib.parse import urlencode
+        args = {"offset": 2, "limit": 1, "q": "抑郁症", "aliases": "抑郁|忧郁|抑鬱|憂鬱|depression|depressive|MDD"}
+        path = "/api/team/project-cards/context-index?" + urlencode(args)
+        self.respond(path, {"count": 3, "projects":[{"id":"P3"}], "next_offset":None})
+        call = PlatformTools(self.source).project_context(query="抑郁症", offset=2, limit=1)
+        self.assertEqual(call["data"]["projects"], [{"id":"P3"}])
+        self.assertEqual(call["reads"][0]["path"], path)
+        with self.assertRaises(ValueError):
+            self.source.get("project_index", query={"file": "ignored"})
 
     def test_project_context_forwards_pages_and_current_archived_run_evidence(self):
         pid, member, rid = "auto-" + "a" * 22, "member-a", "1" * 32

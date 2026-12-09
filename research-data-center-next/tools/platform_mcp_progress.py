@@ -9,6 +9,24 @@ def selected(row, keys):
     return {k: row[k] for k in keys.split() if k in row}
 
 
+def search_terms(query):
+    # Topic discovery only. A mention identifies a candidate, never a diagnosis or a validated task.
+    terms = ('抑郁', '忧郁', '抑鬱', '憂鬱', 'depression', 'depressive', 'MDD')
+    aliases = {'抑郁症', '忧郁症', '抑鬱症', '憂鬱症', '重性抑郁障碍', '重性抑鬱障礙', 'major depressive disorder'}
+    return terms if query.casefold() in aliases.union(s.casefold() for s in terms) else (query,)
+
+
+def topic_candidates(items, query):
+    terms = [s.casefold() for s in search_terms(query)]
+    return [r for r in items if any(t in str(r.get(k) or '').casefold()
+                                    for k in ('id', 'name', 'title', 'question', 'summary') for t in terms)]
+
+
+def options(items):
+    return {'found': bool(items), 'match_mode': 'candidates',
+            'candidates': [selected(r, 'id name title registered_direction_id') for r in items]}
+
+
 def rows(doc, key):
     items = doc.get(key)
     if not isinstance(items, list) or not all(isinstance(r, dict) for r in items):
@@ -77,6 +95,15 @@ class ProgressTools:
             raise ValueError("查询最长 180 字，每栏可读取 1 至 8 条。")
         query = query.strip()
         result, issues = {}, []
+        if scope == 'member' and query and query.isascii() and not query.startswith(('m_', 'linux-')):
+            try:
+                idx, origin = self.source.get('project_index', query={'q': query, 'limit': 1})
+                resolved = idx.get('resolved_member') or {}
+                if resolved.get('id'):
+                    query = resolved['id']
+                    result['member_resolution'] = {'source': origin, **selected(resolved, 'id name')}
+            except (Unavailable, OSError):
+                issues.append({'source': PATHS['project_index'], 'message': '账号归属索引未取得，仍按输入值查询进展。'})
 
         def read(key, project):
             try:
@@ -105,6 +132,8 @@ class ProgressTools:
                 if query:
                     entry = match(records, query)
                     out["found"] = entry is not None
+                    if entry is None and scope == 'direction':
+                        out.update(options(topic_candidates(records, query)))
                     if entry:
                         out["record"] = {**selected(entry, "id name title report_count last_report_at"),
                                          **evidence(entry, document, ("done", "results", "blockers", "next"), limit)}
@@ -135,6 +164,8 @@ class ProgressTools:
             if not query:
                 return {"items": [selected(r, "id title lead updated_at") for r in items], "unavailable": raw.get("unavailable", [])}
             item = match(items, query)
+            if item is None:
+                return {**options(topic_candidates(items, query)), "unavailable": raw.get("unavailable", [])}
             return {"found": bool(item), **({"record": selected(item, "id title question progress next lead updated_at evidence")} if item else {}),
                     "unavailable": raw.get("unavailable", [])}
 
@@ -148,6 +179,8 @@ class ProgressTools:
                                    "method_count": len(rows(r, "methods"))} for r in items]}
             current = match(items, query)
             matches = [current] if current else [r for r in items if r.get("registered_direction_id") == query]
+            if not matches:
+                return {**edition, **options(topic_candidates(items, query)), 'directions': [], 'sources': []}
             records, used = [], set()
             for entry in matches:
                 row = selected(entry, "id kind title question summary registered_direction_id owner contributors verification_contacts next_step next_step_basis source_ids")

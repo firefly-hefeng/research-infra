@@ -330,7 +330,14 @@ def context_index():
     from .project_context import discoveries, notebook_contexts
     payload = published_cards()
     query = request.args.get('q', '').strip().casefold()
-    if len(query) > 160:
+    terms = [t for t in dict.fromkeys([query, *request.args.get('aliases', '').casefold().split('|')]) if t]
+    try:
+        offset = int(request.args.get('offset', 0))
+        limit = int(request.args['limit']) if 'limit' in request.args else None
+    except ValueError:
+        abort(400)
+    if (len(query) > 180 or len(terms) > 8 or any(len(t) > 180 for t in terms)
+            or not 0 <= offset <= 100000 or (limit is not None and not 1 <= limit <= 50)):
         abort(400)
     projects = {p['id']: {**{k: p[k] for k in ('id', 'name', 'stage', 'members', 'section') if k in p},
                            'basis': 'published_card'} for p in payload['projects']}
@@ -341,14 +348,54 @@ def context_index():
                                             'basis': 'discovered_project'})
         project['contributors'] = entry.get('contributors', [])
     from .members import registered_members
-    roster = {m['id'].casefold(): m['name'] for m in registered_members(current_app.config['RESEARCH'])}
-    selected_name = roster.get(query)
-    items = [p for p in projects.values() if not query or selected_name in p.get('members', []) or query in ' '.join(
-        [p['id'], p['name'], p.get('section', ''), *p.get('members', []),
-         *(m['id'] for m in p.get('contributors', []))]).casefold()]
-    version = sha256(json.dumps([payload['revision'], list(projects.values())], ensure_ascii=False,
+    members = registered_members(current_app.config['RESEARCH'])
+    identities = {m['id']: m['name'] for m in members}
+    aliases = defaultdict(set)
+    for project in projects.values():
+        for member in project.get('contributors', []):
+            identities[member['id']] = member['name']
+            if member.get('linux_account'):
+                aliases[member['linux_account'].casefold()].add(member['id'])
+    for mid, name in identities.items():
+        for key in (mid, name):
+            aliases[key.casefold()].add(mid)
+    member_ids = aliases.get(query, set())
+    resolved = next(iter(member_ids)) if len(member_ids) == 1 else None
+    cards = {c['id']: c for c in payload['projects']}
+    items = []
+    for p in projects.values():
+        card = cards.get(p['id'], {})
+        fields = {'id': p['id'], 'name': p['name'], 'section': p.get('section', ''),
+                  'members': ' '.join([*p.get('members', []), *card.get('owners', [])])}
+        for k in ('overview', 'progress', 'stage', 'keywords', 'methods'):
+            val = card.get(k)
+            if isinstance(val, str):
+                fields[k] = val
+            elif isinstance(val, list):
+                fields[k] = ' '.join(v if isinstance(v, str) else str(v.get('name') or v.get('text') or '')
+                                     for v in val if isinstance(v, (str, dict)))
+        abstract = card.get('abstract')
+        if isinstance(abstract, dict):
+            fields['abstract'] = abstract.get('text') or ''
+        hits = [key for key, value in fields.items() if any(t in value.casefold() for t in terms)]
+        if resolved and (identities[resolved] in p.get('members', []) or identities[resolved] in card.get('owners', [])
+                         or any(m['id'] == resolved for m in p.get('contributors', []))):
+            hits.append('member_identity')
+        if terms and not hits:
+            continue
+        row = {**p, 'context_url': '/progress/api/team/project-cards/' + p['id'] + '/context'}
+        if hits:
+            row['matched_fields'] = hits
+        items.append(row)
+    if query:
+        items.sort(key=lambda p: (p['id'].casefold() != query, p['name'].casefold() != query,
+                                  'name' not in p['matched_fields'], p['basis'] != 'published_card', p['id']))
+    version = sha256(json.dumps([payload['revision'], items, resolved], ensure_ascii=False,
                                 sort_keys=True).encode()).hexdigest()
-    return jsonify(schema_version=1, revision=version, count=len(items), projects=items)
+    end = offset + limit if limit is not None else len(items)
+    return jsonify(schema_version=1, revision=version, count=len(items), offset=offset, limit=limit,
+                   next_offset=end if end < len(items) else None, projects=items[offset:end],
+                   resolved_member={'id': resolved, 'name': identities[resolved]} if resolved else None)
 
 
 @blueprint.get('/<project_id>/notebook.ipynb')

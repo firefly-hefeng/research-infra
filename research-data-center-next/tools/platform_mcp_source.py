@@ -132,7 +132,7 @@ class PlatformSource:
             path = template
         if query:
             allowed = {"reports": {"kind", "start"}, "library": {"kind", "q", "view"},
-                       "project_index": {"q"}, "project": {"offset", "limit"}, "activity": {"week", "member"},
+                       "project_index": {"q", "aliases", "offset", "limit"}, "project": {"offset", "limit"}, "activity": {"week", "member"},
                        "literature_digest": {"direction"}}
             if key not in allowed or not set(query) <= allowed[key] or (key == "reports" and set(query) != allowed[key]):
                 raise ValueError("此来源不接受这些查询参数。")

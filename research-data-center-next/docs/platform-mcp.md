@@ -25,6 +25,10 @@
 
 ## 从项目进展找到一次训练
 
+项目目录支持 `project_context(query="抑郁", offset=0, limit=20)`。按 `data.count` 核对匹配总数，沿 `next_offset` 翻页到空值，版本 `revision` 改变时重新读取。省略两个分页参数可一次取得完整匹配目录。各行的 `matched_fields` 标明命中名称、成员、摘要、方法或其他已发布字段，`context_url` 指向可复核的团队资料。可用姓名、成员 ID 或已唯一绑定的 Linux 账号检索。成功映射的账号返回 `resolved_member`，同样可用于 `member_progress(member=...)`。
+
+查询抑郁相关主题时，三库、项目和方向工具可识别“忧郁”、depression、depressive、MDD 等写法。命中表示可继续核查的材料，具体诊断标准、数据许可和评测任务须看原卡。用 `direction_progress(direction="抑郁")` 和 `direction_methods(direction="抑郁")` 查询时，各来源的 `candidates` 给出稳定编号。把编号传回同一工具获得该方向现有证据。各中心独立维护编号，不依名称挂接项目、数据集或 Bench。
+
 先按名称或方向检索，再把返回的项目 ID（含自动发现的 `auto-…`）传给 `project_context`。查看 `data.counts.mlflow_runs` 获取该项目当前可见成员的已归档终态运行总数。用 `data.mlflow_runs` 读取本页；按结束时间从近到远排列，并列时按 Run ID 稳定排序。翻下一页时核对 `mlflow_revision`，发生变化从首页重读。若 `mlflow_archive_status` 为 `unavailable` 或 `not_indexed`，当前条数不足以判断是否已有团队运行。
 
 每条记录含 `run_id`、`member_id`、`status`、`start_time`、`end_time`、`metrics`、`notebook_url`。起止时间单位为 Unix 毫秒。指标沿用实验本选取的至多四项，优先验证指标和损失；值为零也是实测值。需要核对单次运行时，打开该条记录自己的 `notebook_url`。原有的 `experiments`、项目级 `metrics` 和 `result_evidence` 仍分别描述科研实验、项目指标和结论依据。

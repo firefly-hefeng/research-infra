@@ -9,12 +9,12 @@ try:
     from .platform_mcp_source import (
         EXPERIMENT_ID, PATHS, REGISTRY_ID, NotFound, PlatformSource, Unavailable,
     )
-    from .platform_mcp_progress import ProgressTools
+    from .platform_mcp_progress import ProgressTools, search_terms
 except ImportError:
     from platform_mcp_source import (
         EXPERIMENT_ID, PATHS, REGISTRY_ID, NotFound, PlatformSource, Unavailable,
     )
-    from platform_mcp_progress import ProgressTools
+    from platform_mcp_progress import ProgressTools, search_terms
 
 
 PAPER_ID = re.compile(r"[0-9a-f]{64}", re.ASCII)
@@ -157,28 +157,53 @@ class PlatformTools:
             if not REGISTRY_ID.fullmatch(asset_id) or query or kind or offset:
                 raise ValueError("详情只需目录返回的 asset_id。")
             return self._single("asset", asset_id, missing=True)
-        params = {k: v for k, v in (("kind", kind), ("q", query)) if v}
+        terms = search_terms(query)
+        params = {"kind": kind} if kind else {}
+        if query and len(terms) == 1:
+            params["q"] = query
         raw, origin = self.source.get("library", query=params or None)
         rows = _rows(raw, "items")
+        if len(terms) > 1:
+            # All aliases must see one edition of the published directory.
+            hits = {}
+            for row in rows:
+                text = " ".join(_strings([row.get(k) for k in ("id", "title", "summary", "aliases", "use_cases")]))
+                metadata = (row.get("card") or {}).get("metadata") or {}
+                tasks = metadata.get("tasks")
+                corpus = (text + " " + " ".join(_strings(tasks))).casefold()
+                ident = row.get("id") or row.get("registry_id")
+                if ident and any(term.casefold() in corpus for term in terms):
+                    hits.setdefault(ident, row)
+            rows = list(hits.values())
         keys = ("id", "kind", "title", "summary", "version", "updated_at")
         end = offset + limit
         ids = [row.get("id", row.get("registry_id")) for row in rows]
         revision = hashlib.sha256(json.dumps(ids, ensure_ascii=False).encode()).hexdigest()
         return envelope({"total": len(rows), "offset": offset, "next_offset": end if end < len(rows) else None,
+                         **({"search_terms": list(terms)} if len(terms) > 1 else {}),
                          "revision": revision,
                          "items": [{k: r[k] for k in keys if k in r} for r in rows[offset:end]]}, [origin])
 
-    def project_context(self, project_id="", offset=0, limit=20, query=""):
+    def project_context(self, project_id="", offset=None, limit=None, query=""):
         query = _query(query)
+        page_requested = offset is not None or limit is not None
+        offset = 0 if offset is None else offset
+        if type(offset) is not int or not 0 <= offset <= 100000:
+            raise ValueError("offset 须为 0 至 100000 的整数。")
+        limit = _limit(20 if limit is None else limit)
         if not project_id:
-            if offset or limit != 20:
-                raise ValueError("分页参数用于单个项目详情。")
-            return self._single("project_index", query={"q": query} if query else None)
+            params = {"offset": offset, "limit": limit} if page_requested else {}
+            if query:
+                params["q"] = query
+                terms = search_terms(query)
+                if len(terms) > 1:
+                    params["aliases"] = "|".join(terms)
+            return self._single("project_index", query=params or None)
         if query:
             raise ValueError("按项目 ID 取详情时无需再传关键词。")
-        if not REGISTRY_ID.fullmatch(project_id) or type(offset) is not int or not 0 <= offset <= 100000:
+        if not REGISTRY_ID.fullmatch(project_id):
             raise ValueError("请提供项目目录中的项目编号和有效 offset。")
-        return self._single("project", project_id, {"offset": offset, "limit": _limit(limit)}, missing=True)
+        return self._single("project", project_id, {"offset": offset, "limit": limit}, missing=True)
 
     def member_reports(self, week, member=""):
         if not re.fullmatch(r"[0-9]{4}-W[0-9]{2}", week) or (member and not REGISTRY_ID.fullmatch(member)):
@@ -337,8 +362,8 @@ def create_server(source=None, **transport_settings):
         return await to_thread.run_sync(api.asset_catalog, kind, query, asset_id, limit, offset)
 
     @server.tool(annotations=readonly)
-    async def project_context(project_id: str = "", offset: int = 0, limit: int = 20, query: str = "") -> dict[str, object]:
-        """留空或按关键词检索正式卡与已经归属的团队项目，按项目编号取背景、进展与结果。"""
+    async def project_context(project_id: str = "", offset: int | None = None, limit: int | None = None, query: str = "") -> dict[str, object]:
+        """按主题、成员或唯一关联的 Linux 账号分页检索公开项目，以 next_offset 续页。按项目 ID 分页取背景、进展、证据与归档运行。"""
         return await to_thread.run_sync(api.project_context, project_id, offset, limit, query)
 
     @server.tool(annotations=readonly)
@@ -358,17 +383,17 @@ def create_server(source=None, **transport_settings):
 
     @server.tool(annotations=readonly)
     async def member_progress(member: str = "", limit: int = 2) -> dict[str, object]:
-        """留空列出成员，或以稳定 ID、完整姓名读取成员进展及证据。"""
+        """留空列出成员，或以稳定 ID、完整姓名、已唯一关联的 Linux 账号读取成员进展与证据。"""
         return await to_thread.run_sync(api.member_progress, member, limit)
 
     @server.tool(annotations=readonly)
     async def direction_progress(direction: str = "", limit: int = 2) -> dict[str, object]:
-        """留空列出方向，或以稳定 ID、完整名称读取方向基线与近期进展。"""
+        """留空列出方向。主题词返回各来源的候选 ID，按稳定 ID 或完整名称读取方向基线与近期进展。"""
         return await to_thread.run_sync(api.direction_progress, direction, limit)
 
     @server.tool(annotations=readonly)
     async def direction_methods(direction: str = "") -> dict[str, object]:
-        """读取方向方法、指标、对照、适用范围及证据，不运行任何方法。"""
+        """按主题查候选方向 ID，用方向 ID 取方法、指标、对照、适用范围与证据。"""
         return await to_thread.run_sync(api.direction_methods, direction)
 
     @server.tool(annotations=readonly)
