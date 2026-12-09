@@ -57,6 +57,20 @@ MCP 的 `tools/list` 和 `tools/call` 分别负责发现与调用。两者在协
 
 回答“这次 Run 是否用了它”时，核对运行当时登记的代码和输入指纹、已归档的配置或可验证的固定版本。如果二者没有可对账的关联，记录“核对了当前实现，历史运行所用实现未证”。发现协议与实现不一致时，同时保留协议版本、实现位置及影响的指标，按项目现有流程通知维护人。未获准不得修改评分实现或重新发布历史成绩。
 
+## 可复查的例子
+
+成员可以直接问「ADBench 1.6.4 的 AUPRC 如何计算？请指出协议和实现的位置。」在本次登记中，`asset_catalog(kind="bench", query="ADBench")` 可取到稳定 ID `shared-bench-bdfc77eebd1ea3a5e63f0e7b`。按该 ID 查 `specification` 与 `locations`，即可区分登记的套件根和固定版本目录。以下是 Agent 在成员服务器会话中可复现的两个只读操作。使用者平时无需记住命令。
+
+```sh
+PY=/data/services/miniforge3/bin/python3
+READ=/data/share/tools/sounex-skill/scripts/member_source.py
+ID=shared-bench-bdfc77eebd1ea3a5e63f0e7b
+"$PY" -IB "$READ" asset "$ID" 1.6.4/README.md --mode lines --start 73 --count 6
+"$PY" -IB "$READ" asset "$ID" 1.6.4/adbench/evaluate.py --mode lines --start 172 --count 14
+```
+
+这里验证的是该版本的协议与实现。回答某一历史 Run 用了哪个版本，还要核对该 Run 的记录。其他对象的相对文件名、行号和节点随发行版变化，应从其自己的资料查起。参考[成员使用说明](../../guides/sounex-member-guide.md)和[独立实测](../../../research-data-center-next/experiments/2026-12-09-member-evidence-access.md)。
+
 ## 工程评审的三项决定
 
 | 审查角度 | 采用的取舍 | 发布后继续量什么 |
