@@ -10,6 +10,8 @@
 
 例如「请基于目前我们已有的抑郁症算法开发基础，整理目前全部数据和 bench 标准，开发和探索更有效的算法。」此后无需再写 Skill 名或指定工具。先看回答是否区分数据、模型、正式 Bench 与项目协议，是否交代检索范围、缺失项和可点回的证据。要求盘点全部时，Agent 应展开清单；获准训练后，应能从同一张团队项目卡回查 Run ID、主要指标与实验本。只做研究计划时不会启动训练。没有正式标准、没有原件或暂时无权读取的情况都会影响研究方案，应分别说明。
 
+要查具体实现，可以直接说「请找出这一版 Bench 计算指标的函数，给我协议出处、代码行和版本，并核对上次运行是否用了它」。Agent 先查公开目录和分节，再在已连接且获准的服务器账号下读取相关原件。仅有 MCP 时可取得目录线索，无法据此断言本人已读文件。当前代码和历史运行缺少版本关联时，应分别交代。详见[证据与接入说明](../design/data/evidence-access.md)。
+
 ## 从科研问题进入平台
 
 - **找数据、模型与基准。** 在[科研工作台](https://rmp.wuwangwo.top/)打开数据管理中心，分别查数据集、模型、Bench。选定资源后核对版本、许可、量纲和共享路径。Bench 集只收录 `/data/share/bench/` 下的套件，同一套件的多个版本共用一条记录。ADBench 的正式位置为 `/data/share/bench/adbench/`，复现实验时固定具体版本。飞书台账可按名称查用途、版本、共享位置和使用限制。[模型集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblrgUauqxBr0Sb5&view=vewY69pJuY) · [Bench 集](https://wcn5kauqqbj1.feishu.cn/wiki/IOXpw0ITOi8TnOkLsZ3cniWande?table=tblb9Clct6Rl6eP0&view=vewexmApvU)
