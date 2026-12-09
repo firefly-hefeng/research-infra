@@ -235,6 +235,43 @@ class ConnectionTests(unittest.TestCase):
             server.server_close()
             worker.join()
 
+    def test_scoped_service_probes_preserve_user_deny_and_validate_sample(self):
+        def verify(policy,shape=True):
+            calls=[]
+            def send(msg):
+                method=msg['method']
+                if method=='notifications/initialized':return
+                if method=='initialize':data={'protocolVersion':'2025-03-26'}
+                elif method=='tools/list':data={'tools':[{'name':name} for name in configure.MEMBER_TOOLS]}
+                else:
+                    name=msg['params']['name'];calls.append(name)
+                    payload=({'counts':{'bench':1}} if name=='platform_overview' else
+                             {'coverage':{k:{'items':[{'id':'registered-test'}] if k=='bench' else []}
+                                          for k in ('dataset','model','bench','project')}} if name=='research_brief' else
+                             {'items':[{'id':'registered-test' if shape else 'unrelated','status':'ok',
+                                        'sections':{'locations':{'status':'empty','items':[]}}}]})
+                    data={'structuredContent':{'status':'ok','data':payload}}
+                return {'id':msg['id'],'result':data}
+            with patch.object(configure,'http_messages',return_value=send):return configure.verify_connection(policy),calls
+        got,calls=verify({});self.assertEqual(calls,['platform_overview','research_brief','evidence_bundle'])
+        self.assertEqual(got['probes']['evidence_bundle'],'ok')
+        got,calls=verify({'disabled_tools':['evidence_bundle']});self.assertNotIn('evidence_bundle',calls)
+        self.assertNotIn('evidence_bundle',got['probes'])
+        self.assertEqual(verify({},False)[0]['probes']['evidence_bundle'],'failed')
+        got,calls=verify({'enabled_tools':['platform_overview']});self.assertEqual(calls,['platform_overview'])
+
+    def test_readiness_distinguishes_service_client_file_and_model(self):
+        tools=set(configure.MEMBER_TOOLS);probes=dict(platform_overview='ok',research_brief='ok',evidence_bundle='ok')
+        def report(policy,**kw):return configure.capability_report(tools,policy,probes,**kw)
+        self.assertEqual(report({})['status'],'ready')
+        blocked=report({'enabled_tools':['platform_overview'],'disabled_tools':['evidence_bundle']})
+        self.assertEqual(blocked['status'],'degraded')
+        self.assertFalse(blocked['tools']['evidence_bundle']['client_allowed'])
+        self.assertTrue(blocked['tools']['evidence_bundle']['server_advertised'])
+        self.assertEqual(blocked['model_connectivity'],'not_tested')
+        self.assertEqual(report(None,registered=False)['status'],'client_unverified')
+        self.assertEqual(configure.capability_report(tools,{},dict(probes,evidence_bundle='no_sample'))['status'],'degraded')
+
     def test_endpoint_and_tool_policy_are_preserved(self):
         old={"enabled":True,"transport":{"url":configure.LOOPBACK}}
         configure.check_existing(old)
