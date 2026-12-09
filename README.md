@@ -2,7 +2,9 @@
 
 ## 设计与成员指南
 
-[2026-12-07 实施设计、文书体系与验收范围](docs/design/sounex-platform.md)
+科研管理平台是实验室的基础设施。成员在服务器账号配置一次，以后只需告诉自己的 Agent 研究目的。Agent 通过 sounex-skill 取得公开数据、模型、Bench 与项目的摘要，按证据展开；在受支持的训练入口记录运行，并从项目卡回查实验本。
+
+[基础设施总设计、职责边界与实施路线](docs/design/sounex-platform.md)
 
 从[科研工作台](https://rmp.wuwangwo.top/)进入。了解系统请从[平台总体设计与四个模块目录](docs/design/README.md)开始；成员工作须遵循[科研流程与 Skill 使用规范](docs/guides/research-workflow.md)，训练细则见[成员代码运行与计算资源管理规范](docs/guides/run-management.md)。查找历史方案、部署资料或维护协议可从[文档索引](docs/README.md)进入。
 

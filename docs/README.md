@@ -2,7 +2,9 @@
 
 ## Sounex 本期设计与文书
 
-[2026-12-07 实施设计与文书体系](design/sounex-platform.md) · [成员指南](guides/sounex-member-guide.md) · [双节点上线与实测记录](../research-data-center-next/experiments/2026-12-07-sounex-integration.md)
+[现行基础设施总设计、实施路线与文书体系](design/sounex-platform.md) · [成员指南](guides/sounex-member-guide.md) · [双节点上线与实测记录](../research-data-center-next/experiments/2026-12-07-sounex-integration.md)
+
+总设计与各中心分册持续更新。下方带日期的验收与变更记录用于还原当时的实现，不能替代现行接口合同。
 
 历史更新：[2026-12-04 存储文件树、夜间扫描与科研工作流更新日志](更新日志_20261204.md)，包含变更范围、提交、部署状态、验证结果与已知限制。
 
