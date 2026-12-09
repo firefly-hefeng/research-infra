@@ -105,7 +105,7 @@
 | 文献 | 后台定时检索和方向匹配 | 有发现时间、原始发表日期与来源状态的站内简报 |
 | 计算 | 两节点物理 GPU 与进程采样 | 设备 UUID、观测时间、显存与进程覆盖，异常保留待核验 |
 
-实现入口位于根目录 [`skills/sounex-skill/`](../../skills/sounex-skill/SKILL.md)。它是跨业务模块的流程包，内含 10 个阶段的独立 `SKILL.md`、配置和回执模板、打包/格式校验工具。已有 `lab-mlflow`、`paper-curator` 继续由原模块维护，发布包复制原文件并记录摘要；规范仅在 `docs/guides/research-workflow.md` 修改，再生成随包副本。[包结构与使用方法](../../skills/README.md)
+实现入口位于根目录 [`skills/sounex-skill/`](../../skills/sounex-skill/SKILL.md)。它是跨业务模块的流程包，包含各阶段独立的 `SKILL.md`、配置和回执模板及打包校验工具。正式阶段清单以共享盘已发布且校验通过的版本为准。已有 `lab-mlflow`、`paper-curator` 继续由原模块维护，发布包复制原文件并记录摘要；规范仅在 `docs/guides/research-workflow.md` 修改，再生成随包副本。[包结构与使用方法](../../skills/README.md)
 
 职责分开落实：**规范**确定项目与 Agent 共同遵守的运行边界；**Skill**指导 Agent 根据证据完成相应阶段；**各业务服务和 CLI**实施实际权限、校验、入库或追踪；**MCP**按原有只读合同提供可查询结果。格式正确的回执不能证明业务已经完成，也不能授予发布或删除权限。安装 Skill 不代表训练入口已强制拦截、周检已定时运行或回执已经被网页收录。
 
