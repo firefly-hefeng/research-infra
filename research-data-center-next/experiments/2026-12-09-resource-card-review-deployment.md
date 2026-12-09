@@ -49,9 +49,9 @@ systemctl list-timers research-resource-cards.timer
 
 ## 新版 Skill 与远端合并
 
-先将远端从 `f598460` 拉至 `efbae1e`，保留新增首页助手、MCP 研究查询和成员使用说明，再完成冲突处理。功能提交为 `a9301cf2287e40412c074aed262216cb2f47b7e1`。交付前又合入远端 `ce6208e` 的设计文档及导航更新，合并提交为 `6f975b3`。没有强制推送或改写远端历史。
+先将远端从 `f598460` 拉至 `efbae1e`，保留新增首页助手、MCP 研究查询和成员使用说明，再完成冲突处理。功能提交为 `a9301cf2287e40412c074aed262216cb2f47b7e1`。交付前又合入远端 `ce6208e`，合并提交为 `6f975b3`。首次推送因远端新增提交被拒绝，随后拉取至 `4cf670e`，在 `404dfcc` 合并保留成员取证接口、文档和本次审核功能。没有强制推送或改写远端历史。
 
-Sounex Skill **2026.12.09.4** 由干净的 `a9301cf` 构建，含总入口和 12 个阶段，其中新增 `lab-resource-curate`、`lab-resource-reconcile`。101、47 均安装到 `/data/share/tools/sounex-skill/current`，指向发行目录 `releases/e4d0906aa9c05025c7dc/sounex-skill`。19 个成员账号及新账号模板均建立 Codex、Agents、Claude 入口，每个账号共 39 个链接。旧版本保留。
+首先部署 Sounex Skill **2026.12.09.4**，由干净的 `a9301cf` 构建，含总入口和 12 个阶段，其中新增 `lab-resource-curate`、`lab-resource-reconcile`。安装位置为 `/data/share/tools/sounex-skill/current`，本轮初始发行目录为 `releases/e4d0906aa9c05025c7dc/sounex-skill`。19 个成员账号及新账号模板均建立 Codex、Agents、Claude 入口，每个账号共 39 个链接。
 
 安装包 SHA-256：
 
@@ -61,12 +61,16 @@ e4d0906aa9c05025c7dccebb942495a9d55fcb7777c584b780182fe82dcc5bf3
 
 两台机器执行 `scripts/machine.py` 均匹配各自节点，并找到本机 `lab-mlflow`。验收脚本默认解释器改为统一的 `/opt/lab-mlflow/runtime/bin/python`，避免把 101 的历史路径套用到 47。
 
+同一时段的成员取证部署在上述 `.4` 包上合成并发布了 **2026.12.09.5**，保留全部 12 阶段及本次工作流。交付前两机 current 均为 `releases/ee695747e5e635680969/sounex-skill`。实际 `.5` 包 SHA-256 为 `ee695747e5e635680969ff15f50eb436c4964213dfd0478f8b1551a2233aa347`，合成来源为 `691e1ab`。本轮验证卡片维护的 9 个文件与 `.4` 逐字节一致，正式 worker 再次返回 3 项未变化。
+
+从合并后的 `404dfcc` 正常构建 Skill，与服务器实际 `.5` 包比对：共 69 个文件，除记录不同构建来源的 `source-info.json` 外，其余内容全部相同。因此保留服务器已经发布的 `.5`，没有切回 `.4`。前一段 `.4` 摘要只用于追溯初次部署。
+
 ## 实际测试结果
 
 | 检查 | 结果 |
 | --- | --- |
-| 本地功能回归 | 201 项通过，19 项 Linux 专属检查跳过；另有 91 个子测试通过 |
-| 101 Linux 回归 | 220 项全部通过，91 个子测试通过；包括卡片、草稿、权限、台账适配器、磁盘、门户、小助手、MCP HTTP、发行包与 Skill |
+| 本地功能回归 | 初次 201 项通过；最终合并 `404dfcc` 后 215 项通过，19 项 Linux 专属检查跳过，另有 112 个子测试通过 |
+| 101 Linux 回归 | 初次 220 项通过；最终合并后 **234 项全部通过，112 个子测试通过**。包括卡片、草稿、权限、台账适配器、磁盘、门户、小助手、MCP HTTP、成员取证、发行包与 Skill |
 | 两台机器的阶段演练 | 101、47 各 12 个阶段通过。只使用隔离合成数据、5 步 CPU 训练和独立 MLflow 数据库，没有提交正式项目报告或启动 GPU 作业 |
 | 新增阶段 | 卡片起草保留来源、模型标记及未发布状态；对账识别未登记样例，并在台账不可用时保留待核问题 |
 | 真实模型 | 3 份有效 DeepSeek 草稿；重复运行不生成；生产发布记录为 0 |
@@ -85,11 +89,11 @@ e4d0906aa9c05025c7dccebb942495a9d55fcb7777c584b780182fe82dcc5bf3
 
 当前门户是在正在使用的 `assistant-qus876gy/code` 上叠加本轮模块，只替换 6 个相关静态文件。首页底色、其他中心、正式数据库和资料原件没有整体覆盖。旧源码、启动配置和六个文件的回退副本保留在新发行目录的 `rollback/`；原 `95-sounex-assistant.conf` 仍在。
 
-如需回退，先停用 `research-resource-cards.timer`，恢复备份的静态文件、撤销本轮 `99-resource-card-review.conf`，重新加载 systemd 并重启门户。回到 `assistant-qus876gy`，不要退到更早的旧门户。草稿 SQLite 和配置保留；如已有人发布新内容，先备份状态并确认旧代码不会读取这层发布内容。共享 Skill 的上一版 `2026.12.09.3` 也保留，可由部署工具按旧安装包摘要恢复。
+如需回退，先停用 `research-resource-cards.timer`，恢复备份的静态文件、撤销本轮 `99-resource-card-review.conf`，重新加载 systemd 并重启门户。回到 `assistant-qus876gy`，不要退到更早的旧门户。草稿 SQLite 和配置保留；如已有人发布新内容，先备份状态并确认旧代码不会读取这层发布内容。共享 Skill 的 `.4`、`.3` 发行包均保留；其回退须另外核对成员取证功能，不随门户一起自动降级。
 
 原始证据放在维护账号私有目录，不进入 Git：
 
-- 101：`/data/users/rmp/tmp/plan-b-deployment-20261209/`，含 `linux-tests.log`、`draft-status.json`、`no-change-run.json`、`production-verification.json` 和隔离阶段结果。
+- 101：`/data/users/rmp/tmp/plan-b-deployment-20261209/`，含初次 `linux-tests.log`、最终 `linux-final-tests.log`、`draft-status.json`、`no-change-run.json`、`production-verification.json` 和隔离阶段结果。
 - 47：同名目录下的阶段运行日志和 `stage-smoke-47-final/results.json`，前两轮失败日志同时保留。
 - 本地：工作区外层 `outputs/plan-b-deployment-20261209/`，含安装包、截图和浏览器验证 JSON。
 
