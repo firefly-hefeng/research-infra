@@ -33,12 +33,13 @@
 
 ## 3. 工具与参数
 
-十六个工具均标记 `readOnlyHint=True`、`destructiveHint=False`、`idempotentHint=True`、`openWorldHint=False`。
+十七个工具均标记 `readOnlyHint=True`、`destructiveHint=False`、`idempotentHint=True`、`openWorldHint=False`。
 
 `research_brief` 是从研究主题开始的限量目录摘要。实现位于 `tools/platform_mcp_brief.py`。调用者提供主题词，可分别指定三库和项目的检索词。单次读取公共三库及项目索引，各栏各取 1–3 个候选。返回真实匹配数量、来源、稳定 ID、许可文字、结构化缺项及详情调用。字段协议和分页示例见[成员 MCP 手册](platform-mcp.md)。
 
 | 工具 | 参数 | 固定来源与行为 |
 | --- | --- | --- |
+| `evidence_bundle` | `kind, ids, sections, limit` | 从公开目录、项目上下文按稳定编号批量读取指定证据。不接受任意路径。 |
 | `team_progress` | `limit=2`，1–8 | `/api/progress-digest`、默认 reviewed `/api/lab-review?format=json`；团队汇总、复盘与证据 |
 | `member_progress` | `member=""`、`limit=2` | 同上；空值列成员，稳定 ID 或完整姓名查询 |
 | `direction_progress` | `direction=""`、`limit=2` | 上述来源及 `/api/directions`；方向基线与近期进展 |

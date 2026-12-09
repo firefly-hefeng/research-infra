@@ -43,6 +43,7 @@ class AgentAccessTests(unittest.TestCase):
         from tools.platform_mcp import TOOL_NAMES
         self.assertEqual(set(mcp['tools']),TOOL_NAMES)
         self.assertIn('research_brief',mcp['tools'])
+        self.assertIn('evidence_bundle',mcp['tools'])
         self.assertTrue(mcp['read_only'])
         self.assertNotIn('mcp_oauth_bearer',contract['access'])
         self.assertEqual(openapi_document()['externalDocs']['url'],'/docs/agent-guide.md')

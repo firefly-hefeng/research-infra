@@ -23,7 +23,7 @@ files = [root/p for p in ['catalog.py','server.py','sounex_assistant.py', 'progr
     'storage_tree_full.py','storage_tree.py','tools/storage_tree_worker.py','tools/storage_tree_demo.py','dataset_cards.py','data/dataset-card-overrides.json','data/library-supplement.json','data/dataset-previews/coswara-cough.wav','resource_library.py','shared_assets.py','resource_directory.py','tools/sync_feishu_library.py','tools/prepare_feishu_library.py',
     'data/library-taxonomy.json','data/resource-directory.json','data/resource-taxonomy.json','data/feishu-library.json','data/feishu-library-editorial.json','data/workspace-docs.json','data/README.md',
     'tools/build_catalog.py','tools/build_inventory.py','tools/research_annotations.py','tools/build_research_guide.py','tools/collect_metadata.py','tools/path_migration.py','tools/agent_client.py','tools/direction_context.py','tools/package_release.py','tools/install_release.py','tools/check_docs.py','tools/verify_deployment.py',
-    'tools/team_updates.py','tools/platform_mcp.py','tools/platform_mcp_brief.py','tools/platform_mcp_progress.py','tools/platform_mcp_http.py','tools/platform_mcp_source.py','tools/requirements-platform-mcp.txt',
+    'tools/team_updates.py','tools/platform_mcp.py','tools/platform_mcp_brief.py', 'tools/platform_mcp_bundle.py','tools/platform_mcp_progress.py','tools/platform_mcp_http.py','tools/platform_mcp_source.py','tools/requirements-platform-mcp.txt',
     'data/catalog.json','data/build-report.json','data/collection-config.json',
     'data/resource-registry.json','data/resource-mapping.json','data/resource-mapping.csv','data/research-guide.json','data/research-portfolio.json',
     'data/sources/public-assets-20261018.csv','data/sources/live-public-metadata.json']]

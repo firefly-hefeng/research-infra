@@ -39,7 +39,7 @@ class ReleaseTests(unittest.TestCase):
                 names = set(bundle.getnames())
             self.assertTrue({
                 'sounex_assistant.py', 'static/sounex-assistant.js', 'static/sounex-assistant.css',
-                'tools/team_updates.py', 'tools/platform_mcp.py', 'tools/platform_mcp_brief.py', 'tools/platform_mcp_progress.py',
+                'tools/team_updates.py', 'tools/platform_mcp.py', 'tools/platform_mcp_brief.py', 'tools/platform_mcp_bundle.py', 'tools/platform_mcp_progress.py',
                 'tools/platform_mcp_http.py', 'tools/platform_mcp_source.py',
                 'tools/requirements-platform-mcp.txt',
             } <= names)

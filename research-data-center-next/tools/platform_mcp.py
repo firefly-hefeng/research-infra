@@ -11,18 +11,20 @@ try:
     )
     from .platform_mcp_progress import ProgressTools, search_terms
     from .platform_mcp_brief import build as build_brief, matching_assets
+    from .platform_mcp_bundle import build as build_bundle
 except ImportError:
     from platform_mcp_source import (
         EXPERIMENT_ID, PATHS, REGISTRY_ID, NotFound, PlatformSource, Unavailable,
     )
     from platform_mcp_progress import ProgressTools, search_terms
     from platform_mcp_brief import build as build_brief, matching_assets
+    from platform_mcp_bundle import build as build_bundle
 
 
 PAPER_ID = re.compile(r"[0-9a-f]{64}", re.ASCII)
 TOOL_NAMES = {
     "team_progress", "member_progress", "direction_progress", "direction_methods",
-    "platform_overview", "research_brief", "asset_catalog", "project_context", "member_reports", "literature_digest",
+    "platform_overview", "research_brief", "evidence_bundle", "asset_catalog", "project_context", "member_reports", "literature_digest",
     "data_storage", "compute_resources", "workspace_documents", "paper_catalog",
     "paper_graph", "research_experiments",
 }
@@ -157,6 +159,10 @@ class PlatformTools:
             ("dataset", dataset_query), ("model", model_query), ("bench", bench_query), ("project", project_query))}
         coverage, reads, issues = build_brief(self.source, self.project_context, queries, limit)
         return envelope({"query": query, "coverage": coverage}, reads, issues)
+
+    def evidence_bundle(self, kind, ids, sections=None, limit=5):
+        data, reads, issues = build_bundle(self.source, kind, ids, sections, limit)
+        return envelope(data, reads, issues)
 
     def asset_catalog(self, kind="", query="", asset_id="", limit=12, offset=0):
         if kind not in ("", "dataset", "model", "bench"):
@@ -364,6 +370,11 @@ def create_server(source=None, **transport_settings):
                              bench_query: str = "", project_query: str = "") -> dict[str, object]:
         """用研究主题词首次查询数据、模型、Bench、项目摘要。可为各库单给关键词；每类1–3条，按返回的稳定ID和调用提示取证。"""
         return await to_thread.run_sync(api.research_brief, query, limit, dataset_query, model_query, bench_query, project_query)
+
+    @server.tool(annotations=readonly)
+    async def evidence_bundle(kind: str, ids: list[str], sections: list[str] | None = None, limit: int = 5) -> dict[str, object]:
+        """按1–8个资源或项目ID批量取指定分节。kind 取 asset/project；sections 取 overview、specification、locations、evidence、runs。路径须以成员账号实读。"""
+        return await to_thread.run_sync(api.evidence_bundle, kind, ids, sections, limit)
 
     @server.tool(annotations=readonly)
     async def asset_catalog(kind: str = "", query: str = "", asset_id: str = "", limit: int = 12, offset: int = 0) -> dict[str, object]:
