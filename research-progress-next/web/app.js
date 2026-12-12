@@ -7,6 +7,7 @@ let selectedMember;
 let teamWeeks = [];
 let uploadStatusEpoch = 0, uploadStatusTimer;
 let submittedDailySnapshot, submittedWeeklySnapshot;
+let memberIdentityEpoch = 0;
 let weeklyMode = 'file';
 const editors = {
   daily: {member:'daily-member', period:'daily-date', files:['daily-file','daily-attachments']},
@@ -14,6 +15,7 @@ const editors = {
 };
 for (const editor of Object.values(editors)) {
   editor.saved = new Map();
+  document.getElementById(editor.member).addEventListener('change', () => { editor.memberSelected = true; });
 }
 let sessionRecoveryBusy = false;
 const sessionExpiredMessage = '飞书登录已过期。请在新标签中重新登录，然后返回这里继续。';
@@ -237,8 +239,7 @@ function changeEditor(kind) {
 }
 function draftReady(kind, submitting) {
   const editor = editors[kind];
-  $(kind+'-draft').disabled = submitting || Boolean(editor.pending) || !config ||
-    !$(editor.member).value || !$(editor.period).value;
+  $(kind+'-draft').disabled = submitting || Boolean(editor.pending) || !config || !$(editor.period).value;
 }
 function setWeeklyMode(mode) {
   if (busy) return;
@@ -264,7 +265,7 @@ async function draftReport(kind) {
   const controller = new AbortController();
   editor.pending = controller;
   button.disabled = true;
-  status.textContent = '正在读取所选周期的项目记录…';
+  status.textContent = '正在核对所选周期的项目文书和实验记录…';
   const touched = new Set();
   const onEdit = event => touched.add(event.target.id);
   const form = button.form;
@@ -275,12 +276,23 @@ async function draftReport(kind) {
       body:JSON.stringify({kind,member_id:member,period}), signal:controller.signal
     });
     if (editor.pending !== controller || member !== $(editor.member).value || period !== $(editor.period).value) return;
+    if (data.fields !== null && (!data.fields ||
+        !keys.every(k => typeof data.fields[k] === 'string' && data.fields[k].length <= 12000))) {
+      throw new Error('草稿格式异常，请稍后重试。');
+    }
+    if (!member) {
+      const select = $(editor.member);
+      if (!data.member_id || !Array.from(select.options).some(option => option.value === data.member_id))
+        throw new Error('无法选中当前登录成员，请刷新成员列表后重试。');
+      select.value = data.member_id;
+      select.dispatchEvent(new Event('change'));
+    }
     if (data.fields === null) {
-      status.textContent = '这个周期没有可核实的项目记录，可以手动填写。';
+      if (kind === 'daily') setDailyMode('form');
+      else setWeeklyMode('form');
+      status.textContent = '所选周期没有可核实的记录，可以手动填写。';
       return;
     }
-    if (!data.fields || !keys.every(k => typeof data.fields[k] === 'string' && data.fields[k].length <= 12000))
-      throw new Error('草稿格式异常，请稍后重试。');
     const targets = keys.filter(k => {
       const field = $(kind+'-field-'+k);
       return !field.value && !touched.has(field.id) && data.fields[k].trim();
@@ -292,7 +304,14 @@ async function draftReport(kind) {
     if (kind === 'daily') setDailyMode('form');
     else setWeeklyMode('form');
     for (const k of targets) $(kind+'-field-'+k).value = data.fields[k];
-    status.textContent = `已补入 ${targets.length} 个空栏，请核对后提交。`;
+    const generationLabels = {generated:'服务器 Agent 已生成草稿。', last_good:'本次生成未完成，使用上次通过的草稿。',
+      factual_fallback:'已使用原始事实摘录生成草稿。', not_generated:'已汇集项目记录。', no_evidence:'本期暂无可用记录。'};
+    const basis = data.basis;
+    const counts = basis && [[basis.notes, '条项目笔记'], [basis.published_runs, '条团队运行'],
+      [basis.observations, '条观测'], [basis.submitted_daily, '份日报']]
+      .filter(([count]) => Number.isInteger(count) && count > 0).map(([count, label]) => count + ' ' + label);
+    const detail = counts?.length ? '依据含 ' + counts.join('、') + '。' : '';
+    status.textContent = (generationLabels[data.generation?.status] || '') + `已补入 ${targets.length} 个空栏。` + detail + '请核对后提交。';
   } catch (error) {
     if (editor.pending === controller) status.textContent = error.message;
   } finally {
@@ -583,6 +602,7 @@ function teamPage(params) {
   if (params.has('date')) return 'daily';
   if (params.get('report') === 'weekly') return 'weekly';
   if (['weekly','daily','inventory'].includes(section)) return section;
+  if (params.get('view') === 'members') return 'overview';
   if (section) return 'overview';
   if (params.has('daily_week') && !params.has('week')) return 'daily';
   return params.has('week') || params.has('member') ? 'weekly' : 'overview';
@@ -596,9 +616,10 @@ function goToSection(key) {
   heading.scrollIntoView({block:'start'});
 }
 function showTeamPage(page,params) {
+  const members = memberProgress.show(page, params);
   $('project-highlights').open = params.get('section') === 'highlights';
-  $('progress-overview').hidden = page !== 'overview';
-  $('overview-links').hidden = $('hierarchy-date').hidden = $('hierarchy-refresh').hidden = page !== 'overview';
+  $('progress-overview').hidden = page !== 'overview' || members;
+  $('overview-links').hidden = $('hierarchy-date').hidden = $('hierarchy-refresh').hidden = page !== 'overview' || members;
   $('weekly-progress').hidden = page !== 'weekly';
   $('activity-records').hidden = page !== 'daily';
   $('team-inventory').hidden = page !== 'inventory';
@@ -611,6 +632,7 @@ function showTeamPage(page,params) {
   }
   context.delete('report');
   context.delete('date');
+  context.delete('view');
   for (const link of [...teamPages.querySelectorAll('a'), inventoryJump, ...document.querySelectorAll('.overview-sections a')]) {
     const key = new URLSearchParams(link.hash.split('?')[1]).get('section');
     context.set('section',key);
@@ -643,7 +665,7 @@ async function renderRoute() {
   $('results-download').hidden = legacy;
   $('research-results').hidden = legacy;
   $('results-live').hidden = legacy;
-  if (view !== 'team') teamActivity.stop();
+  if (view !== 'team') { teamActivity.stop(); memberProgress.leave(); }
   document.querySelectorAll('.view').forEach(section => section.hidden = section.id !== 'view-' + view);
   $('progress-sidebar').setAttribute('active-view', view === 'project' ? 'team' : view);
   if (view !== 'project') projectDetail.leave();
@@ -657,15 +679,17 @@ async function renderRoute() {
       lastTeamHash = location.hash || '#team';
       const page = teamPage(params);
       showTeamPage(page,params);
-      const activity = teamActivity.open(params,page);
-      if (page === 'overview') await teamHierarchy.open(false,params.get('q') || '');
+      const members = page === 'overview' && params.get('view') === 'members';
+      if (members) teamActivity.stop();
+      const activity = members ? memberProgress.open(params) : teamActivity.open(params,page);
+      if (page === 'overview' && !members) await teamHierarchy.open(false,params.get('q') || '');
       if (page === 'inventory') await teamInventory.load();
       const result = await activity;
       if ($('view-team').hidden || location.hash.slice(1).split('?')[1] !== query) return;
       if (page === 'weekly') {
         selectedMember = teamActivity.weeklyMember() || undefined;
         await loadTeam(result?.week ?? params.get('week'));
-      } else if (page !== 'daily') goToSection(params.get('q') && page==='overview' ? 'projects' : params.get('section'));
+      } else if (page !== 'daily' && !members) goToSection(params.get('q') && page==='overview' ? 'projects' : params.get('section'));
     }
     if (view === 'project') await projectDetail.open(params, lastTeamHash);
     if (view === 'research') {
@@ -815,6 +839,38 @@ function populateMembers(preferred){
   }
   changeEditor('daily');changeEditor('weekly');updateReady();dailyReady();
 }
+async function loadMemberIdentity() {
+  const epoch = ++memberIdentityEpoch;
+  const snapshots = {daily:dailySnapshot(), weekly:weeklySnapshot()};
+  try {
+    const identity = await api('/api/member-identity');
+    if (epoch !== memberIdentityEpoch) return;
+    const person = identity.member;
+    for (const [kind, editor] of Object.entries(editors)) {
+      const status = $(kind+'-identity-status');
+      if (!identity.authenticated) { status.hidden = true; continue; }
+      status.hidden = false;
+      if (!person?.id || !config.members.some(member => member.id === person.id)) {
+        status.textContent = '当前登录账号尚未关联成员，请联系项目管理员完成关联后自动撰写或提交。';
+        continue;
+      }
+      const current = kind === 'daily' ? dailySnapshot() : weeklySnapshot();
+      if (!editor.memberSelected && !editor.pending && !editorDirty(kind) && sameSnapshot(current, snapshots[kind])) {
+        $(editor.member).value = person.id;
+        changeEditor(kind);
+      }
+      status.textContent = '当前登录成员：' + (person.name || person.id) + '。报告按本人身份提交。';
+    }
+    updateReady(); dailyReady();
+  } catch (error) {
+    // Older deployments may not expose account bindings; never clear an in-progress report.
+    if (epoch !== memberIdentityEpoch || error.status === 404) return;
+    for (const kind of ['daily','weekly']) {
+      $(kind+'-identity-status').hidden = false;
+      $(kind+'-identity-status').textContent = '暂未读取到账号关联信息，已保留当前填写内容。';
+    }
+  }
+}
 $('registration-form').onsubmit=async event=>{
   event.preventDefault();if(registrationBusy || !config)return;
   if(busy || dailyBusy){$('registration-feedback').textContent='请等待当前报告提交完成后再登记。';return;}
@@ -830,6 +886,7 @@ $('registration-form').onsubmit=async event=>{
 async function initializePublic() {
     $('upload-endpoint').textContent='POST '+new URL('api/uploads',location.href).pathname;
     config = await api('/api/public');
+    memberProgress.configure(config);
     if (config.portal_url) {
       const portal = new URL(config.portal_url, location.href);
       if (['http:', 'https:'].includes(portal.protocol)) {
@@ -841,6 +898,7 @@ async function initializePublic() {
     if (!$('week').value) $('week').value=config.week;
     if (!$('daily-date').value) $('daily-date').value=config.date;
     populateMembers();
+    loadMemberIdentity();
     $('daily-upload-endpoint').textContent='POST '+new URL('api/daily/uploads',location.href).pathname;
     $('daily-file-hint').textContent=`支持 Markdown、TXT、CSV、Word、Excel、PowerPoint 和可选中文字的 PDF。Markdown 模板上限 ${Math.floor(config.max_report_bytes/1024)} KB。照片和扫描件可作为附件，再在线填写正文。`;
     $('daily-share-hint').textContent=config.daily_team_sharing

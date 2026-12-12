@@ -31,6 +31,7 @@ def report_members(cfg):
 
 def notebook_memberships(cfg):
     from .notebook_projects import project_memberships
+    from .project_mapping import public_view
     projects = {p['id']: dict(p, members=list(p['members'])) for p in project_memberships(cfg)}
     database = _database(cfg)
     if database.is_file():
@@ -57,7 +58,8 @@ def notebook_memberships(cfg):
             if member['id'] not in existing:
                 project['members'].append({'id': member['id'], 'name': member['name']})
                 existing.add(member['id'])
-    return list(projects.values())
+    aliases = public_view(cfg)['aliases']
+    return [project for pid, project in projects.items() if pid not in aliases]
 
 
 def record_journals(cfg, projects):
@@ -80,13 +82,29 @@ def record_journals(cfg, projects):
 
 
 def journal_entries(cfg, entry):
+    from .project_mapping import canonical_project, public_view
     path = child(cfg['roots']['state'], 'automatic-reports', 'project-journals.sqlite3')
     if not path.is_file():
         return [{**event, 'revision': 1, 'observed_at': entry['as_of']} for event in entry['activity']]
+    pid = canonical_project(cfg, entry['id'])
+    mapping = public_view(cfg)
+    projects = [pid, *(old for old, target in mapping['aliases'].items() if target == pid)]
+    visible_sources = {row['root_id'] for row in mapping['rows']
+                       if row['project_id'] == pid and row['status'] not in ('unavailable', 'conflict')}
+    # Current discovery activity is independently attributed even when the Feishu
+    # service is unavailable; lack of a canonical match does not revoke its journal.
+    visible_sources.update(event['source_id'] for event in entry['activity'])
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
-        rows = db.execute('SELECT record,revision,observed FROM entries WHERE project=? ORDER BY day,source,revision',
-                          (entry['id'],))
-        return [{**json.loads(body),'revision': rev,'observed_at': observed} for body,rev,observed in rows]
+        rows = db.execute('SELECT record,revision,observed FROM entries WHERE project IN (' +
+                          ','.join('?' for _ in projects) + ') ORDER BY day,source,observed,revision', projects)
+        result, seen = [], set()
+        for body, rev, observed in rows:
+            record = json.loads(body)
+            if body in seen or (mapping['rows'] and record['source_id'] not in visible_sources):
+                continue
+            seen.add(body)
+            result.append({**record, 'revision': rev, 'observed_at': observed})
+        return result
 
 
 def directory_context(entry, offset, limit):
@@ -103,18 +121,26 @@ def directory_context(entry, offset, limit):
 
 
 def notebook_contexts(cfg, query_id=None, offset=0, limit=20):
+    from .project_mapping import canonical_project, root_projects
+    from .team_framework import read as framework_read
     database = _database(cfg)
     if not database.is_file():
         return []
     roster = {m['id']: m['name'] for m in registered_members(cfg)}
     names = {p['id']: p['name'] for p in _catalog(cfg)}
+    names.update({p['id']: p['name'] for level in framework_read(cfg).get('levels', []) for p in level['projects']})
+    if query_id:
+        query_id = canonical_project(cfg, query_id)
     with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         db.execute('BEGIN')
+        effective = root_projects(cfg, db)
         query = 'SELECT id,project,member,path,observed,status FROM roots WHERE active=1'
-        rows = db.execute(query + (' AND project=?' if query_id else '') + ' ORDER BY project,id',
-                          (query_id,) if query_id else ())
+        rows = db.execute(query + ' ORDER BY project,id')
         groups = {}
         for rid, project, uid, path, observed, status in rows:
+            project = effective[rid][0]
+            if query_id and project != query_id:
+                continue
             if uid in roster and _team_root(path):
                 groups.setdefault(project, []).append((rid, uid, observed, status))
         output = []

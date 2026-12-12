@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="assets/progress-shell.css">
   <link rel="stylesheet" href="assets/progress-projects.css">
   <link rel="stylesheet" href="assets/team-reading.css">
+  <link rel="stylesheet" href="assets/member-progress.css">
   <link rel="stylesheet" href="assets/project-detail.css">
   <link rel="stylesheet" href="assets/team-inventory.css">
   <link rel="stylesheet" href="assets/notebook-reading.css">
@@ -25,6 +26,7 @@
   <script src="assets/team-inventory.js" defer></script>
   <script src="assets/project-figures.js" defer></script>
   <script src="assets/team-hierarchy.js" defer></script>
+  <script src="assets/member-progress.js" defer></script>
   <script src="assets/project-detail.js" defer></script>
   <script src="assets/eln.js" defer></script>
   <script src="assets/notebooks.js" defer></script>
@@ -76,6 +78,10 @@
             <a class="write-weekly" href="#upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>写周报</a>
           </div>
         </header>
+        <nav id="progress-view-switch" class="progress-view-switch" aria-label="进度总览视角">
+          <a id="progress-view-projects" href="#team?section=overview" aria-current="page">按项目</a>
+          <a id="progress-view-members" href="#team?view=members">按成员</a>
+        </nav>
         <div class="team-overview-tools">
           <nav id="overview-links" class="overview-sections" aria-label="总览目录">
             <a class="text-link" href="#team?section=projects">项目目录</a>
@@ -106,6 +112,23 @@
             <div id="digest-content"></div>
           </section>
         </div>
+        <section id="member-progress" aria-labelledby="member-progress-heading" hidden>
+          <header class="member-progress-heading">
+            <div><h2 id="member-progress-heading">成员研究进展</h2><p>按成员查阅所参与项目、已有结果与后续计划，保留每项内容的来源。</p></div>
+          </header>
+          <div class="member-progress-controls">
+            <label>周次<input id="member-progress-week" type="week" aria-label="成员进展周次"></label>
+            <div class="member-week-actions">
+              <button id="member-progress-prev" type="button" class="secondary">上一周</button>
+              <button id="member-progress-current" type="button" class="secondary">本周</button>
+              <button id="member-progress-next" type="button" class="secondary">下一周</button>
+            </div>
+            <label>成员<select id="member-progress-filter"><option value="">全部成员</option></select></label>
+            <button id="member-progress-refresh" type="button" class="text-link">刷新记录 ↻</button>
+          </div>
+          <p id="member-progress-status" class="member-progress-status" role="status" aria-live="polite"></p>
+          <div id="member-progress-list" class="member-progress-list"></div>
+        </section>
       </section>
       <section id="team-inventory" class="progress-section" aria-label="科研项目与成果盘点" hidden></section>
       <section id="weekly-progress" class="progress-section" aria-labelledby="weekly-heading" hidden>
@@ -214,6 +237,7 @@
               <label>报告所属成员<select id="member" required><option value="">加载中…</option></select></label>
               <label>报告周次<input type="week" id="week" required></label>
             </div>
+            <p id="weekly-identity-status" class="muted" role="status" hidden></p>
             <div class="entry-tabs" role="group" aria-label="周报提交方式">
               <button type="button" id="weekly-mode-form" class="secondary" aria-pressed="false">在线填写</button>
               <button type="button" id="weekly-mode-file" class="secondary active" aria-pressed="true">上传周报文件</button>
@@ -252,6 +276,7 @@
               <label>报告所属成员<select id="daily-member" required><option value="">加载中…</option></select></label>
               <label>报告日期<input type="date" id="daily-date" required></label>
             </div>
+            <p id="daily-identity-status" class="muted" role="status" hidden></p>
             <div class="entry-tabs" role="group" aria-label="日报提交方式">
               <button type="button" id="daily-mode-form" class="secondary active" aria-pressed="true">在线填写</button>
               <button type="button" id="daily-mode-file" class="secondary" aria-pressed="false">上传日报文件</button>

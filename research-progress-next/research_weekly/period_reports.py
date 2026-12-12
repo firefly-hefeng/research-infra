@@ -160,7 +160,7 @@ def visible_auto_path(cfg, uid, kind, period):
         members = json.loads(read_text(scope, 2_000_000))
         allowed = set(members.get(uid, []))
         body = read_text(path, cfg['summary']['max_report_bytes'])
-        cited = re.findall(r'（([A-Za-z0-9_-]+)）(?:更新了|，节点)', body)
+        cited = re.findall(r'（([A-Za-z0-9_-]+)）(?:更新了|记录到|，节点)', body)
         if uid not in members or any(p not in allowed for p in cited):
             return None
     dbpath = _database(cfg)
@@ -186,10 +186,12 @@ def _allowed(cfg):
     return people, {(p['id'], m['id']): p['name'] for p in projects.values() for m in p['members'] if m['id'] in people}
 
 
-def _collect(cfg, snapshots, first, today, *, freshness_date=None):
+def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=None):
     from .core import read_text
     from .experiment_observations import _database
+    from .project_mapping import Resolver
     people, projects = _allowed(cfg)
+    mappings = Resolver(cfg, people, projects)
     database = _database(cfg)
     if not database.is_file():
         raise EvidenceUnavailable('项目观测库尚未导入')
@@ -202,15 +204,21 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None):
         known = []
         for rid, node, pid, uid, path in db.execute('SELECT id,node,project,member,path FROM roots WHERE active=1'):
             if (pid, uid) in projects and _team_root(path):
+                mapped = mappings.resolve(root_id=rid, node=node, path=path, member_id=uid,
+                    source_project_id=pid, source_name=projects[pid, uid], basis='registered_root')
+                pid = mapped['project_id']
+                projects.setdefault((pid, uid), mapped['project_name'])
                 roots[rid] = (node, pid, uid)
                 known.append({'path': path, 'member_id': uid, 'root_id': rid})
         begin = datetime.combine(first, datetime.min.time(), ZONE).astimezone(timezone.utc).isoformat(timespec='microseconds')
         end = datetime.combine(today + timedelta(days=1), datetime.min.time(), ZONE).astimezone(timezone.utc).isoformat(timespec='microseconds')
-        rows = db.execute('''SELECT root,id,version,data FROM observations WHERE updated>=? AND updated<?
+        revoked = set(db.execute('SELECT id,version FROM withdrawn_observations')) if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='withdrawn_observations'").fetchone() else set()
+        rows = db.execute('''SELECT root,id,version,data FROM observations WHERE coalesce(present,1)=1 AND updated>=? AND updated<?
                UNION ALL SELECT o.root,r.id,r.version,r.data FROM revisions r JOIN observations o ON r.id=o.id
-               WHERE r.seen>=?''', (begin, end, begin))
+               WHERE coalesce(o.present,1)=1 AND r.seen>=?''', (begin, end, begin))
         for rid, ident, revision, blob in rows:
-            if rid not in roots:
+            if rid not in roots or (ident, revision) in revoked:
                 continue
             node, pid, uid = roots[rid]
             record = json.loads(blob)
@@ -220,7 +228,8 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None):
             key = uid, day
             if revision >= evidence[key].get(ident, {}).get('revision', 0):
                 evidence[key][ident] = {'project': pid, 'revision': revision, 'state': record.get('state', 'unknown'),
-                                        'metrics': record.get('metrics', {}), 'node': node}
+                                        'metrics': record.get('metrics', {}), 'node': node,
+                                        'mapping_status': mappings.rows[rid]['status'], 'root_id': rid}
     from .project_discovery import accounts, account_id, candidate_id, lab_accounts, LABEL, LOCAL, PUBLIC, CONTAINERS
     owners = accounts(known)
     linux_users = lab_accounts()
@@ -233,7 +242,9 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None):
         bindings.append({'root_id': rid, 'node': node, 'path': str(path), 'linux_account': account,
                          'linux_uid': numeric_uid, 'source_account_id': account_id(account, numeric_uid),
                          'member_id': member, 'project_id': project, 'observed_at': node_times[node],
-                         'shared': PUBLIC in path.parents, 'basis': basis})
+                         'shared': PUBLIC in path.parents, 'basis': basis,
+                         'mapping_status': mappings.rows[rid]['status'],
+                         'mapping_revision': mappings.state['revision'], 'feishu': mappings.rows[rid]['feishu']})
     def file_counts(value):
         return {k: n for k, n in value.items() if k in TYPES.values() and type(n) is int and n >= 0}
     for node, path in snapshots.items():
@@ -249,6 +260,7 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None):
             if rid not in roots or roots[rid][0] != node:
                 continue
             _, pid, uid = roots[rid]
+            mappings.rows[rid]['observed_at'] = node_times[node]
             root = paths[rid]
             base = next((b for b in (LOCAL, PUBLIC) if b in root.parents), None)
             if base and row['status'] in ('ok', 'partial'):
@@ -288,9 +300,16 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None):
                                         'basis': 'linux_account', 'linux_account': account, 'linux_uid': numeric_uid})
             claimed = item['claimed_project_id']
             pid = claimed if (claimed, uid) in projects else ident
+            mapped = mappings.resolve(root_id=ident, node=node, path=path, member_id=uid,
+                source_project_id=pid, source_name=item['name'], basis=item['basis'],
+                claimed_project_id=claimed, observed_at=node_times[node])
+            pid = mapped['project_id']
             projects.setdefault((pid, uid), item['name'] + '（自动发现，待归并）')
+            if mapped['status'] == 'confirmed':
+                projects[pid, uid] = mapped['project_name']
             entry = candidates.setdefault(pid, {'id': pid, 'name': projects[pid, uid], 'members': [], 'contributors': [], 'activity': [],
-                                                'as_of': '', 'pending_merge': pid == ident})
+                                                'as_of': '', 'pending_merge': pid == ident,
+                                                'mapping_status': mapped['status']})
             if people[uid]['name'] not in entry['members']:
                 entry['members'].append(people[uid]['name'])
             contributor = {'id': uid, 'name': people[uid]['name']}
@@ -309,6 +328,8 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None):
                     entry['activity'].append({'date': day.isoformat(), 'node': node, 'member_id': uid,
                                               **({'source_account_id': source_id} if source_id else {}),
                                               'source_id': ident, 'basis': item['basis'], 'files': clean})
+    if mapping_sink is not None:
+        mapping_sink.append(mappings)
     return people, projects, activity, evidence, coverage, node_times, candidates, bindings, owners
 
 
@@ -326,7 +347,7 @@ def _fields(uid, days, projects, activity, evidence, coverage):
     done = []
     for pid, counts in sorted(totals.items()):
         tally = '、'.join(f'{k} {n} 份' for k, n in sorted(counts.items()))
-        done.append(f'{projects[pid, uid]}（{pid}）更新了{tally}。')
+        done.append(f'{projects[pid, uid]}（{pid}）记录到{tally}的文件变动（按修改时间）。')
     if records:
         done.append(f'聚合实验记录有 {len(records)} 条更新。日期取来源文件更新时间。')
     results = []
@@ -349,7 +370,8 @@ def _fields(uid, days, projects, activity, evidence, coverage):
 def draft(cfg, snapshots, member, kind, period, today):
     """Compose the selected period in memory. This function has no publication side effects."""
     from . import daily_reports
-    from .core import date_range
+    from .core import FIELDS, date_range
+    from .draft_evidence import collect
     if not daily_reports.team_sharing_enabled(cfg):
         raise PermissionError()
     if kind == 'daily':
@@ -362,12 +384,23 @@ def draft(cfg, snapshots, member, kind, period, today):
         raise ValueError('所选时段尚未开始')
     last = min(last, today)
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
-    _, projects, activity, evidence, coverage, captures, *_ = _collect(
+    uid = member['id']
+    _, projects, activity, evidence, coverage, captures, _, bindings, _ = _collect(
         cfg, snapshots, first, last, freshness_date=today)
-    fields = _fields(member['id'], days, projects, activity, evidence, coverage)
+    activity_projects = set().union(*(activity.get((uid, day), {}) for day in days))
+    richer, basis = collect(cfg, uid, kind, first, last, ZONE, projects, bindings, activity_projects)
+    activity_fields = _fields(uid, days, projects, activity, evidence, coverage)
+    source_lines = {key: [*richer[key]] for key in FIELDS}
+    if activity_fields:
+        source_lines['done'].extend(activity_fields['done'].splitlines())
+        if any(evidence.get((uid, day)) for day in days):
+            source_lines['results'].extend(activity_fields['results'].splitlines())
+    basis['activity_projects'] = len(activity_projects)
+    basis['observations'] = len(set().union(*(evidence.get((uid, day), {}) for day in days)))
+    basis['submitted_daily'] = 0
     if kind == 'weekly':
         # Use only submitted, team-visible daily text. Former generated reports are not evidence.
-        daily_notes = {'done': [], 'results': []}
+        for_reports = ('done', 'results', 'blockers')
         for day in days:
             day_key = day.isoformat()
             original, bundle = daily_reports.daily_paths(cfg, member, day_key)
@@ -375,19 +408,24 @@ def draft(cfg, snapshots, member, kind, period, today):
                 continue
             entry = daily_reports.read_for_team(cfg, member, day_key)
             if entry and entry.get('fields') and entry.get('origin') != 'automatic':
-                for key, lines in daily_notes.items():
-                    value = entry['fields'][key]
-                    lines.append(f"{day_key} 已提交日报：{value[:700]}")
-        if daily_notes['done']:
-            fields = fields or {'done': '', 'results': '', 'blockers': '本周阻塞待补充。', 'next': '下周计划待补充。'}
-            for key, lines in daily_notes.items():
-                fields[key] = '\n'.join(filter(None, [fields[key], *lines]))
-    if fields:
-        for key, value in fields.items():
-            if len(value) > 3500:
-                fields[key] = value[:3460] + '\n条目较多，完整记录请查项目实验本和已提交日报。'
-    return {'fields': fields, 'member_id': member['id'], 'kind': kind, 'period': period,
-            'captures': captures}
+                basis['submitted_daily'] += 1
+                for key in for_reports:
+                    value = entry['fields'][key].strip()
+                    if value:
+                        link = f'/progress/api/report-source/daily/{uid}/{day_key}'
+                        source_lines[key].append(f'{day_key} 已提交日报：{value[:700]} [日报原文]({link})')
+
+    def fit(lines):
+        text = ''
+        for line in dict.fromkeys(filter(None, lines)):
+            if len(text) + len(line) > 3430:
+                return text + '\n其余条目可从项目实验本、项目文书或已提交日报查阅。'
+            text = '\n'.join(filter(None, (text, line)))
+        return text
+
+    fields = {key: fit(lines) for key, lines in source_lines.items()} if any(source_lines.values()) else None
+    return {'fields': fields, 'member_id': uid, 'kind': kind, 'period': period,
+            'captures': captures, 'basis': basis}
 
 
 def refresh(cfg, snapshots, today):
@@ -397,8 +435,17 @@ def refresh(cfg, snapshots, today):
     if not daily_reports.team_sharing_enabled(cfg):
         raise ValueError('此部署尚未启用团队项目共享')
     first = today - timedelta(days=today.weekday() + 7)
+    if cfg.get('framework_sync', {}).get('enabled'):
+        from .framework_sync import sync
+        sync(cfg)
     with locked(cfg, 'automatic-member-reports'):
-        people, projects, activity, evidence, coverage, node_times, candidates, bindings, owners = _collect(cfg, snapshots, first, today)
+        mapping_sink = []
+        people, projects, activity, evidence, coverage, node_times, candidates, bindings, owners = _collect(
+            cfg, snapshots, first, today, mapping_sink=mapping_sink)
+        from .project_mapping import reconcile
+        mapping = reconcile(cfg, mapping_sink[0], node_times)
+        for row in bindings:
+            row['mapping_revision'] = mapping['revision']
         state = child(cfg['roots']['state'], 'automatic-reports')
         profile_path = child(state, 'account-profiles.json')
         prior = json.loads(read_text(profile_path, 1_000_000))['profiles'] if profile_path.is_file() else {}
@@ -428,6 +475,8 @@ def refresh(cfg, snapshots, today):
                   'bindings': len(bindings),
                   'discovered_projects': len(candidates), 'pending_merge': sum(v['pending_merge'] for v in candidates.values()),
                   'members_with_roots': len(coverage), 'captures': node_times}
+        result['mapping'] = {'revision': mapping['revision'],
+                             'counts': dict(Counter(row['status'] for row in mapping['rows']))}
         write_json(child(cfg['roots']['state'], 'automatic-reports', 'last-run.json'), result)
         return result
 

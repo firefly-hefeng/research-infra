@@ -65,7 +65,25 @@ def file_ids(cfg, pid, uid):
         return set()
 
 
-def page(cfg, pid, offset, limit):
+def _authorized_pairs(cfg, pid, uids):
+    """Include old publication IDs only through a current, active reviewed root."""
+    from .experiment_observations import _database
+    from .project_mapping import root_projects
+    from .period_reports import _team_root
+    pairs = {(pid, uid) for uid in uids}
+    database = _database(cfg)
+    if not database.is_file():
+        return pairs
+    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+        db.execute('BEGIN')
+        effective = root_projects(cfg, db)
+        for rid, source, uid, path in db.execute('SELECT id,project,member,path FROM roots WHERE active=1'):
+            if uid in uids and effective.get(rid) == (pid, uid) and _team_root(path):
+                pairs.add((source, uid))
+    return pairs
+
+
+def page(cfg, pid, offset, limit, *, member=None, since=None, before=None):
     """Read only the central publication ledger and current team memberships; never open user stores."""
     result = {'mlflow_runs': [], 'total': 0, 'mlflow_archive_status': 'ok', 'mlflow_revision': ''}
     base = Path(cfg.get('notebooks', {}).get('capture_state') or cfg['roots']['state'])
@@ -73,7 +91,7 @@ def page(cfg, pid, offset, limit):
     if not path.is_file():
         return result
     uids = [m['id'] for p in notebook_memberships(cfg) if p['id'] == pid for m in p['members']
-            if not m['id'].startswith('linux-')]
+            if not m['id'].startswith('linux-') and (member is None or m['id'] == member)]
     if not uids:
         return result
     try:
@@ -82,27 +100,35 @@ def page(cfg, pid, offset, limit):
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archived_runs'").fetchone():
                 result['mlflow_archive_status'] = 'not_indexed'
                 return result
-            placeholders = ','.join('?' for _ in uids)
+            pairs = sorted(_authorized_pairs(cfg, pid, uids))
+            scope = ' OR '.join('(a.pid=? AND a.uid=?)' for _ in pairs)
             # Source equality prevents serving an older summary during a concurrent notebook replacement.
             source = f""" FROM archived_runs a JOIN files f ON f.pid=a.pid AND f.uid=a.uid
                          AND f.kind='run' AND f.ident=a.ident AND f.source=a.source
-                         WHERE a.pid=? AND a.uid IN ({placeholders})"""
-            args = (pid, *uids)
-            rows = db.execute('SELECT a.ident,a.uid,a.source,a.status,a.start_time,a.end_time,a.metrics' +
+                         WHERE ({scope})"""
+            args = tuple(value for pair in pairs for value in pair)
+            if since is not None:
+                source += ' AND COALESCE(a.end_time,a.start_time) >= ?'
+                args += (since,)
+            if before is not None:
+                source += ' AND COALESCE(a.end_time,a.start_time) < ?'
+                args += (before,)
+            rows = db.execute('SELECT a.pid,a.ident,a.uid,a.source,a.status,a.start_time,a.end_time,a.metrics' +
                               source + ' ORDER BY COALESCE(a.end_time,a.start_time,0) DESC,a.ident ASC,a.uid ASC', args)
             present = {}
             digest = sha256()
             public = cfg.get('notebooks', {}).get('public_base_url', 'https://rmp.wuwangwo.top/progress').rstrip('/')
-            for rid, uid, stamp, status, start, end, metrics in rows:
-                if uid not in present:
-                    present[uid] = file_ids(cfg, pid, uid)
-                if rid not in present[uid]:
+            for source_pid, rid, uid, stamp, status, start, end, metrics in rows:
+                book = source_pid, uid
+                if book not in present:
+                    present[book] = file_ids(cfg, source_pid, uid)
+                if rid not in present[book]:
                     continue
                 digest.update(f'{uid}/{rid}/{stamp}\n'.encode())
                 position = result['total']
                 result['total'] += 1
                 if offset <= position < offset + limit:
-                    link = f'{public}/api/notebooks/{quote(pid,safe="")}/{quote(uid,safe="")}/notebook.ipynb?run={rid}'
+                    link = f'{public}/api/notebooks/{quote(source_pid,safe="")}/{quote(uid,safe="")}/notebook.ipynb?run={rid}'
                     result['mlflow_runs'].append({'run_id': rid, 'member_id': uid, 'status': status,
                                                   'start_time': start, 'end_time': end, 'metrics': json.loads(metrics),
                                                   'notebook_url': link})

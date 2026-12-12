@@ -1,0 +1,47 @@
+.progress-view-switch { display: flex; gap: 1.7rem; margin: .35rem 0 1.2rem; border-bottom: 1px solid var(--line, #dbe1e9); }
+.progress-view-switch a { padding: .7rem .12rem; border-bottom: 3px solid transparent; text-decoration: none; color: var(--muted, #647084); font-weight: 600; }
+.progress-view-switch a[aria-current="page"] { color: var(--text, #1b2432); border-bottom-color: currentColor; }
+.member-progress-heading h2 { margin: .2rem 0; font-size: clamp(1.3rem, 2vw, 1.65rem); }
+.member-progress-heading p { margin: .45rem 0 1.3rem; color: var(--muted, #647084); line-height: 1.7; }
+.member-progress-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem 1.2rem; }
+.member-progress-controls label { display: flex; flex-direction: column; gap: .4rem; font-size: .88rem; color: var(--muted, #647084); }
+.member-progress-controls input, .member-progress-controls select { min-width: 10rem; min-height: 40px; max-width: 100%; padding: .45rem .65rem; color: var(--text, #1b2432); background: #fff; border: 1px solid var(--line, #dbe1e9); border-radius: 7px; font: inherit; }
+.member-week-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.member-week-actions button { min-height: 40px; padding: .45rem .7rem; }
+#member-progress-refresh { margin-left: auto; min-height: 40px; }
+.member-progress-status { min-height: 1.5em; color: var(--muted, #647084); font-size: .87rem; line-height: 1.65; margin: 1rem 0; overflow-wrap: anywhere; }
+.member-progress-status[data-state="error"] { color: #994720; }
+.member-progress-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+.member-progress-card { min-width: 0; padding: clamp(20px, 2.2vw, 32px); border: 1px solid var(--line, #dbe1e9); border-top: 3px solid #73988f; border-radius: 12px; background: #fff; overflow-wrap: anywhere; }
+.member-progress-card a { white-space: normal; text-align: start; }
+.member-progress-card-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line, #dbe1e9); }
+#member-progress .member-progress-card h3 { margin: 0; font-size: 1.4rem; line-height: 1.4; }
+#member-progress .member-progress-card h3 a { color: var(--ink); text-decoration: none; font: inherit; }
+.member-progress-card h3 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.member-progress-meta { flex: 1 1 15rem; margin: 0; font-size: .8rem; color: var(--muted, #647084); line-height: 1.6; }
+.member-progress-projects { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: 1rem 0; font-size: .88rem; line-height: 1.6; }
+.member-progress-label { color: var(--muted, #647084); }
+.member-progress-project { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .65rem; }
+.member-progress-project > a + a { font-size: .8rem; }
+.member-progress-summary { font-size: 1rem; line-height: 1.85; color: var(--text, #1b2432); margin: 1.1rem 0; white-space: pre-wrap; }
+.member-progress-section { margin-top: 1.2rem; }
+.member-progress-section h4 { font-size: 1.03rem; margin: 0 0 .45rem; }
+.member-progress-section p { margin: .4rem 0; line-height: 1.85; white-space: pre-wrap; }
+.member-progress-mapping { padding-left: .7rem; border-left: 2px solid #caa35d; color: #735522; font-size: .87rem; line-height: 1.7; margin: 1.2rem 0; }
+.member-progress-sources { margin: 1.2rem 0 0; font-size: .86rem; color: var(--muted, #647084); }
+.member-progress-sources summary { cursor: pointer; line-height: 1.7; }
+.member-progress-sources ul { margin: .6rem 0; padding-left: 1.15rem; }
+.member-progress-sources li { margin-top: .4rem; line-height: 1.6; }
+.member-mapping-rows li { margin-top: .8rem; }
+.member-mapping-rows p { margin: .2rem 0; }
+.member-progress-reports { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; border-top: 1px solid var(--line, #dbe1e9); padding-top: 1rem; margin-top: 1.2rem; font-size: .88rem; }
+.member-progress-empty { padding: .6rem 0; color: var(--muted, #647084); line-height: 1.8; }
+@media (max-width: 1100px) { .member-progress-list { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .member-progress-controls { align-items: stretch; gap: .65rem; }
+  .member-progress-controls label { flex: 1 1 100%; }
+  .member-progress-controls input, .member-progress-controls select { width: 100%; min-width: 0; box-sizing: border-box; }
+  .member-week-actions { order: 1; flex: 1 1 auto; }
+  #member-progress-refresh { order: 2; margin-left: 0; }
+  .member-progress-card { padding: 20px 18px; }
+}

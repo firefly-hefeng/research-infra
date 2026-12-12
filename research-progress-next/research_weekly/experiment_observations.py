@@ -151,8 +151,9 @@ def cached_book_visible(cfg, project, member):
     with closing(sqlite3.connect(database.resolve().as_uri()+'?mode=ro',uri=True)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='withdrawn_observations'").fetchone():
             return True
+        where, args = _book_scope(cfg, db, project, member, include_inactive=True)
         revoked = db.execute('''SELECT 1 FROM withdrawn_observations w JOIN roots r ON r.id=w.root
-                               WHERE r.project=? AND r.member=? LIMIT 1''',(project,member)).fetchone()
+                               WHERE 1=1''' + where + ' LIMIT 1', args).fetchone()
     return not revoked
 
 
@@ -218,9 +219,9 @@ def import_snapshot(cfg, rules, path):
     return result
 
 
-def _sources(db, book=None):
-    where, args = (" AND project=? AND member=?", book) if book else ("",())
-    rows = db.execute("SELECT node,path,observed,status,coverage FROM roots WHERE active=1"+where+" ORDER BY node,path",args)
+def _sources(db, book=None, cfg=None):
+    where, args = _book_scope(cfg, db, *book) if book and cfg else ((" AND r.project=? AND r.member=?", book) if book else ("", ()))
+    rows = db.execute("SELECT node,path,observed,status,coverage FROM roots r WHERE active=1"+where+" ORDER BY node,path",args)
     output = []
     for node,path,observed,status,counts in rows:
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(observed)).total_seconds() if observed else None
@@ -238,6 +239,14 @@ JOIN = " FROM observations o JOIN roots r ON o.root=r.id WHERE r.active=1"
 BOOK = " AND r.project=? AND r.member=?"
 
 
+def _book_scope(cfg, db, project, member, *, include_inactive=False):
+    from .project_mapping import canonical_project, root_projects
+    project = canonical_project(cfg, project)
+    roots = [rid for rid, book in root_projects(cfg, db, include_inactive=include_inactive).items()
+             if book == (project, member)]
+    return (' AND r.id IN (' + ','.join('?' for _ in roots) + ')', roots) if roots else (' AND 0', [])
+
+
 def observations_page(cfg, project_id, member_id, *, limit=30, offset=0):
     p = _database(cfg)
     result = {"observations":[],"total":0,"next_offset":None,"collectors":[]}
@@ -246,11 +255,13 @@ def observations_page(cfg, project_id, member_id, *, limit=30, offset=0):
     book = (project_id,member_id)
     limit,offset = min(max(1,int(limit)),100),max(0,int(offset))
     with closing(sqlite3.connect(p,timeout=10)) as db:
-        result["total"] = db.execute("SELECT count(*)"+JOIN+BOOK,book).fetchone()[0]
-        rows = db.execute("SELECT o.data,o.seen,o.present,o.version"+JOIN+BOOK+
-                          " ORDER BY o.updated DESC,o.id LIMIT ? OFFSET ?", (*book,limit,offset))
+        db.execute('BEGIN')
+        scope, args = _book_scope(cfg, db, *book)
+        result["total"] = db.execute("SELECT count(*)"+JOIN+scope,args).fetchone()[0]
+        rows = db.execute("SELECT o.data,o.seen,o.present,o.version"+JOIN+scope+
+                          " ORDER BY o.updated DESC,o.id LIMIT ? OFFSET ?", (*args,limit,offset))
         result["observations"] = [_item(row) for row in rows]
-        result["collectors"] = _sources(db,book)
+        result["collectors"] = _sources(db,book,cfg)
         if offset+limit < result["total"]:
             result["next_offset"] = offset+limit
     return result
@@ -266,13 +277,14 @@ def observation_references(cfg, project_id, member_id):
     with closing(sqlite3.connect(p, timeout=10)) as db:
         # Use one snapshot for both queries so the index and coverage describe the same import.
         db.execute("BEGIN")
-        rows = db.execute("SELECT o.id,o.title,o.updated,o.version,o.present" + JOIN + BOOK +
-                          " ORDER BY o.updated DESC,o.id", book)
+        scope, args = _book_scope(cfg, db, *book)
+        rows = db.execute("SELECT o.id,o.title,o.updated,o.version,o.present" + JOIN + scope +
+                          " ORDER BY o.updated DESC,o.id", args)
         result["observations"] = [
             {"id": ident, "title": title, "updated_at": updated, "revision": version, "present": bool(present)}
             for ident, title, updated, version, present in rows
         ]
-        result["collectors"] = _sources(db, book)
+        result["collectors"] = _sources(db, book, cfg)
     return result
 
 
@@ -281,8 +293,10 @@ def observation_detail(cfg, project_id, member_id, ident):
     if not p.exists():
         return None
     with closing(sqlite3.connect(p,timeout=10)) as db:
-        row = db.execute("SELECT o.data,o.seen,o.present,o.version"+JOIN+BOOK+" AND o.id=?",
-                         (project_id,member_id,ident)).fetchone()
+        db.execute('BEGIN')
+        scope, args = _book_scope(cfg, db, project_id, member_id)
+        row = db.execute("SELECT o.data,o.seen,o.present,o.version"+JOIN+scope+" AND o.id=?",
+                         (*args,ident)).fetchone()
     return _item(row) if row else None
 
 
@@ -293,8 +307,9 @@ def observation_versions(cfg, project_id, member_id, ident, *, before=None, limi
         return None
     with closing(sqlite3.connect(database, timeout=10)) as db:
         db.execute("BEGIN")
-        current = db.execute("SELECT o.version" + JOIN + BOOK + " AND o.id=?",
-                             (project_id, member_id, ident)).fetchone()
+        scope, args = _book_scope(cfg, db, project_id, member_id)
+        current = db.execute("SELECT o.version" + JOIN + scope + " AND o.id=?",
+                             (*args, ident)).fetchone()
         if not current:
             return None
         before = current[0] + 1 if before is None else min(before, current[0] + 1)
@@ -313,29 +328,39 @@ def observation_versions(cfg, project_id, member_id, ident, *, before=None, limi
 
 
 def observation_counts(cfg):
+    from .project_mapping import root_projects
     p = _database(cfg)
     if not p.exists():
         return {}
     with closing(sqlite3.connect(p,timeout=10)) as db:
-        return {(project,member):count for project,member,count in db.execute(
-            "SELECT r.project,r.member,count(*)"+JOIN+" GROUP BY r.project,r.member")}
+        db.execute('BEGIN')
+        projects = root_projects(cfg, db)
+        counts = {}
+        for root, count in db.execute('SELECT r.id,count(*)'+JOIN+' GROUP BY r.id'):
+            book = projects[root]
+            counts[book] = counts.get(book, 0) + count
+        return counts
 
 
 def recent_observations(cfg, limit=6):
+    from .project_mapping import root_projects
     result = {"items":[],"capture_summary":{"observations":0,"books":0,"last_observed_at":None},"collectors":[]}
     p = _database(cfg)
     if not p.exists():
         return result
     with closing(sqlite3.connect(p,timeout=10)) as db:
+        db.execute('BEGIN')
+        projects = root_projects(cfg, db)
         summary = result["capture_summary"]
-        number,books = db.execute("SELECT coalesce(sum(c),0),count(*) FROM (SELECT count(*) AS c"+JOIN+
-                                  " GROUP BY r.project,r.member)").fetchone()
-        summary.update(observations=number,books=books)
+        counts = list(db.execute('SELECT r.id,count(*)' + JOIN + ' GROUP BY r.id'))
+        summary.update(observations=sum(count for _, count in counts),
+                       books=len({projects[root] for root, _ in counts}))
         summary["last_observed_at"] = db.execute(
             "SELECT max(observed) FROM roots WHERE active=1 AND status IN ('ok','partial')").fetchone()[0]
-        rows = db.execute("SELECT r.project,r.member,o.id,o.title,o.updated,o.seen,r.node"+JOIN+
+        rows = db.execute("SELECT r.id,r.member,o.id,o.title,o.updated,o.seen,r.node"+JOIN+
                           " ORDER BY o.updated DESC,o.id LIMIT ?",(min(max(1,int(limit)),100),))
-        result["items"] = [dict(zip(("project_id","member_id","id","title","updated_at","observed_at","node"),row)) for row in rows]
+        result["items"] = [dict(zip(("project_id","member_id","id","title","updated_at","observed_at","node"),
+                                    (projects[row[0]][0], *row[1:]))) for row in rows]
         by_node = {}
         for r in _sources(db):
             item = by_node.setdefault(r["node"],{"node":r["node"],"observed_at":None,"roots":0,"partial":0,

@@ -312,16 +312,18 @@ def test_draft_endpoint_ownership_empty_and_submit(env, tmp_path, monkeypatch):
         return client.post('/api/report-draft', headers=HEADERS, json={**request, **changed})
     monkeypatch.setattr(results_management,'member_identity',lambda: None)
     assert post().status_code == 401
-    monkeypatch.setattr(results_management,'member_identity',lambda: {'name':'乙同学'})
+    monkeypatch.setattr(results_management,'member_identity',lambda: {'subject': 'b' * 64, 'name':'乙同学'})
     assert post().status_code == 403
-    monkeypatch.setattr(results_management,'member_identity',lambda: {'name':'甲同学'})
+    monkeypatch.setattr(results_management,'member_identity',lambda: {'subject': 'a' * 64, 'name':'甲同学'})
     assert client.get('/api/report-draft').status_code == 405
     assert post(period='2026-W53').status_code == 400
     assert post(kind='daily',period='2026-02-30').status_code == 400
     assert post().get_json()['fields'] is None
     assert client.post('/api/daily/uploads',headers=HEADERS,json={'member_id':'alice','date':today.isoformat(),'fields':FIELDS}).status_code == 201
-    fields = post().get_json()['fields']
-    assert today.isoformat() in fields['done'] and FIELDS['done'] in fields['done']
+    draft = post().get_json()
+    fields = draft['fields']
+    assert FIELDS['done'] in fields['done']
+    assert any(source['date'] == today.isoformat() and source['type'] == 'submitted_daily' for source in draft['sources'])
     assert FIELDS['next'] not in fields['next']
     assert not (cfg['roots']['members']/'alice'/'reports'/'2026-W50.md').exists()
     fields['next'] = '经成员确认的下周计划'

@@ -86,7 +86,7 @@ def create_app(config_path=None):
 
     @app.get('/assets/<name>')
     def assets(name):
-        if name not in {'app.js', 'style.css', 'progress-shell.js', 'progress-shell.css', 'activity.js', 'activity.css', 'digest.js', 'digest.css', 'lab-review.css', 'direction-methods.css', 'd3.v7.min.js', 'D3-LICENSE', 'rhythm.js', 'rhythm.css', 'team-hierarchy.js', 'project-detail.js', 'project-detail.css', 'notebooks.js', 'progress-projects.css', 'team-reading.css', 'notebook-reading.css', 'eln.js', 'eln.css', 'team-inventory.js', 'team-inventory.css', 'project-figures.js', 'research-results.js', 'research-results.css'}:
+        if name not in {'member-progress.js', 'member-progress.css', 'app.js', 'style.css', 'progress-shell.js', 'progress-shell.css', 'activity.js', 'activity.css', 'digest.js', 'digest.css', 'lab-review.css', 'direction-methods.css', 'd3.v7.min.js', 'D3-LICENSE', 'rhythm.js', 'rhythm.css', 'team-hierarchy.js', 'project-detail.js', 'project-detail.css', 'notebooks.js', 'progress-projects.css', 'team-reading.css', 'notebook-reading.css', 'eln.js', 'eln.css', 'team-inventory.js', 'team-inventory.css', 'project-figures.js', 'research-results.js', 'research-results.css'}:
             abort(404)
         mimetype = {'.js': 'text/javascript', '.css': 'text/css'}.get(Path(name).suffix)
         return send_from_directory(PROJECT / 'web', name, mimetype=mimetype)
@@ -108,6 +108,82 @@ def create_app(config_path=None):
         if not m or not child(cfg['roots']['members'], uid).is_dir():
             abort(403, '成员未登记或对应文件夹不存在，请联系维护人员')
         return m
+
+    def own_member(uid, *, always=False):
+        if not always and not cfg.get('member_reports', {}).get('require_identity', not cfg.get('demo', False)):
+            return eligible(uid)
+        from .results_management import member_identity
+        from .member_identity import resolve
+        identity = member_identity()
+        if not identity:
+            abort(401, '请先登录科研平台，再提交或起草自己的报告')
+        bound = resolve(cfg, identity)
+        if always and uid == '' and bound:
+            uid = bound['id']
+        m = eligible(uid)
+        if not bound or bound['id'] != m['id']:
+            abort(403, '只能编辑本人报告；账号尚未对应成员时请联系管理员')
+        return m
+
+    def report_snapshots():
+        folder = Path(cfg.get('report_snapshot_dir', '/data/share/public/rmp/.notebook-observations'))
+        return {node: folder / f'activity-{node}.json' for node in ('101', '47')}
+
+    @app.get('/api/member-identity')
+    def current_member():
+        from .results_management import member_identity
+        from .member_identity import resolve
+        identity = member_identity()
+        m = resolve(cfg, identity)
+        return jsonify(authenticated=bool(identity), member={'id': m['id'], 'name': m['name']} if m else None)
+
+    @app.get('/api/team/member-progress')
+    def member_progress():
+        if not daily_reports.team_sharing_enabled(cfg):
+            raise PermissionError()
+        from . import member_drafts, period_reports
+        today = now(cfg).date()
+        week = validate_week(request.args.get('week', week_id(today)))
+        uid = request.args.get('member') or None
+        try:
+            return jsonify(member_drafts.member_cards(cfg, report_snapshots(), week, today, member_id=uid))
+        except (FileNotFoundError, period_reports.EvidenceUnavailable):
+            abort(503, '成员项目证据暂不可用，请稍后刷新')
+        except KeyError:
+            abort(404, '未找到当前范围内的成员')
+
+    @app.route('/api/team/project-mappings', methods=['GET', 'POST'])
+    def project_mappings():
+        from . import project_mapping, period_reports
+        from .results_management import member_identity, can_manage
+        if not daily_reports.team_sharing_enabled(cfg):
+            raise PermissionError()
+        if request.method == 'GET':
+            view = project_mapping.public_view(cfg)
+            try:
+                sync = json.loads(read_text(child(cfg['roots']['state'], 'team-framework-sync.json'), 20_000))
+                view['sync'] = {key: sync.get(key) for key in ('status', 'observed_at', 'attempted_at', 'error')}
+            except (OSError, ValueError):
+                view['sync'] = None
+            return jsonify(view)
+        identity = member_identity()
+        if not identity:
+            abort(401, '请先登录科研平台')
+        if not can_manage(identity):
+            abort(403, '项目归并需要管理员确认')
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'root_id', 'project_id', 'expected_revision', 'note'}:
+            abort(400, '请提供目录编号、项目编号、当前版本与归并说明')
+        try:
+            project_mapping.decide(cfg, body['root_id'], body['project_id'],
+                                   expected_revision=body['expected_revision'],
+                                   reviewer=identity['subject'], note=body['note'])
+        except project_mapping.MappingConflict as exc:
+            abort(409, str(exc))
+        # Reconcile against the current Feishu snapshot; a browser save never calls Feishu.
+        local_cfg = {**cfg, 'framework_sync': {'enabled': False}}
+        period_reports.refresh(local_cfg, report_snapshots(), now(cfg).date())
+        return jsonify(project_mapping.public_view(cfg))
 
     @app.get('/api/public')
     def public():
@@ -144,22 +220,13 @@ def create_app(config_path=None):
 
     @app.post('/api/report-draft')
     def report_draft():
-        from . import period_reports
-        from .members import name_key
-        from .results_management import member_identity
-        identity = member_identity()
-        if not identity:
-            abort(401, '请先登录科研平台，再起草自己的报告')
+        from . import period_reports, member_drafts
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or set(body) != {'member_id', 'kind', 'period'}:
             abort(400, '请指定成员、报告类型和日期或周次')
-        m = eligible(body['member_id'])
-        if not identity.get('name') or name_key(identity['name']) != name_key(m['name']):
-            abort(403, '请选择与当前飞书登录姓名对应的成员')
-        snapshots = Path(cfg.get('report_snapshot_dir', '/data/share/public/rmp/.notebook-observations'))
-        paths = {n: snapshots / f'activity-{n}.json' for n in ('101', '47')}
+        m = own_member(body['member_id'], always=True)
         try:
-            data = period_reports.draft(cfg, paths, m, body['kind'], body['period'], now(cfg).date())
+            data = member_drafts.generate(cfg, report_snapshots(), m, body['kind'], body['period'], now(cfg).date())
         except (FileNotFoundError, period_reports.EvidenceUnavailable):
             abort(503, '项目证据暂不可用，请稍后再试或手动填写')
         return jsonify(data)
@@ -247,6 +314,7 @@ def create_app(config_path=None):
             return store_daily(m, day, fields, attachments, original)
 
     def store_daily(m, day, fields, attachments, original=None):
+        own_member(m['id'])
         text = daily_reports.markdown(m['name'], day, fields)
         if len(text.encode()) > cfg['summary']['max_report_bytes']:
             abort(413, '日报超出大小限制')
@@ -274,7 +342,7 @@ def create_app(config_path=None):
             uid, week = data['member_id'], validate_week(data['week'])
             fields = validate_fields(data['fields'])
             with locked(cfg):
-                m = eligible(uid)
+                m = own_member(uid)
                 return store(m, week, fields)
         if request.mimetype != 'multipart/form-data':
             abort(415, '请使用 application/json 或 multipart/form-data')
@@ -287,7 +355,7 @@ def create_app(config_path=None):
         if len(data) > maximum:
             abort(413, '周报文件超出上传大小限制')
         with locked(cfg):
-            m = eligible(uid)
+            m = own_member(uid)
             try:
                 status, duplicate = intake.store_upload(cfg, m, week, f.filename, data, f.mimetype)
             except intake.UploadConflict as exc:

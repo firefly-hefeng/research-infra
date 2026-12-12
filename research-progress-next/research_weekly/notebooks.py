@@ -59,6 +59,8 @@ def database(cfg):
 
 
 def book(cfg, project_id, member_id):
+    from .project_mapping import canonical_project
+    project_id = canonical_project(cfg, project_id)
     project = next((p for p in project_memberships(cfg) if p["id"] == project_id), None)
     member = next((m for m in (project or {}).get("members", []) if m["id"] == member_id), None)
     if not member:
@@ -109,11 +111,15 @@ def entry_json(row):
 
 
 def book_entries(cfg, project_id, member_id):
+    from .project_mapping import canonical_project, public_view
+    canonical = canonical_project(cfg, project_id)
+    aliases = public_view(cfg)['aliases']
+    projects = [canonical, *(old for old, target in aliases.items() if target == canonical)]
     with database(cfg) as db:
         ensure_books(db, [(project_id, member_id)], now(cfg).isoformat())
         return [entry_json(row) for row in db.execute(
-            "SELECT id, created_at, content FROM entries WHERE project=? AND member=? ORDER BY created_at DESC, id DESC",
-            (project_id, member_id))]
+            "SELECT id, created_at, content FROM entries WHERE project IN (" + ','.join('?' for _ in projects) +
+            ") AND member=? ORDER BY created_at DESC, id DESC", (*projects, member_id))]
 
 
 @blueprint.get("/<project_id>/<member_id>")

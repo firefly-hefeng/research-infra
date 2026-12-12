@@ -17,7 +17,7 @@ async function run(browser, width) {
     const req = route.request(), pathname = new URL(req.url()).pathname;
     if (pathname.endsWith('/api/report-draft')) {
       requests.push({data:req.postDataJSON(), method:req.method(), headers:req.headers(),
-        reply:fields => route.fulfill({json:{fields}}).catch(() => {})});
+        reply:(fields, extra = {}) => route.fulfill({json:{fields, ...extra}}).catch(() => {})});
       return;
     }
     if (pathname.endsWith('/api/public')) return route.fulfill({json:{team_name:'成员测试',
@@ -51,8 +51,24 @@ async function run(browser, width) {
   const status = kind => page.locator('#'+kind+'-draft-status');
   try {
     await page.goto('http://127.0.0.1:38916/progress/#daily');
+    const invalid = await start('daily','','2026-12-07');
+    await invalid.reply({done:'格式不完整'}, {member_id:'one'});
+    await status('daily').getByText(/草稿格式异常/).waitFor();
+    assert.equal(await page.locator('#daily-member').inputValue(), '', 'validate payload before selecting the authenticated member');
+    const unselected = await start('daily','','2026-12-07');
+    await field('daily','results').fill('未选成员时补写的结果');
+    await field('daily','blockers').fill('清除');
+    await field('daily','blockers').fill('');
+    await unselected.reply(fields, {member_id:'one',generation:{status:'factual_fallback'},basis:{notes:2}});
+    await status('daily').getByText(/补入 2 个空栏/).waitFor();
+    assert.equal(await page.locator('#daily-member').inputValue(), 'one', 'server binding selects the member for an initially blank form');
+    assert.equal(await field('daily','results').inputValue(), '未选成员时补写的结果');
+    assert.equal(await field('daily','blockers').inputValue(), '', 'cleared fields remain empty after server-selected identity');
+    assert.match(await status('daily').innerText(), /原始事实摘录/);
+    assert.match(await status('daily').innerText(), /2 条项目笔记/);
+    for (const key of keyNames) await field('daily',key).fill('');
     await page.locator('#daily-member').selectOption('one');
-    assert.equal(requests.length,0);
+    assert.equal(requests.length,2);
     await field('daily','done').fill('人工完成项');
     const pending = await start('daily','one','2026-12-07');
     await field('daily','results').fill('等待中补充');
@@ -95,9 +111,13 @@ async function run(browser, width) {
     await page.locator('#week').fill('2026-W49');
     await previous.reply(fields);
     assert.equal(await field('weekly','results').inputValue(),'');
-    const empty = await start('weekly','one','2026-W49');
-    await empty.reply(null);
+    await page.locator('#member').selectOption('');
+    await page.locator('#weekly-mode-file').click();
+    const empty = await start('weekly','','2026-W49');
+    await empty.reply(null, {member_id:'one'});
     await status('weekly').getByText(/没有可核实/).waitFor();
+    assert.equal(await page.locator('#member').inputValue(), 'one');
+    assert.equal(await page.locator('#weekly-mode-form').getAttribute('aria-pressed'), 'true', 'empty evidence switches to the online editor');
     await page.locator('#week').fill('2026-W50');
     assert.equal(await field('weekly','results').inputValue(),'本周手工核实的结果');
     const switching = await start('weekly','one','2026-W50');
@@ -113,7 +133,7 @@ async function run(browser, width) {
     await page.locator('#submit-report').click();
     await page.locator('#upload-feedback').getByText(/周报提交成功/).waitFor();
     assert.match(submitted[2].type,/multipart\/form-data/);
-    assert.equal(requests.length,7);
+    assert.equal(requests.length,9);
     assert.equal(submitted.length,3);
     assert.deepEqual(errors,[]);
   } finally { await page.close(); }

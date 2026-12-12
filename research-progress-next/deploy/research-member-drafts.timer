@@ -1,0 +1,10 @@
+[Unit]
+Description=Draft daily reports and current-week cards nightly
+
+[Timer]
+OnCalendar=*-*-* 23:30:00 Asia/Shanghai
+Persistent=true
+Unit=research-member-drafts.service
+
+[Install]
+WantedBy=timers.target

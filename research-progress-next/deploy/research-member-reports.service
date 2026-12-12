@@ -8,6 +8,7 @@ Type=oneshot
 User=rmp
 Group=rmp
 WorkingDirectory=/data/rmp/research-progress
+EnvironmentFile=-/etc/research-weekly/feishu-read.env
 ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.period_reports refresh --config config.server.json --snapshots /data/share/public/rmp/.notebook-observations
 UMask=0077
 NoNewPrivileges=true
