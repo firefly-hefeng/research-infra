@@ -1,4 +1,4 @@
-"""Durable, single-writer Feishu receipts for completed shared-library uploads."""
+"""Durable, single-writer Feishu receipts and snapshots for shared-library uploads."""
 from __future__ import annotations
 
 import argparse
@@ -8,21 +8,31 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import tempfile
 import time
+import unicodedata
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import uuid
 
-from shared_assets import ID, ROOTS, SCHEMA, collect, validated
+from shared_assets import ID, ROOTS, SCHEMA, collect, validated, validated_aliases
 
 API = "https://open.feishu.cn/open-apis"
 KEY_FIELD, INFO_FIELD = "平台资产ID", "平台入库信息"
 RECORD = re.compile(r"rec[A-Za-z0-9]+\Z")
+INVISIBLE_CHARS = re.compile(r"[\u200b-\u200d\u2060\ufeff]")
+RECORD_NOT_FOUND_CODES = frozenset({"1254043", "1254004", "http_404", "record_not_found"})
+PATH_FIELDS = ("共享目录", "存储路径", "服务器路径", "本地路径", "目录路径", "路径", "存放位置", "path", "location")
+VERSION_FIELDS = ("固定版本", "版本号", "版本", "version")
+NODE_FIELDS = ("服务器节点", "节点", "node")
+FIELD_OWNERSHIP = {
+    "disk_authoritative": [KEY_FIELD, INFO_FIELD, "location", "version"],
+    "feishu_human_authoritative": "all_non_machine_columns_including_human_edited_title",
+}
 
 
 def canonical(value):
@@ -30,9 +40,64 @@ def canonical(value):
 
 
 def plain(value):
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, str):
+        return value.replace("\r\n", "\n").replace("\r", "\n")
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, dict):
+        if "value" in value:
+            return plain(value["value"])
+        for key in ("text", "link", "name", "en_name"):
+            part = value.get(key)
+            if isinstance(part, str) and part:
+                return plain(part)
+        return ""
     if isinstance(value, list):
-        return "".join(part.get("text", "") for part in value if isinstance(part, dict))
-    return value if isinstance(value, str) else ""
+        if not value:
+            return ""
+        if any(isinstance(part, dict) and ("text" in part or "link" in part or "type" in part) for part in value):
+            chunks = []
+            for part in value:
+                if isinstance(part, dict):
+                    text = part.get("text")
+                    if isinstance(text, str) and text:
+                        chunks.append(text)
+                    elif isinstance(part.get("link"), str) and part.get("link"):
+                        chunks.append(part["link"])
+                    elif isinstance(part.get("name"), str) and part.get("name"):
+                        chunks.append(part["name"])
+                elif isinstance(part, str):
+                    chunks.append(part)
+                elif isinstance(part, (int, float)) and not isinstance(part, bool):
+                    chunks.append(str(part))
+            return plain("".join(chunks))
+        parts = [plain(part) for part in value]
+        return ", ".join(part for part in parts if part)
+    return ""
+
+
+def _strip_invisibles(text):
+    return INVISIBLE_CHARS.sub("", unicodedata.normalize("NFC", text))
+
+
+def normalize_title(value):
+    return " ".join(_strip_invisibles(plain(value)).split())
+
+
+def _clean_key(value):
+    return _strip_invisibles(plain(value)).strip()
+
+
+def candidate_titles(payload):
+    titles = []
+    raw_names = [payload["fields"]["title"], *(payload.get("aliases") or [])]
+    for name in raw_names:
+        norm = normalize_title(name)
+        if norm and norm not in titles:
+            titles.append(norm)
+    return titles
 
 
 def entry_info(payload):
@@ -48,11 +113,50 @@ def entry_info(payload):
     return '\n'.join(lines)
 
 
+def parse_entry_info(text):
+    path, version = None, None
+    for line in plain(text).splitlines():
+        stripped = line.strip()
+        if path is None:
+            for prefix in ("共享目录：", "共享目录:"):
+                if stripped.startswith(prefix):
+                    value = stripped[len(prefix):].strip()
+                    if value:
+                        path = value
+                    break
+        if version is None:
+            for prefix in ("版本：", "版本:"):
+                if stripped.startswith(prefix):
+                    value = stripped[len(prefix):].strip()
+                    if value:
+                        version = value
+                    break
+    return {"path": path, "version": version}
+
+
+def validate_api_base(url):
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Invalid Feishu API base URL")
+    cleaned = url.strip().rstrip("/")
+    parsed = urlsplit(cleaned)
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("Invalid Feishu API base URL")
+    if parsed.scheme == "https" and parsed.hostname == "open.feishu.cn" and parsed.path in ("", "/open-apis"):
+        return cleaned
+    if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1") and parsed.port:
+        return cleaned
+    raise ValueError("Unsupported Feishu API base URL")
+
+
 class LedgerError(Exception):
     """Only safe error codes are persisted; remote bodies may contain credentials."""
     def __init__(self, code, *, uncertain=False):
         self.code, self.uncertain = str(code), uncertain
         super().__init__(self.code)
+
+
+def _is_record_not_found(exc):
+    return isinstance(exc, LedgerError) and exc.code in RECORD_NOT_FOUND_CODES
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -61,8 +165,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class Feishu:
-    def __init__(self, config):
+    def __init__(self, config, *, api_base=None):
         self.base = config["base_token"]
+        self.api_base = validate_api_base(api_base or config.get("api_base") or API)
         app_id = os.environ.get("RMP_FEISHU_APP_ID", "")
         secret = os.environ.get("RMP_FEISHU_APP_SECRET", "")
         if not app_id or not secret:
@@ -70,13 +175,16 @@ class Feishu:
         self.token = None
         result = self.request("POST", "/auth/v3/tenant_access_token/internal",
                               {"app_id": app_id, "app_secret": secret})
-        self.token = result["tenant_access_token"]
+        token = result.get("tenant_access_token")
+        if not isinstance(token, str) or not token:
+            raise LedgerError("invalid_token_response", uncertain=True)
+        self.token = token
 
     def request(self, method, path, body=None):
         headers = {"Content-Type": "application/json; charset=utf-8"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        req = Request(API + path, None if body is None else canonical(body).encode(), headers, method=method)
+        req = Request(self.api_base + path, None if body is None else canonical(body).encode(), headers, method=method)
         try:
             with build_opener(NoRedirect()).open(req, timeout=20) as response:
                 raw = response.read(4_000_001)
@@ -84,6 +192,18 @@ class Feishu:
                 raise LedgerError("response_too_large", uncertain=True)
             data = json.loads(raw)
         except HTTPError as exc:
+            err_code = None
+            try:
+                err_raw = exc.read(65_536)
+                err_data = json.loads(err_raw) if err_raw else None
+                if isinstance(err_data, dict) and type(err_data.get("code")) is int and err_data["code"] != 0:
+                    err_code = err_data["code"]
+            except (OSError, ValueError, TypeError):
+                pass
+            if err_code is not None:
+                uncertain = (exc.code >= 500 or exc.code == 408 or err_code in (1255006, 1255040, 1254608)
+                             or str(err_code).startswith("1255"))
+                raise LedgerError(err_code, uncertain=uncertain) from None
             raise LedgerError("http_" + str(exc.code), uncertain=exc.code >= 500 or exc.code == 408) from None
         except (URLError, TimeoutError, OSError, ValueError):
             raise LedgerError("transport_or_response", uncertain=True) from None
@@ -101,8 +221,13 @@ class Feishu:
         token, seen = None, set()
         for _ in range(200):
             query = {"page_size": 100, **({"page_token": token} if token else {})}
-            data = self.request(method, path + "?" + urlencode(query), body)["data"]
-            yield from data.get("items", [])
+            data = self.request(method, path + "?" + urlencode(query), body).get("data") or {}
+            items = data.get("items")
+            if items is None:
+                items = []
+            if not isinstance(items, list):
+                raise LedgerError("invalid_response", uncertain=True)
+            yield from items
             if not data.get("has_more"):
                 return
             token = data.get("page_token")
@@ -119,8 +244,15 @@ class Feishu:
             {"field_name": field, "operator": "is", "value": [value]}]}, "automatic_fields": False}
         return list(self.pages("POST", self.path(table) + "/records/search", body))
 
+    def list_records(self, table):
+        return list(self.pages("POST", self.path(table) + "/records/search", {"automatic_fields": False}))
+
     def get(self, table, record):
-        return self.request("GET", self.path(table) + "/records/" + record)["data"]["record"]
+        data = self.request("GET", self.path(table) + "/records/" + record).get("data") or {}
+        row = data.get("record")
+        if not isinstance(row, dict):
+            raise LedgerError("invalid_response", uncertain=True)
+        return row
 
     def create(self, table, fields, token):
         return self.request("POST", self.path(table) + "/records?" + urlencode({"client_token": token}),
@@ -138,11 +270,18 @@ def load_config(path):
     if not tables or any(kind not in ROOTS for kind in tables):
         raise ValueError("Configure dataset, model and/or bench tables")
     for table in tables.values():
-        if not re.fullmatch(r"tbl[A-Za-z0-9]+", table.get("table_id", "")) or not table.get("name_field"):
+        if not isinstance(table, dict) or not re.fullmatch(r"tbl[A-Za-z0-9]+", table.get("table_id", "")) or not isinstance(table.get("name_field"), str) or not table["name_field"].strip():
             raise ValueError("Invalid table configuration")
+        for opt in ("path_field", "version_field", "node_field"):
+            if table.get(opt) is not None and (not isinstance(table[opt], str) or not table[opt].strip()):
+                raise ValueError("Invalid table configuration: " + opt)
     bindings = config.get("bindings", {})
-    if not isinstance(bindings, dict) or any(not RECORD.fullmatch(value) for value in bindings.values()):
+    if not isinstance(bindings, dict) or any(not isinstance(value, str) or not RECORD.fullmatch(value) for value in bindings.values()):
         raise ValueError("Invalid administrator record bindings")
+    if config.get("api_base") is not None:
+        config["api_base"] = validate_api_base(config["api_base"])
+    if config.get("auto_claim_unique_title") is not None and not isinstance(config["auto_claim_unique_title"], bool):
+        raise ValueError("Invalid auto_claim_unique_title flag")
     return config
 
 
@@ -176,7 +315,7 @@ def locked(state):
 class Queue:
     def __init__(self, path, config):
         self.config = config
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, timeout=15)
         self.db.row_factory = sqlite3.Row
         os.chmod(path, 0o600)
         self.db.executescript("""
@@ -188,7 +327,11 @@ class Queue:
                 attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL NOT NULL DEFAULT 0,
                 error TEXT, verified_at TEXT);
         """)
-        target = canonical({"base": config["base_token"], "tables": config["tables"]})
+        target_tables = {
+            kind: {"table_id": table["table_id"], "name_field": table["name_field"]}
+            for kind, table in config["tables"].items()
+        }
+        target = canonical({"base": config["base_token"], "tables": target_tables})
         saved = self.db.execute("SELECT target FROM settings WHERE id=1").fetchone()
         if saved and saved[0] != target:
             self.db.close()
@@ -209,11 +352,18 @@ class Queue:
             if not row["location"].startswith(prefix) or not ID.fullmatch(slug):
                 raise ValueError("Invalid public asset path")
             fields = validated({**row["fields"], "schema": SCHEMA, "kind": kind, "visibility": "lab"}, kind)
+            aliases = validated_aliases(row) if row.get("aliases") else []
             asset = "sounex:" + kind + ":" + slug
-            payload = canonical(dict(kind=kind, location=row["location"], fields=fields))
+            payload_data = dict(kind=kind, location=row["location"], fields=fields)
+            if aliases:
+                payload_data["aliases"] = aliases
+            payload = canonical(payload_data)
             digest = hashlib.sha256(payload.encode()).hexdigest()
-            latest = self.db.execute("SELECT digest FROM jobs WHERE asset=? ORDER BY id DESC LIMIT 1", (asset,)).fetchone()
-            if latest and latest[0] == digest:
+            latest = self.db.execute(
+                "SELECT digest FROM jobs WHERE asset=? ORDER BY id DESC LIMIT 1",
+                (asset,),
+            ).fetchone()
+            if latest and latest["digest"] == digest:
                 continue
             result = self.db.execute("INSERT INTO jobs(asset,digest,payload,client_token) VALUES (?,?,?,?)",
                                      (asset, digest, payload, str(uuid.uuid4())))
@@ -229,7 +379,7 @@ class Queue:
         self.db.commit()
 
     def bind(self, asset, table, record):
-        if not RECORD.fullmatch(record):
+        if not isinstance(record, str) or not RECORD.fullmatch(record):
             raise LedgerError("invalid_record_id")
         try:
             self.db.execute("INSERT INTO bindings VALUES (?,?,?) ON CONFLICT(asset) DO UPDATE SET record_id=excluded.record_id",
@@ -238,6 +388,74 @@ class Queue:
         except sqlite3.IntegrityError:
             self.db.rollback()
             raise LedgerError("record_already_bound_to_other_asset") from None
+
+    def unbind(self, asset, *, expected_record_id=None):
+        row = self.db.execute("SELECT table_id, record_id FROM bindings WHERE asset=?", (asset,)).fetchone()
+        if not row:
+            raise LedgerError("binding_not_found")
+        if expected_record_id is not None and row["record_id"] != expected_record_id:
+            raise LedgerError("binding_record_mismatch")
+        self.db.execute("DELETE FROM bindings WHERE asset=?", (asset,))
+        self.db.execute(
+            "UPDATE jobs SET retry_at=0 WHERE asset=? AND state!='synced' AND error='bound_record_deleted'",
+            (asset,),
+        )
+        latest = self.db.execute(
+            "SELECT digest, payload, state FROM jobs WHERE asset=? ORDER BY id DESC LIMIT 1",
+            (asset,),
+        ).fetchone()
+        requeued = False
+        if latest and latest["state"] == "synced":
+            self.db.execute(
+                "INSERT INTO jobs(asset,digest,payload,client_token,state,retry_at) VALUES (?,?,?,?,'pending',0)",
+                (asset, latest["digest"], latest["payload"], str(uuid.uuid4())),
+            )
+            requeued = True
+        self.db.commit()
+        return dict(asset=asset, table_id=row["table_id"], unbound_record_id=row["record_id"], requeued=requeued)
+
+    def _find_by_asset_id(self, client, table_id, asset, *, fallback_scan=False):
+        found = client.find(table_id, KEY_FIELD, asset)
+        if not found and fallback_scan and hasattr(client, "list_records"):
+            found = [
+                row for row in client.list_records(table_id)
+                if isinstance(row, dict) and _clean_key((row.get("fields") or {}).get(KEY_FIELD)) == asset
+            ]
+        deduped = {}
+        for row in found:
+            if isinstance(row, dict) and isinstance(row.get("record_id"), str):
+                deduped[row["record_id"]] = row
+        return list(deduped.values())
+
+    def _find_title_matches(self, client, table_id, name_field, titles):
+        title_set = set(titles)
+        if hasattr(client, "list_records"):
+            rows = client.list_records(table_id)
+        else:
+            rows = []
+            for title in titles:
+                rows.extend(client.find(table_id, name_field, title))
+        matches = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            rec_id = row.get("record_id")
+            if not isinstance(rec_id, str):
+                continue
+            if normalize_title((row.get("fields") or {}).get(name_field)) in title_set:
+                matches[rec_id] = row
+        return list(matches.values())
+
+    def _get_bound_record(self, client, table_id, record_id):
+        try:
+            record = client.get(table_id, record_id)
+        except LedgerError as exc:
+            if _is_record_not_found(exc):
+                raise LedgerError("bound_record_deleted") from None
+            raise
+        if not isinstance(record, dict):
+            raise LedgerError("invalid_response", uncertain=True)
+        return record
 
     def sync_one(self, job, client):
         payload = json.loads(job["payload"])
@@ -249,25 +467,50 @@ class Queue:
         if binding and configured and binding[0] != configured:
             raise LedgerError("binding_change_requires_review")
         record_id = binding[0] if binding else configured
-        found = client.find(table_id, KEY_FIELD, asset)
+        found = self._find_by_asset_id(client, table_id, asset, fallback_scan=job["state"] in ("creating", "uncertain"))
         if len(found) > 1 or (record_id and found and found[0]["record_id"] != record_id):
             raise LedgerError("multiple_or_conflicting_records")
         if not record_id and found:
             record_id = found[0]["record_id"]
-        if record_id:
-            record = client.get(table_id, record_id)
-            existing_key = plain(record["fields"].get(KEY_FIELD))
-            if existing_key and existing_key != asset:
-                raise LedgerError("record_owned_by_another_asset")
-            self.bind(asset, table_id, record_id)
-            if any(plain(record["fields"].get(key)) != value for key, value in owned.items()):
-                client.update(table_id, record_id, owned)
-        else:
+        if not record_id:
             # A crashed/ambiguous create is reconciled by identity, never blindly replayed.
             if job["state"] in ("creating", "uncertain"):
                 raise LedgerError("create_outcome_unknown", uncertain=True)
-            if client.find(table_id, table["name_field"], payload["fields"]["title"]):
+            title_matches = self._find_title_matches(client, table_id, table["name_field"], candidate_titles(payload))
+            if len(title_matches) > 1:
                 raise LedgerError("existing_title_requires_admin_binding")
+            if len(title_matches) == 1:
+                if self.config.get("auto_claim_unique_title", True) is False:
+                    raise LedgerError("existing_title_requires_admin_binding")
+                cand = title_matches[0]
+                cand_id = cand.get("record_id")
+                if not isinstance(cand_id, str) or not RECORD.fullmatch(cand_id):
+                    raise LedgerError("invalid_record_id")
+                cand_key = _clean_key((cand.get("fields") or {}).get(KEY_FIELD))
+                if cand_key and cand_key != asset:
+                    raise LedgerError("existing_title_conflicting_asset_id")
+                other = self.db.execute(
+                    "SELECT asset FROM bindings WHERE table_id=? AND record_id=?",
+                    (table_id, cand_id),
+                ).fetchone()
+                if other and other["asset"] != asset:
+                    raise LedgerError("record_already_bound_to_other_asset")
+                record_id = cand_id
+        if record_id:
+            record = self._get_bound_record(client, table_id, record_id)
+            fields = record.get("fields") or {}
+            existing_key = _clean_key(fields.get(KEY_FIELD))
+            if existing_key and existing_key != asset:
+                raise LedgerError("record_owned_by_another_asset")
+            self.bind(asset, table_id, record_id)
+            if any(plain(fields.get(key)) != value for key, value in owned.items()):
+                try:
+                    client.update(table_id, record_id, owned)
+                except LedgerError as exc:
+                    if _is_record_not_found(exc):
+                        raise LedgerError("bound_record_deleted") from None
+                    raise
+        else:
             self.db.execute("UPDATE jobs SET state='creating' WHERE id=?", (job["id"],))
             self.db.commit()
             try:
@@ -282,18 +525,34 @@ class Queue:
             except (KeyError, TypeError):
                 self.mark(job, "uncertain", "invalid_create_response")
                 return
-        record = client.get(table_id, record_id)
-        if any(plain(record["fields"].get(key)) != value for key, value in owned.items()):
+        record = self._get_bound_record(client, table_id, record_id)
+        fields = record.get("fields") or {}
+        if any(plain(fields.get(key)) != value for key, value in owned.items()):
             raise LedgerError("readback_mismatch")
         self.mark(job, "synced", verified=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
     def run(self, client, limit=50, active_assets=None):
-        jobs = self.db.execute("""SELECT * FROM jobs j WHERE state!='synced' AND retry_at<=?
-            AND NOT EXISTS (SELECT 1 FROM jobs old WHERE old.asset=j.asset AND old.id<j.id AND old.state!='synced')
-            ORDER BY id LIMIT ?""", (time.time(), limit)).fetchall()
-        for job in jobs:
+        configured_bindings = self.config.get("bindings", {})
+        if configured_bindings:
+            for asset in configured_bindings:
+                self.db.execute(
+                    "UPDATE jobs SET retry_at=0 WHERE asset=? AND state!='synced' AND error='existing_title_requires_admin_binding'",
+                    (asset,),
+                )
+            self.db.commit()
+        attempted = set()
+        for _ in range(limit):
+            now_ts = time.time()
+            candidates = self.db.execute("""SELECT * FROM jobs j WHERE state!='synced' AND retry_at<=?
+                AND NOT EXISTS (SELECT 1 FROM jobs old WHERE old.asset=j.asset AND old.id<j.id AND old.state!='synced')
+                ORDER BY id LIMIT ?""", (now_ts, limit)).fetchall()
+            job = next((row for row in candidates if row["id"] not in attempted), None)
+            if job is None:
+                break
+            attempted.add(job["id"])
             if active_assets is not None and job['asset'] not in active_assets:
-                self.mark(job, 'retry', 'publication_not_currently_shared')
+                state = "uncertain" if job["state"] in ("creating", "uncertain") else "retry"
+                self.mark(job, state, 'publication_not_currently_shared')
                 continue
             try:
                 self.sync_one(job, client)
@@ -303,7 +562,8 @@ class Queue:
             except (KeyError, TypeError, ValueError):
                 # Preserve a possible create outcome when an unexpected response is malformed.
                 current = self.db.execute("SELECT state FROM jobs WHERE id=?", (job["id"],)).fetchone()[0]
-                self.mark(job, "uncertain" if current == "creating" else "retry", "invalid_response")
+                state = "uncertain" if (current in ("creating", "uncertain") or job["state"] in ("creating", "uncertain")) else "retry"
+                self.mark(job, state, "invalid_response")
 
     def receipts(self):
         rows = self.db.execute("""SELECT j.*, b.record_id FROM jobs j LEFT JOIN bindings b ON b.asset=j.asset
@@ -320,7 +580,118 @@ class Queue:
         return {"schema": "sounex.ledger-status.v1", "observed_at": datetime.now(timezone.utc).isoformat(), "items": items}
 
 
+def _first_field(cleaned, preferred, fallbacks):
+    if preferred:
+        val = cleaned.get(preferred)
+        if val:
+            return val
+    for name in fallbacks:
+        val = cleaned.get(name)
+        if val:
+            return val
+    return None
+
+
+def _parse_snapshot_path(raw_path, explicit_node=None):
+    text = raw_path.strip() if isinstance(raw_path, str) else ""
+    node = explicit_node.strip() if isinstance(explicit_node, str) and explicit_node.strip() else None
+    if not text:
+        return None, node
+    match = re.fullmatch(r"(share|101|47)\s*:\s*(/.*)", text)
+    if match:
+        prefix_node, body = match.group(1), match.group(2).strip()
+        if "\\" not in body and ".." not in PurePosixPath(body).parts and not any(ord(c) < 32 for c in body):
+            norm = str(PurePosixPath(body))
+            if norm == "/data/share" or norm.startswith("/data/share/"):
+                return norm, "share"
+            if not node or node == prefix_node:
+                return norm, prefix_node
+        return text, node
+    if text.startswith("/") and "\\" not in text and ".." not in PurePosixPath(text).parts and not any(ord(c) < 32 for c in text):
+        norm = str(PurePosixPath(text))
+        if norm == "/data/share" or norm.startswith("/data/share/"):
+            return norm, "share"
+        return norm, node
+    return text, node
+
+
+def extract_snapshot_record(row, table_cfg):
+    if not isinstance(row, dict):
+        raise LedgerError("invalid_response", uncertain=True)
+    record_id = row.get("record_id")
+    if not isinstance(record_id, str) or not RECORD.fullmatch(record_id):
+        raise LedgerError("invalid_record_id")
+    raw_fields = row.get("fields") or {}
+    if not isinstance(raw_fields, dict):
+        raise LedgerError("invalid_response", uncertain=True)
+    cleaned = {k: plain(v).strip() for k, v in raw_fields.items() if isinstance(k, str)}
+    if not any(cleaned.values()):
+        return None
+    name_field = table_cfg["name_field"]
+    title = cleaned.get(name_field) or None
+    asset_id = _clean_key(raw_fields.get(KEY_FIELD)) or None
+    info_meta = parse_entry_info(raw_fields.get(INFO_FIELD))
+    raw_path = _first_field(cleaned, table_cfg.get("path_field"), PATH_FIELDS) or info_meta["path"]
+    if isinstance(raw_path, str):
+        raw_path = _strip_invisibles(raw_path).strip()
+    raw_version = _first_field(cleaned, table_cfg.get("version_field"), VERSION_FIELDS) or info_meta["version"]
+    if isinstance(raw_version, str):
+        raw_version = _strip_invisibles(raw_version).strip()
+    raw_node = _first_field(cleaned, table_cfg.get("node_field"), NODE_FIELDS)
+    if isinstance(raw_node, str):
+        raw_node = _strip_invisibles(raw_node).strip()
+    path, node = _parse_snapshot_path(raw_path, raw_node)
+    human_fields = {k: v for k, v in cleaned.items() if k not in (KEY_FIELD, INFO_FIELD) and v}
+    record = {"record_id": record_id}
+    if title:
+        record["title"] = title
+    if asset_id:
+        record["asset_id"] = asset_id
+    if path:
+        record["path"] = path
+    if node:
+        record["node"] = node
+    if raw_version:
+        record["version"] = raw_version
+    if human_fields:
+        record["human_fields"] = human_fields
+    return record
+
+
+def fetch_ledger_snapshot(client, config, *, observed_at=None):
+    """Pull all configured Feishu ledger tables into a standard sounex.ledger-snapshot.v1 payload."""
+    when = observed_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    tables = []
+    for kind in ROOTS:
+        table_cfg = config["tables"].get(kind)
+        if not table_cfg:
+            tables.append(dict(kind=kind, table_id=None, observed_at=when, status="unavailable",
+                               records=[], error="table_not_configured"))
+            continue
+        table_id = table_cfg["table_id"]
+        try:
+            raw_rows = client.list_records(table_id)
+            deduped = {}
+            for raw in raw_rows:
+                rec = extract_snapshot_record(raw, table_cfg)
+                if rec is not None:
+                    deduped[rec["record_id"]] = rec
+            tables.append(dict(kind=kind, table_id=table_id, observed_at=when, status="complete",
+                               records=list(deduped.values())))
+        except LedgerError as exc:
+            tables.append(dict(kind=kind, table_id=table_id, observed_at=when, status="unavailable",
+                               records=[], error=exc.code))
+    return dict(
+        schema="sounex.ledger-snapshot.v1",
+        observed_at=when,
+        base_token=config["base_token"],
+        field_ownership=FIELD_OWNERSHIP,
+        tables=tables,
+    )
+
+
 def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
         tmp = Path(stream.name)
         try:
@@ -338,27 +709,48 @@ def write_json(path, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "run", "status"))
+    parser.add_argument("command", choices=("check", "run", "status", "snapshot", "unbind"))
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, default=Path("/var/lib/research-data-center/state/asset-ledger"))
     parser.add_argument("--share", type=Path, default=Path("/data/share"))
+    parser.add_argument("--out", "--output", dest="out", type=Path)
+    parser.add_argument("--asset")
+    parser.add_argument("--record-id")
+    parser.add_argument("--api-base")
     args = parser.parse_args()
     os.umask(0o077)
     try:
         config = load_config(args.config)
+        api_base = validate_api_base(args.api_base) if args.api_base else None
         if args.command == "check":
-            print(canonical(check_access(Feishu(config), config)))
+            print(canonical(check_access(Feishu(config, api_base=api_base), config)))
             return 0
+        if args.command == "snapshot":
+            client = Feishu(config, api_base=api_base)
+            snap = fetch_ledger_snapshot(client, config)
+            configured = set(config["tables"])
+            complete_count = sum(1 for t in snap["tables"] if t["kind"] in configured and t["status"] == "complete")
+            if args.out is not None and (complete_count > 0 or not args.out.exists()):
+                write_json(args.out, snap)
+            print(canonical(snap))
+            return 0 if complete_count == len(configured) else 2
         with locked(args.state_dir):
             queue = Queue(args.state_dir / "outbox.sqlite3", config)
             try:
+                if args.command == "unbind":
+                    if not args.asset:
+                        raise ValueError("Specify --asset to unbind")
+                    result = queue.unbind(args.asset, expected_record_id=args.record_id)
+                    write_json(args.state_dir / "status.json", queue.receipts())
+                    print(canonical(result))
+                    return 0
                 if args.command == "run":
                     snapshot = collect(args.share)
                     queue.enqueue(snapshot)
                     active = {'sounex:' + row['kind'] + ':' + row['location'].rsplit('/', 1)[-1]
                               for row in snapshot['items'] if row.get('ledger_requested')}
                     try:
-                        client = Feishu(config)
+                        client = Feishu(config, api_base=api_base)
                         check_access(client, config)
                         queue.run(client, active_assets=active)
                     except LedgerError as exc:

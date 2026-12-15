@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from shared_assets import ROOTS, collect, validated
+from shared_assets import ROOTS, collect, publication_digest, validated, validated_aliases
 from resource_library import add_shared_assets, apply_storage_review, library_payload, query_library
 from dataset_cards import card_readme
 
@@ -92,3 +92,36 @@ class SharedAssetTests(unittest.TestCase):
             self.assertEqual(rows["/data/share/bench/adbench"]["fields"]["version"], "1.6.3")
             self.assertEqual(rows["/data/share/bench/adbench"]["fields"]["versions"], ["1.6.1", "1.6.3"])
             self.assertEqual(snap["rejected"]["bench"], 2)
+
+    @unittest.skipUnless(os.name == "posix", "Production collector uses Linux directory descriptors")
+    def test_optional_aliases_preserved_without_altering_publication_digest(self):
+        with tempfile.TemporaryDirectory() as t:
+            base = Path(t)
+            for root in ROOTS.values():
+                (base / root).mkdir()
+            ds = base / "datasets" / "e-daic"
+            ds.mkdir()
+            raw = {
+                "schema": "sounex.asset.v1", "kind": "dataset", "visibility": "lab",
+                "title": "Extended DAIC-WOZ", "version": "1.0.0", "summary": "Depression corpus",
+                "source": "USC", "license": "EULA", "usage": "Research", "quantity": "275 sessions",
+                "aliases": ["  E-DAIC  ", "E-DAIC", "DAIC-WOZ"],
+            }
+            checked = validated(raw, "dataset")
+            aliases = validated_aliases(raw)
+            digest = publication_digest("dataset", checked, aliases)
+            self.assertNotEqual(digest, publication_digest("dataset", checked))
+            raw["ledger_sync"] = {"ready": True, "version": "1.0.0", "metadata_sha256": digest}
+            (ds / "sounex-asset.json").write_text(json.dumps(raw))
+            snap = collect(base)
+            item, = snap["items"]
+            self.assertEqual(item["aliases"], ["E-DAIC", "DAIC-WOZ"])
+            self.assertTrue(item["ledger_requested"])
+            # Tampering with aliases without re-signing metadata_sha256 must revoke ledger_requested.
+            raw["aliases"] = ["Tampered-Alias"]
+            (ds / "sounex-asset.json").write_text(json.dumps(raw))
+            self.assertFalse(collect(base)["items"][0].get("ledger_requested"))
+            with self.assertRaises(ValueError):
+                validated_aliases({"aliases": "not-a-list"})
+            with self.assertRaises(ValueError):
+                validated_aliases({"aliases": ["bad\nnewline"]})

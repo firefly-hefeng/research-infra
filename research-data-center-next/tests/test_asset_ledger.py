@@ -15,9 +15,13 @@ from unittest.mock import patch
 import uuid
 
 import asset_ledger
-from asset_ledger import KEY_FIELD, INFO_FIELD, Feishu, LedgerError, Queue, check_access, locked
-from shared_assets import ROOTS, collect, publication_digest
-from resource_library import add_shared_assets
+from asset_ledger import (
+    KEY_FIELD, INFO_FIELD, Feishu, LedgerError, Queue,
+    check_access, fetch_ledger_snapshot, locked, plain,
+)
+from shared_assets import ROOTS, collect, publication_digest, validated_aliases
+from resource_library import add_shared_assets, apply_ledger_snapshot, load_library
+from resource_reconcile import reconcile, storage_inventory
 
 
 class FakeFeishu:
@@ -26,20 +30,43 @@ class FakeFeishu:
         self.fail_create = self.fail_update = self.fail_get = None
         self.lose_create_response = False
         self.bad_readback = False
+        self.rich_readback = False
+        self.table_rows = {}
+
+    def _rows_for(self, table):
+        if table in self.table_rows:
+            return self.table_rows[table]
+        return self.rows
 
     def fields(self, table):
         return [dict(field_name=name, type=1, is_primary=name == '数据名称')
                 for name in ('数据名称', KEY_FIELD, INFO_FIELD)]
 
     def find(self, table, field, value):
-        return [copy.deepcopy(row) for row in self.rows.values() if row['fields'].get(field) == value]
+        return [copy.deepcopy(row) for row in self._rows_for(table).values()
+                if plain(row['fields'].get(field)) == value]
+
+    def list_records(self, table):
+        return [copy.deepcopy(row) for row in self._rows_for(table).values()]
 
     def get(self, table, record):
         if self.fail_get:
             raise self.fail_get
-        row = copy.deepcopy(self.rows[record])
+        store = self._rows_for(table)
+        if record not in store:
+            raise LedgerError('1254043')
+        row = copy.deepcopy(store[record])
         if self.bad_readback:
             row['fields'][INFO_FIELD] = 'not persisted'
+        elif self.rich_readback:
+            rich = {}
+            for k, v in row['fields'].items():
+                if isinstance(v, str) and '\n' in v:
+                    head, tail = v.split('\n', 1)
+                    rich[k] = [{'type': 'text', 'text': head + '\r\n'}, {'type': 'text', 'text': None}, {'type': 'text', 'text': tail}]
+                else:
+                    rich[k] = [{'type': 'text', 'text': v}]
+            row['fields'] = rich
         return row
 
     def create(self, table, fields, token):
@@ -47,7 +74,7 @@ class FakeFeishu:
             raise self.fail_create
         self.creates += 1
         record = dict(record_id='rec' + str(self.creates), fields=copy.deepcopy(fields))
-        self.rows[record['record_id']] = record
+        self._rows_for(table)[record['record_id']] = record
         if self.lose_create_response:
             self.lose_create_response = False
             raise LedgerError('transport_or_response', uncertain=True)
@@ -56,8 +83,11 @@ class FakeFeishu:
     def update(self, table, record, fields):
         if self.fail_update:
             raise self.fail_update
+        store = self._rows_for(table)
+        if record not in store:
+            raise LedgerError('1254043')
         self.updates += 1
-        self.rows[record]['fields'].update(fields)
+        store[record]['fields'].update(fields)
 
 
 class LedgerFixture(unittest.TestCase):
@@ -83,8 +113,9 @@ class LedgerFixture(unittest.TestCase):
         if isinstance(self.card.get('ledger_sync'), dict):
             keys = ['title', 'version', 'summary', 'source', 'license', 'usage', 'quantity']
             keys += [key for key in ['task', 'split', 'metric'] if key in self.card]
+            aliases = validated_aliases(self.card) if self.card.get('aliases') else None
             self.card['ledger_sync']['metadata_sha256'] = publication_digest(
-                self.card['kind'], {key: self.card[key].strip() for key in keys})
+                self.card['kind'], {key: self.card[key].strip() for key in keys}, aliases)
         (self.asset/'sounex-asset.json').write_text(json.dumps(self.card))
         return self.queue.enqueue(collect(self.share))
 
@@ -208,16 +239,354 @@ class LedgerTests(LedgerFixture):
         self.assertEqual(self.receipt()['state'], 'synced')
         self.assertEqual(self.client.creates, 1)
 
-    def test_same_title_needs_binding_not_another_row(self):
-        self.client.rows['rechuman'] = dict(record_id='rechuman', fields={'数据名称': self.card['title'], '人工意见': 'original'})
+    def test_unique_unbound_human_row_auto_claims_preserving_human_fields(self):
+        self.client.rows['rechuman'] = dict(
+            record_id='rechuman',
+            fields={
+                '数据名称': '  ' + self.card['title'] + ' \n',
+                '申请状态': '已获批',
+                '负责人': '张研究员',
+                '人工意见': 'original',
+            },
+        )
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'rechuman')
+        self.assertEqual(self.client.creates, 0)
+        self.assertEqual(self.client.updates, 1)
+        fields = self.client.rows['rechuman']['fields']
+        self.assertEqual(fields[KEY_FIELD], 'sounex:dataset:fixture')
+        self.assertEqual(fields['申请状态'], '已获批')
+        self.assertEqual(fields['负责人'], '张研究员')
+        self.assertEqual(fields['人工意见'], 'original')
+        self.assertEqual(fields['数据名称'], '  ' + self.card['title'] + ' \n')
+
+    def test_zero_width_fullwidth_and_unicode_nfc_title_and_key_normalization(self):
+        # Full-width spaces (\u3000), zero-width space (\u200b), BOM (\ufeff), and NFD combining mark
+        self.card['title'] = 'Café\u0020E-DAIC'
+        self.client.rows['reczw'] = dict(
+            record_id='reczw',
+            fields={'数据名称': '\ufeff\u3000Cafe\u0301\u3000E-DAIC\u200b', '备注': '含不可见字符'},
+        )
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'reczw')
+        self.assertEqual(self.client.creates, 0)
+        self.assertEqual(self.client.rows['reczw']['fields']['备注'], '含不可见字符')
+        # If human accidentally pastes a zero-width char into KEY_FIELD, next version update cleans it safely.
+        self.client.rows['reczw']['fields'][KEY_FIELD] = 'sounex:dataset:fixture\u200b'
+        self.card['version'] = self.card['ledger_sync']['version'] = 'v2'
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.client.rows['reczw']['fields'][KEY_FIELD], 'sounex:dataset:fixture')
+
+    def test_alias_auto_claim_and_strict_mode_toggle(self):
+        self.client.rows['recedaic'] = dict(
+            record_id='recedaic',
+            fields={'数据名称': [{'type': 'text', 'text': 'E-'}, {'type': 'text', 'text': 'DAIC '}], '备注': '临床预登记'},
+        )
+        self.card['title'] = 'Extended DAIC-WOZ 抑郁访谈语料'
+        self.card['aliases'] = ['E-DAIC']
+        # When auto_claim_unique_title is explicitly disabled, fall back to strict admin binding.
+        self.config['auto_claim_unique_title'] = False
         self.submit()
         self.queue.run(self.client)
         self.assertEqual(self.receipt()['error'], 'existing_title_requires_admin_binding')
         self.assertEqual(self.client.creates, 0)
-        self.config['bindings'] = {'sounex:dataset:fixture': 'rechuman'}
+        # Re-enabling auto-claim binds cleanly via alias without overwriting 备注 or 数据名称.
+        self.config['auto_claim_unique_title'] = True
         self.retry()
         self.assertEqual(self.receipt()['state'], 'synced')
-        self.assertEqual(self.client.rows['rechuman']['fields']['人工意见'], 'original')
+        self.assertEqual(self.receipt()['record_id'], 'recedaic')
+        self.assertEqual(self.client.rows['recedaic']['fields']['备注'], '临床预登记')
+        self.assertEqual(self.client.creates, 0)
+
+    def test_duplicate_same_title_and_conflicting_id_block_until_admin_binds(self):
+        self.client.rows['rechuman1'] = dict(record_id='rechuman1', fields={'数据名称': self.card['title'], '人工意见': 'first'})
+        self.client.rows['rechuman2'] = dict(record_id='rechuman2', fields={'数据名称': '  ' + self.card['title'] + '  ', '人工意见': 'second'})
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['error'], 'existing_title_requires_admin_binding')
+        self.assertEqual(self.client.creates, 0)
+        # Adding admin binding immediately unblocks without waiting for backoff.
+        self.config['bindings'] = {'sounex:dataset:fixture': 'rechuman1'}
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'rechuman1')
+        self.assertEqual(self.client.rows['rechuman1']['fields']['人工意见'], 'first')
+
+    def test_same_title_with_conflicting_asset_id_or_local_binding_blocks(self):
+        self.client.rows['recother'] = dict(
+            record_id='recother',
+            fields={'数据名称': self.card['title'], KEY_FIELD: 'sounex:dataset:other-asset', '备注': 'keep'},
+        )
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['error'], 'existing_title_conflicting_asset_id')
+        self.assertEqual(self.client.creates, 0)
+        self.assertEqual(self.client.updates, 0)
+        # Even if Feishu KEY_FIELD is cleared, a record already bound in local SQLite to another asset must block.
+        self.client.rows['recother']['fields'][KEY_FIELD] = ''
+        self.queue.bind('sounex:dataset:other-asset', 'tbltest', 'recother')
+        self.retry()
+        self.assertEqual(self.receipt()['error'], 'record_already_bound_to_other_asset')
+        self.assertEqual(self.client.updates, 0)
+
+    def test_uncertain_recovery_falls_back_to_list_records_scan(self):
+        self.submit()
+        self.client.lose_create_response = True
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'uncertain')
+        # Withdrawn asset or malformed response must NEVER downgrade 'uncertain' to 'retry'.
+        self.queue.db.execute('UPDATE jobs SET retry_at=0')
+        self.queue.db.commit()
+        self.queue.run(self.client, active_assets=set())
+        self.assertEqual(self.receipt()['state'], 'uncertain')
+        self.assertEqual(self.receipt()['error'], 'publication_not_currently_shared')
+        with patch.object(self.client, 'find', side_effect=TypeError('malformed')):
+            self.retry()
+        self.assertEqual(self.receipt()['state'], 'uncertain')
+        self.assertEqual(self.receipt()['error'], 'invalid_response')
+        # Simulate search index lag where find() misses, but list_records() sees the created row.
+        with patch.object(self.client, 'find', return_value=[]):
+            self.retry()
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'rec1')
+        self.assertEqual(self.client.creates, 1)
+
+    def test_bound_record_deleted_reports_clear_error_and_allows_safe_unbind(self):
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        # Human deletes rec1 in Feishu; then asset upgrades to v2.
+        del self.client.rows['rec1']
+        self.card['version'] = self.card['ledger_sync']['version'] = 'v2'
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'retry')
+        self.assertEqual(self.receipt()['error'], 'bound_record_deleted')
+        self.assertEqual(self.client.creates, 1)
+        # Wrong expected_record_id is rejected safely.
+        with self.assertRaisesRegex(LedgerError, 'binding_record_mismatch'):
+            self.queue.unbind('sounex:dataset:fixture', expected_record_id='recwrong')
+        # Admin confirms unbind; backoff is cleared and next run cleanly creates replacement row.
+        unbound = self.queue.unbind('sounex:dataset:fixture', expected_record_id='rec1')
+        self.assertEqual(unbound['unbound_record_id'], 'rec1')
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'rec2')
+        self.assertEqual(self.receipt()['version'], 'v2')
+
+    def test_unbind_on_already_synced_asset_clears_false_synced_and_requeues(self):
+        # S56: asset was synced (digest D), remote row deleted, unbind runs WITHOUT modifying sounex-asset.json.
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'rec1')
+        del self.client.rows['rec1']
+        unbound = self.queue.unbind('sounex:dataset:fixture', expected_record_id='rec1')
+        self.assertTrue(unbound['requeued'])
+        # Receipt must NOT remain falsely synced with record_id=None!
+        self.assertEqual(self.receipt()['state'], 'pending')
+        self.assertIsNone(self.receipt()['record_id'])
+        self.assertIsNone(self.receipt()['verified_at'])
+        # Re-enqueuing unchanged manifest must not suppress replacement; run() creates rec2 cleanly.
+        self.assertEqual(self.submit(), 0)
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'rec2')
+        self.assertEqual(self.client.creates, 2)
+
+    def test_plain_rich_text_polymorphic_values_and_no_readback_loop(self):
+        self.assertEqual(plain(None), '')
+        self.assertEqual(plain(True), '')
+        self.assertEqual(plain(42), '42')
+        self.assertEqual(plain({'type': 1, 'value': [{'text': 'line1\r\n'}, {'type': 'url', 'link': 'https://example.org'}]}),
+                         'line1\nhttps://example.org')
+        self.assertEqual(plain([{'text': None}, {'type': 'text', 'text': 'hello'}, {'type': 'mention', 'name': '张三'}]),
+                         'hello张三')
+        self.assertEqual(plain([{'id': 'u1', 'name': '张三'}, {'id': 'u2', 'name': '李四'}]), '张三, 李四')
+        self.assertEqual(plain(['标签A', '标签B']), '标签A, 标签B')
+        self.client.rich_readback = True
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual((self.client.creates, self.client.updates), (1, 0))
+        # Re-running readback on existing rich-text record must NOT trigger spurious PUT updates.
+        self.card['summary'] = 'updated summary'
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual((self.client.creates, self.client.updates), (1, 1))
+        self.assertEqual(self.receipt()['state'], 'synced')
+
+    def test_snapshot_to_reconcile_full_bidirectional_loop_with_dirty_paths(self):
+        full_cfg = {
+            'base_token': 'basetest',
+            'tables': {
+                'dataset': {'table_id': 'tblds', 'name_field': '数据名称'},
+                'model': {'table_id': 'tblmd', 'name_field': '模型名称'},
+                'bench': {'table_id': 'tblbn', 'name_field': 'Bench 名称'},
+            },
+            'bindings': {},
+        }
+        q = Queue(self.root / 'full.sqlite3', full_cfg)
+        self.addCleanup(q.db.close)
+        client = FakeFeishu()
+        client.table_rows = {'tblds': {}, 'tblmd': {}, 'tblbn': {}}
+        # 1) Synced dataset on disk + human edits display name & business columns in Feishu
+        self.submit()
+        # 2) Unregistered dataset on disk (no ledger_sync ready, not in Feishu)
+        unreg = self.share / 'datasets' / 'disk-only'
+        unreg.mkdir()
+        (unreg / 'sounex-asset.json').write_text(json.dumps({
+            **self.card, 'title': 'Disk Only', 'ledger_sync': None,
+        }))
+        q.enqueue(collect(self.share))
+        q.run(client)
+        client.table_rows['tblds']['rec1']['fields'].update({
+            '数据名称': '人工微调后的展示名',
+            '申请状态': '已入库验收',
+            '负责人': '王研究员',
+            '内部谈判备注': '仅管理员私有可见，不得透传公开门户',
+        })
+        # 3) Human adds unlanded row with dirty path, a blank row, a valid 101-prefixed path,
+        #    and a path/version drifted row.
+        client.table_rows['tblds']['recblank'] = dict(record_id='recblank', fields={'数据名称': '   '})
+        client.table_rows['tblds']['recpending'] = dict(
+            record_id='recpending',
+            fields={'数据名称': '待申请新语料', '存储路径': '待申请', '备注': '等待伦理审批'},
+        )
+        client.table_rows['tblds']['recnode'] = dict(
+            record_id='recnode',
+            fields={'数据名称': '私有节点数据', '存储路径': '101:/data/users/alice/raw'},
+        )
+        client.table_rows['tblmd']['recmd1'] = dict(
+            record_id='recmd1',
+            fields={'模型名称': '仅表内模型', '备注': '尚未下载'},
+        )
+        # 4) Synced model whose Feishu path column was later edited by human -> triggers path_mismatch!
+        model_dir = self.share / 'models' / 'm-drift'
+        model_dir.mkdir()
+        model_card = {
+            **self.card, 'kind': 'model', 'title': 'Model Drift',
+            'ledger_sync': {'ready': True, 'version': 'v1'},
+        }
+        model_card['ledger_sync']['metadata_sha256'] = publication_digest(
+            'model', {k: model_card[k].strip() for k in ('title', 'version', 'summary', 'source', 'license', 'usage', 'quantity')},
+        )
+        (model_dir / 'sounex-asset.json').write_text(json.dumps(model_card))
+        q.enqueue(collect(self.share))
+        q.run(client)
+        m_rec_id = next(r['record_id'] for r in client.table_rows['tblmd'].values()
+                        if r['fields'].get(KEY_FIELD) == 'sounex:model:m-drift')
+        client.table_rows['tblmd'][m_rec_id]['fields']['存储路径'] = '/data/share/models/wrong-dir'
+
+        # Upgrade disk fixture to v2 WITHOUT re-running ledger sync -> triggers version_mismatch!
+        self.card['version'] = self.card['ledger_sync']['version'] = 'v2'
+        self.card['ledger_sync']['metadata_sha256'] = publication_digest(
+            'dataset', {k: self.card[k].strip() for k in ('title', 'version', 'summary', 'source', 'license', 'usage', 'quantity')},
+        )
+        (self.asset / 'sounex-asset.json').write_text(json.dumps(self.card))
+
+        shared_snap = collect(self.share)
+        as_of = shared_snap['observed_at']
+        snap = fetch_ledger_snapshot(client, full_cfg, observed_at=as_of)
+        self.assertEqual(snap['schema'], 'sounex.ledger-snapshot.v1')
+        ds_table = next(t for t in snap['tables'] if t['kind'] == 'dataset')
+        self.assertEqual(ds_table['status'], 'complete')
+        self.assertNotIn('recblank', {r['record_id'] for r in ds_table['records']})
+        rec1_snap = next(r for r in ds_table['records'] if r['record_id'] == 'rec1')
+        self.assertEqual(rec1_snap['path'], '/data/share/datasets/fixture')
+        self.assertEqual(rec1_snap['version'], 'v1')
+        self.assertEqual(rec1_snap['human_fields']['申请状态'], '已入库验收')
+        self.assertEqual(rec1_snap['human_fields']['数据名称'], '人工微调后的展示名')
+        recnode_snap = next(r for r in ds_table['records'] if r['record_id'] == 'recnode')
+        self.assertEqual((recnode_snap['path'], recnode_snap['node']), ('/data/users/alice/raw', '101'))
+
+        inv = storage_inventory(shared=shared_snap, as_of=as_of, max_age_hours=36)
+        report = reconcile(inv, snap, as_of=as_of, max_age_hours=36)
+        codes = {f['code'] for f in report['findings']}
+        self.assertEqual(codes, {'version_mismatch', 'path_mismatch', 'unregistered', 'unmapped_ledger'})
+        dirty_finding = next(f for f in report['findings'] if (f.get('record') or {}).get('record_id') == 'recpending')
+        self.assertEqual(dirty_finding['code'], 'unmapped_ledger')
+        self.assertIn('detail', dirty_finding)
+        self.assertEqual(dirty_finding['record']['human_fields']['备注'], '等待伦理审批')
+
+        # Portal card alignment preserves disk facts and projects Feishu human fields read-only.
+        payload = {'items': [], 'sources': []}
+        add_shared_assets(payload, shared_snap, q.receipts())
+        # Note: fixture digest is v2 while receipt is v1, so explicitly bind via asset_id match in snapshot!
+        apply_ledger_snapshot(payload, snap)
+        fixture_card = next(i for i in payload['items'] if i['shared_location'] == '/data/share/datasets/fixture')
+        self.assertEqual(fixture_card['version'], 'v2')
+        self.assertEqual(fixture_card['title'], self.card['title'])
+        self.assertEqual(fixture_card['card']['ledger_human_fields']['申请状态'], '已入库验收')
+        self.assertNotIn('内部谈判备注', fixture_card['card']['ledger_human_fields'])
+        self.assertEqual(rec1_snap['human_fields']['内部谈判备注'], '仅管理员私有可见，不得透传公开门户')
+        self.assertEqual(fixture_card['ledger_entry']['record_id'], 'rec1')
+        self.assertNotIn('recpending', {i['id'] for i in payload['items']})
+
+    def test_snapshot_partial_failure_honesty_and_cli_unbind_and_ssrf_guard(self):
+        # SSRF guard: reject non-Feishu remote URLs while allowing loopback and official Feishu API.
+        for bad in ('http://evil.example', 'https://evil.example/open-apis', 'http://169.254.169.254:80',
+                    'https://user:pass@open.feishu.cn/open-apis', 'http://127.0.0.1:8080?x=1'):
+            with self.assertRaises(ValueError):
+                asset_ledger.validate_api_base(bad)
+        self.assertEqual(asset_ledger.validate_api_base('https://open.feishu.cn/open-apis'),
+                         'https://open.feishu.cn/open-apis')
+        self.assertEqual(asset_ledger.validate_api_base('http://127.0.0.1:18081/'),
+                         'http://127.0.0.1:18081')
+
+        # Partial table failure marks failed table 'unavailable', never empty 'complete'.
+        partial_cfg = {
+            'base_token': 'basetest',
+            'tables': {
+                'dataset': {'table_id': 'tblds', 'name_field': '数据名称'},
+                'model': {'table_id': 'tblmd', 'name_field': '模型名称'},
+            },
+            'bindings': {},
+        }
+        client = FakeFeishu()
+        client.table_rows = {
+            'tblds': {'rec1': dict(record_id='rec1', fields={'数据名称': 'OK DS'})},
+            'tblmd': {},
+        }
+        orig_list = client.list_records
+        def flaky_list(table_id):
+            if table_id == 'tblmd':
+                raise LedgerError('1254302')
+            return orig_list(table_id)
+        with patch.object(client, 'list_records', side_effect=flaky_list):
+            snap = fetch_ledger_snapshot(client, partial_cfg, observed_at='2026-12-15T10:00:00+00:00')
+        by_kind = {t['kind']: t for t in snap['tables']}
+        self.assertEqual(by_kind['dataset']['status'], 'complete')
+        self.assertEqual(len(by_kind['dataset']['records']), 1)
+        self.assertEqual(by_kind['model']['status'], 'unavailable')
+        self.assertEqual(by_kind['model']['error'], '1254302')
+        self.assertEqual(by_kind['bench']['status'], 'unavailable')
+        self.assertEqual(by_kind['bench']['error'], 'table_not_configured')
+
+        # CLI `unbind` removes deleted binding cleanly.
+        state = self.root / 'unbind-state'
+        cfg_file = self.root / 'unbind-cfg.json'
+        cfg_file.write_text(json.dumps(self.config))
+        state.mkdir(mode=0o700)
+        q2 = Queue(state / 'outbox.sqlite3', self.config)
+        q2.bind('sounex:dataset:fixture', 'tbltest', 'recdead')
+        q2.db.close()
+        out_buf = io.StringIO()
+        previous_umask = os.umask(0o077)
+        try:
+            with patch('sys.argv', ['asset_ledger.py', 'unbind', '--config', str(cfg_file),
+                                    '--state-dir', str(state), '--asset', 'sounex:dataset:fixture',
+                                    '--record-id', 'recdead']), redirect_stdout(out_buf):
+                self.assertEqual(asset_ledger.main(), 0)
+        finally:
+            os.umask(previous_umask)
+        self.assertEqual(json.loads(out_buf.getvalue())['unbound_record_id'], 'recdead')
 
     def test_wrong_asset_binding_and_duplicate_ids_do_not_write(self):
         self.client.rows['recother'] = dict(record_id='recother', fields={KEY_FIELD: 'sounex:dataset:other'})
@@ -362,6 +731,33 @@ class LedgerTests(LedgerFixture):
         self.queue.run(self.client)
         self.assertEqual(self.receipt()['state'], 'synced')
 
+    def test_skill_request_ledger_signs_aliases_consistently_with_shared_assets(self):
+        source = Path(__file__).resolve().parents[2]/'skills/sounex-skill/scripts/asset_check.py'
+        spec = importlib.util.spec_from_file_location('asset_check_aliases', source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.card.pop('ledger_sync')
+        self.card['aliases'] = ['  E-DAIC  ', 'E-DAIC']
+        self.submit()
+        root = self.asset.resolve()
+        (root/'README.md').write_text('Synthetic publication with aliases')
+        release = root/'releases/v1'
+        (release/'payload').mkdir(parents=True)
+        (release/'payload/sample.txt').write_bytes(b'test')
+        (release/'manifest.jsonl').write_text('{"path":"sample.txt","bytes":4}\n')
+        result = module.check(root, 'dataset')
+        self.assertEqual(result['issues'], [])
+        def fixture_path(value):
+            return self.share.resolve() if str(value) == '/data/share' else Path(value)
+        with patch.object(module, 'Path', side_effect=fixture_path):
+            self.assertEqual(module.request_ledger(root, 'dataset', result)['state'], 'requested')
+        self.client.rows['recpre'] = dict(record_id='recpre', fields={'数据名称': 'E-DAIC', '备注': '保留'})
+        self.assertEqual(self.queue.enqueue(collect(self.share)), 1)
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['state'], 'synced')
+        self.assertEqual(self.receipt()['record_id'], 'recpre')
+        self.assertEqual(self.client.rows['recpre']['fields']['备注'], '保留')
+
 
 class HTTPIntegrationTests(LedgerFixture):
     def test_http_upload_create_update_readback_and_idempotency(self):
@@ -381,19 +777,50 @@ class HTTPIntegrationTests(LedgerFixture):
                     if url.path.endswith('/fields'):
                         data = dict(items=table.fields('tbltest'), has_more=False)
                     elif url.path.endswith('/records/search'):
-                        condition = body['filter']['conditions'][0]
-                        data = dict(items=table.find('tbltest', condition['field_name'], condition['value'][0]), has_more=False)
+                        flt = (body or {}).get('filter') or {}
+                        conds = flt.get('conditions') or []
+                        if conds:
+                            condition = conds[0]
+                            items = table.find('tbltest', condition['field_name'], condition['value'][0])
+                        else:
+                            items = table.list_records('tbltest')
+                        data = dict(items=items, has_more=False)
                     elif self.command == 'POST':
                         token = parse_qs(url.query)['client_token'][0]
                         self.server.uuid_ok &= uuid.UUID(token).version == 4
                         data = dict(record=table.create('tbltest', body['fields'], token))
                     elif self.command == 'PUT':
-                        table.update('tbltest', url.path.rsplit('/', 1)[-1], body['fields'])
-                        data = dict(record=table.get('tbltest', url.path.rsplit('/', 1)[-1]))
+                        rec_id = url.path.rsplit('/', 1)[-1]
+                        if rec_id not in table.rows:
+                            raw = json.dumps(dict(code=1254004, msg='RecordIdNotFound')).encode()
+                            self.send_response(404)
+                            self.send_header('Content-Type', 'application/json')
+                            self.send_header('Content-Length', str(len(raw)))
+                            self.end_headers()
+                            self.wfile.write(raw)
+                            return
+                        table.update('tbltest', rec_id, body['fields'])
+                        data = dict(record=table.get('tbltest', rec_id))
                     else:
-                        data = dict(record=table.get('tbltest', url.path.rsplit('/', 1)[-1]))
-                        # Feishu can return text as rich-text segments.
-                        data['record']['fields'] = {k: [{'text': v}] for k, v in data['record']['fields'].items()}
+                        rec_id = url.path.rsplit('/', 1)[-1]
+                        if rec_id not in table.rows:
+                            raw = json.dumps(dict(code=1254004, msg='RecordIdNotFound')).encode()
+                            self.send_response(404)
+                            self.send_header('Content-Type', 'application/json')
+                            self.send_header('Content-Length', str(len(raw)))
+                            self.end_headers()
+                            self.wfile.write(raw)
+                            return
+                        data = dict(record=table.get('tbltest', rec_id))
+                        # Feishu can return text as multi-segment rich text with URLs and CRLF.
+                        rich = {}
+                        for k, v in data['record']['fields'].items():
+                            if isinstance(v, str) and '\n' in v:
+                                head, tail = v.split('\n', 1)
+                                rich[k] = [{'type': 'text', 'text': head + '\r\n'}, {'type': 'text', 'text': tail}]
+                            else:
+                                rich[k] = [{'type': 'text', 'text': v}]
+                        data['record']['fields'] = rich
                     result = dict(code=0, data=data)
                 raw = json.dumps(result).encode()
                 self.send_response(200)
@@ -429,6 +856,32 @@ class HTTPIntegrationTests(LedgerFixture):
                 update, = [row for row in calls if row[0] == 'PUT']
                 self.assertEqual(set(update[3]['fields']), {KEY_FIELD, INFO_FIELD})
                 self.assertNotIn('synthetic-secret', json.dumps(self.queue.receipts()))
+
+                # Test CLI `snapshot` subcommand over real HTTP loopback API.
+                cfg_path = self.root / 'http-config.json'
+                cfg_path.write_text(json.dumps(self.config))
+                snap_out = self.root / 'ledger-snapshot.json'
+                buf = io.StringIO()
+                previous_umask = os.umask(0o077)
+                try:
+                    with patch('sys.argv', ['asset_ledger.py', 'snapshot', '--config', str(cfg_path),
+                                            '--out', str(snap_out), '--api-base', f'http://127.0.0.1:{server.server_port}']), redirect_stdout(buf):
+                        self.assertEqual(asset_ledger.main(), 0)
+                finally:
+                    os.umask(previous_umask)
+                saved_snap = json.loads(snap_out.read_text(encoding='utf-8'))
+                ds = next(t for t in saved_snap['tables'] if t['kind'] == 'dataset')
+                self.assertEqual(ds['status'], 'complete')
+                self.assertEqual(ds['records'][0]['record_id'], 'rec1')
+                self.assertEqual(ds['records'][0]['version'], 'v2')
+                self.assertEqual(ds['records'][0]['human_fields']['人工意见'], 'keep')
+
+                # Test HTTP 404 + Feishu 1254004 body maps cleanly to bound_record_deleted (not http_404/transport).
+                del table.rows['rec1']
+                self.card['version'] = self.card['ledger_sync']['version'] = 'v3'
+                self.submit()
+                self.queue.run(client)
+                self.assertEqual(self.receipt()['error'], 'bound_record_deleted')
         finally:
             server.shutdown()
             server.server_close()

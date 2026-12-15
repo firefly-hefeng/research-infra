@@ -42,7 +42,7 @@
 }
 ```
 
-`kind` 为 dataset/model/bench，每类一张表；`status` 为 complete/partial/unavailable。示例仅展示一类，另外两类缺失时必须跳过。`record_id` 必填；`asset_id`、`path`、`version` 只有确认时才填。个人路径必须填实际 `node`（101 或 47），共享盘路径在两节点统一为 share。不得把展示卡片列表当成完整台账，也不得把多张卡片数量与台账行数直接比较。
+`kind` 为 dataset/model/bench，每类一张表；`status` 为 complete/partial/unavailable。示例仅展示一类，另外两类缺失时必须跳过。`record_id` 必填；`asset_id`、`path`、`version` 只有确认时才填，可选保留 `human_fields`（飞书人工列只读快照）。可通过 `asset_ledger.py snapshot --config ... --out ...` 拉取三表并生成该格式快照。路径支持标准绝对路径及 `101:/abs`、`47:/abs`、`share:/abs` 前缀写法；若人工手填了相对路径、中文说明（如“待申请”）或缺少节点的私有路径，对账器不会整表抛错中止，而是将该行优雅归类为 `unmapped_ledger` 或 `path_mismatch` 差异并在 `detail` 中说明原因。不得把展示卡片列表当成完整台账，也不得把多张卡片数量与台账行数直接比较。
 
 ## 怎样运行和处理
 

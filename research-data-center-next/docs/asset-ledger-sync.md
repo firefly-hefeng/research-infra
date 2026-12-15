@@ -30,9 +30,9 @@ python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
 | 平台资产ID | 稳定标识，如 `sounex:dataset:my-resource`，防止重试或版本变更生成重复行 |
 | 平台入库信息 | 人能直接阅读的多行简介，列出共享目录、版本、规模、来源、许可和使用说明 |
 
-程序不自动改动表结构。新行仅填主名称列及上述两列；更新既有行只修改这两列，保留人工名称、分类、申请进度和意见。人工仍负责总台账分类；不能把机器发现的目录直接解释为人工审批通过。
+程序不自动改动表结构。新行仅填主名称列及上述两列；更新既有行只修改这两列，保留人工名称、分类、申请进度和意见。这确立了盘上资产声明（`sounex-asset.json` / `README.md`）与飞书台账的字段权威边界：资产 ID、共享目录、固定版本与 `平台入库信息` 以盘上声明为准并单向刷新飞书与门户卡片；人工调整的显示名、审批状态、负责人与备注以飞书人工列为准，机器绝不覆盖；私有 `0600` 对账快照保留全部人工列供管理员核对，门户公开卡片仅按团队可见白名单只读投影非敏感人工列。人工仍负责总台账分类；不能把机器发现的目录直接解释为人工审批通过。
 
-如果已有人工记录，管理员在受控配置 `bindings` 中绑定稳定资产 ID 与原 `rec...`。遇到同名行但未绑定时，worker 暂停该资源的写入，要求核对，避免另建一行；不会根据相似名称猜测。写入前检查记录是否属于另一个资产。普通成员不能通过上传 metadata 指定任意飞书记录 ID。
+如果已有人工先登记的申请行，管理员既可在受控配置 `bindings` 中显式绑定稳定资产 ID 与原 `rec...`，也支持在默认开启 `auto_claim_unique_title`（默认 `true`，可显式设为 `false` 回退为严格人工绑定）时：当同表存在**唯一一条**主名称列经空白规范化后与 `title` 或可选 `aliases`（纳入 `metadata_sha256` 签名校验）精确匹配、且 `平台资产ID` 为空、且本地未绑定其他资产的记录时，自动认领绑定并仅回填 `平台资产ID` 与 `平台入库信息`，不覆盖人工已填列。若同表存在多条同名行或已有冲突 `平台资产ID`，worker 仍阻断写入并报错（`existing_title_requires_admin_binding` / `existing_title_conflicting_asset_id`），绝不按相似名称猜测。普通成员不能通过上传 metadata 指定任意飞书记录 ID。
 
 ## 服务器配置与启用
 
@@ -51,6 +51,8 @@ python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
 python3 /opt/sounex/shared-assets/asset_ledger.py check --config /etc/research-asset-ledger.json
 python3 /opt/sounex/shared-assets/asset_ledger.py run --config /etc/research-asset-ledger.json
 python3 /opt/sounex/shared-assets/asset_ledger.py status --config /etc/research-asset-ledger.json
+python3 /opt/sounex/shared-assets/asset_ledger.py snapshot --config /etc/research-asset-ledger.json --out /var/lib/research-data-center/state/asset-ledger/snapshot.json
+python3 /opt/sounex/shared-assets/asset_ledger.py unbind --config /etc/research-asset-ledger.json --asset sounex:dataset:实际slug --record-id rec原记录ID
 ```
 
 `check` 只验证字段和读取权限，**不声称写权限已通过**。启用前须使用明确标记的合成测试资源实际执行创建、回读、更新原行、再次回读和重复提交，确认 `record_id` 不变，人工列不变。检查普通成员只能提交声明并读回执，拿不到服务密钥。命令 run/status：全部同步完成返回 0，有未完成任务返回 2；配置、权限或网络探测失败返回 1。
@@ -63,9 +65,11 @@ python3 /opt/sounex/shared-assets/asset_ledger.py status --config /etc/research-
 | --- | --- |
 | requested / pending | 等 worker 接收并写入；未部署或缺配置时一直待同步 |
 | retry / worker_error | 查看安全错误码；恢复应用权限或网络后自动重试，原任务保留 |
-| uncertain / creating | 创建可能已被飞书接受；先按平台资产 ID 查回原行，不盲目再次创建 |
-| existing_title_requires_admin_binding | 管理员核对已有人工行并填写 bindings，随后自动重试 |
-| create_outcome_unknown | 多次读取仍不能确认创建结果，管理员查台账与审计记录；确认未创建后在停服、备份队列的前提下处置该任务。程序不会自行清空身份映射重建 |
+| uncertain / creating | 创建可能已被飞书接受；重试时先按 `平台资产ID` 回查（含全表兜底扫描），查到唯一记录即自动恢复绑定并校验 `synced`，绝不盲目重复创建 |
+| existing_title_requires_admin_binding | 同表存在多条同名记录（或配置关闭自动认领），管理员核对已有人工行并填写 `bindings`，下次运行自动立即重放 |
+| existing_title_conflicting_asset_id | 同名行已填有其他 `平台资产ID`，禁止覆盖，需管理员核对 |
+| bound_record_deleted | 本地已绑定的飞书记录已在远端被删除（如 `1254043`/`1254004`/HTTP 404）；确认非误操作后执行 `unbind` 解除旧绑定再重跑同步 |
+| create_outcome_unknown | 多次回查仍未找到已创建记录，管理员查台账与审计记录；确认未创建后在停服、备份队列的前提下处置该任务。程序不会自行清空身份映射重建 |
 | blocked_by_previous | 先解决同一资源前一版本的问题 |
 | publication_not_currently_shared | 资源已撤下声明或不再公开，停止新增回写；不自动删除飞书既有记录 |
 | synced | 最近一次回写已回读确认；它不证明许可、载荷内容或模型可用性 |

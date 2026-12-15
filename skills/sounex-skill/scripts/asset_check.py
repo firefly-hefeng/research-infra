@@ -29,6 +29,25 @@ def load_small(path, limit):
     return raw.decode('utf-8')
 
 
+def _validated_aliases(card):
+    if 'aliases' not in card or card['aliases'] is None:
+        return []
+    aliases = card['aliases']
+    if not isinstance(aliases, list) or len(aliases) > 20:
+        raise ValueError('invalid aliases')
+    seen, result = set(), []
+    for item in aliases:
+        if not isinstance(item, str) or len(item) > 160 or any(ord(c) < 32 for c in item):
+            raise ValueError('invalid aliases')
+        cleaned = ' '.join(item.split())
+        if not cleaned:
+            raise ValueError('invalid aliases')
+        if cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
+
 def check(root, kind, max_files=100000):
     root = Path(root).absolute()
     issues = []
@@ -50,6 +69,10 @@ def check(root, kind, max_files=100000):
                 'todo', 'unknown', '待填写', '未知', '待确认'} or '<' in value or len(value) > (
                 160 if key in ('title', 'version') else 2048) or any(ord(c) < 32 and c != '\n' for c in value):
             issues.append('missing or unfinished '+key)
+    try:
+        _validated_aliases(card)
+    except ValueError:
+        issues.append('invalid aliases')
     version = card.get('version', '')
     if not isinstance(version, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', version):
         raise ValueError('invalid version path')
@@ -124,8 +147,11 @@ def request_ledger(root, kind, result):
     keys = ['title', 'version', 'summary', 'source', 'license', 'usage', 'quantity']
     if kind == 'bench':
         keys += ['task', 'split', 'metric']
-    declaration = json.dumps(dict(kind=kind, fields={key: card[key].strip() for key in keys}),
-                             ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    aliases = _validated_aliases(card)
+    payload_obj = dict(kind=kind, fields={key: card[key].strip() for key in keys})
+    if aliases:
+        payload_obj['aliases'] = aliases
+    declaration = json.dumps(payload_obj, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     card['ledger_sync'] = {'ready': True, 'version': result['version'],
                            'metadata_sha256': hashlib.sha256(declaration.encode()).hexdigest()}
     content = json.dumps(card, ensure_ascii=False, indent=2)+'\n'

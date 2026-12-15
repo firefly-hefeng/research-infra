@@ -38,9 +38,31 @@ def validated(raw, kind):
     return {k: text_field(raw, k, 160 if k in ("title", "version") else 2048) for k in names}
 
 
-def publication_digest(kind, fields):
+def validated_aliases(raw):
+    if not isinstance(raw, dict) or "aliases" not in raw or raw["aliases"] is None:
+        return []
+    aliases = raw["aliases"]
+    if not isinstance(aliases, list) or len(aliases) > 20:
+        raise ValueError("Invalid field: aliases")
+    seen, result = set(), []
+    for item in aliases:
+        if not isinstance(item, str) or len(item) > 160 or any(ord(c) < 32 for c in item):
+            raise ValueError("Invalid field: aliases")
+        cleaned = " ".join(item.split())
+        if not cleaned:
+            raise ValueError("Invalid field: aliases")
+        if cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
+
+def publication_digest(kind, fields, aliases=None):
     # Hash only the short declaration, not large payloads.
-    data = json.dumps(dict(kind=kind, fields=fields), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    payload = dict(kind=kind, fields=fields)
+    if aliases:
+        payload["aliases"] = list(aliases)
+    data = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode()).hexdigest()
 
 
@@ -101,6 +123,7 @@ def collect(share):
                     try:
                         raw = read_manifest(fd)
                         data = validated(raw, kind) if raw is not None else legacy_metadata(fd, kind, slug)
+                        aliases = validated_aliases(raw) if raw is not None else []
                     finally:
                         os.close(fd)
                 except (OSError, ValueError, RecursionError):
@@ -111,12 +134,14 @@ def collect(share):
                 location = f"/data/share/{root}/{slug}"
                 row = dict(id=f"shared-{kind}-" + hashlib.sha256(slug.encode()).hexdigest()[:24],
                            kind=kind, location=location, declared=raw is not None, fields=data)
+                if aliases:
+                    row["aliases"] = aliases
                 # Only completed, explicitly submitted uploads enter the write queue.
                 # Old declarations remain readable without creating new ledger rows.
                 request = raw.get("ledger_sync") if isinstance(raw, dict) else None
                 if (isinstance(request, dict) and request.get("ready") is True
                         and request == {"ready": True, "version": data.get("version"),
-                                        "metadata_sha256": publication_digest(kind, data)}):
+                                        "metadata_sha256": publication_digest(kind, data, aliases or None)}):
                     row["ledger_requested"] = True
                 rows.append(row)
         finally:

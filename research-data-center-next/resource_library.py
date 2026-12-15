@@ -114,6 +114,12 @@ def load_library(data_root, state_dir=None):
             except (OSError, ValueError):
                 ledger = None
             add_shared_assets(payload, shared, ledger)
+        try:
+            ledger_snapshot = read_document(state_dir, 'asset-ledger/snapshot.json')
+            if isinstance(ledger_snapshot, dict) and ledger_snapshot.get('schema') == 'sounex.ledger-snapshot.v1':
+                apply_ledger_snapshot(payload, ledger_snapshot)
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
     apply_card_editorials(payload, data_root)
     apply_storage_review(payload, data_root)
     finalize_cards(payload)
@@ -417,7 +423,7 @@ def add_shared_assets(payload, snapshot, ledger_status=None):
         if item is None:
             item = {"id": row["id"], "kind": kind, "title": fields["title"], "source": "shared",
                     "summary": fields["summary"], "role": TITLES[kind], "category_id": "unconfirmed",
-                    "subcategory_id": "directory-only", "theme_id": "unconfirmed", "aliases": [], "use_cases": [],
+                    "subcategory_id": "directory-only", "theme_id": "unconfirmed", "aliases": list(row.get("aliases") or []), "use_cases": [],
                     "status": "已入库" if row["declared"] else "目录已核实", "observed_at": observed,
                     "detail_url": None, "source_url": None, "count_label": fields.get("quantity"),
                     "usage_note": "原件权限与许可见资源说明。", "card": {"schema_version": "1.0", "metadata": {},
@@ -428,8 +434,10 @@ def add_shared_assets(payload, snapshot, ledger_status=None):
         item["shared_location"] = location
         if row.get("ledger_requested"):
             receipt = receipts.get((kind, location), {})
-            encoded = json.dumps(dict(kind=kind, location=location, fields=fields), ensure_ascii=False,
-                                 sort_keys=True, separators=(",", ":"))
+            payload_obj = dict(kind=kind, location=location, fields=fields)
+            if row.get("aliases"):
+                payload_obj["aliases"] = row["aliases"]
+            encoded = json.dumps(payload_obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             digest = hashlib.sha256(encoded.encode()).hexdigest()
             if receipt.get("digest") == digest:
                 item["ledger_sync"] = {key: receipt.get(key) for key in
@@ -456,6 +464,8 @@ def add_shared_assets(payload, snapshot, ledger_status=None):
                          if fields.get(src) and (item['source'] == 'shared' or not meta.get(dst))})
             if fields.get("quantity") and (item['source'] == 'shared' or not item['card'].get('size')):
                 item["count_label"] = item["card"]["size"] = fields["quantity"]
+            if fields.get("version") and (item['source'] == 'shared' or not item.get('version')):
+                item["version"] = fields["version"]
             if fields.get("task") and not meta.get('tasks'):
                 meta["tasks"] = [fields["task"]]
             if fields.get("metric") and not meta.get('metric'):
@@ -463,6 +473,84 @@ def add_shared_assets(payload, snapshot, ledger_status=None):
     payload["sources"].append({"id": "shared", "label": "共享盘资源入口", "mode": "snapshot",
                                "observed_at": observed, "count": len(payload["items"]) - initial_count,
                                "observed_entry_count": len(snapshot["items"])})
+    return payload
+
+
+PUBLIC_LEDGER_HUMAN_FIELDS = frozenset({
+    "数据名称", "模型名称", "Bench 名称",
+    "一级标签", "研究大类", "细分类", "分类",
+    "当前进度", "申请状态", "状态", "负责人", "维护人", "适用方向", "标签",
+})
+
+
+def apply_ledger_snapshot(payload, ledger_snapshot):
+    """Attach whitelisted read-only Feishu human-maintained fields onto explicitly linked cards without overwriting disk facts."""
+    if not isinstance(ledger_snapshot, dict) or ledger_snapshot.get("schema") != "sounex.ledger-snapshot.v1":
+        return payload
+    tables = ledger_snapshot.get("tables")
+    if not isinstance(tables, list):
+        return payload
+    by_record, by_asset, dup_assets = {}, {}, set()
+    for table in tables:
+        if not isinstance(table, dict) or table.get("status") != "complete":
+            continue
+        kind, table_id, observed_at = table.get("kind"), table.get("table_id"), table.get("observed_at")
+        if kind not in ROOTS or not isinstance(table.get("records"), list):
+            continue
+        for rec in table["records"]:
+            if not isinstance(rec, dict) or not isinstance(rec.get("record_id"), str):
+                continue
+            entry_info = (table_id, observed_at, rec)
+            by_record[(kind, rec["record_id"])] = entry_info
+            asset_id = rec.get("asset_id")
+            if isinstance(asset_id, str) and asset_id:
+                key = (kind, asset_id)
+                if key in by_asset:
+                    dup_assets.add(key)
+                else:
+                    by_asset[key] = entry_info
+    for key in dup_assets:
+        by_asset.pop(key, None)
+    for item in payload.get("items", []):
+        kind = item.get("kind")
+        if kind not in ROOTS:
+            continue
+        matched = None
+        refs = list(item.get("ledger_refs") or [])
+        sync_rec = (item.get("ledger_sync") or {}).get("record_id")
+        if isinstance(sync_rec, str) and sync_rec not in refs:
+            refs.insert(0, sync_rec)
+        for ref in refs:
+            if (kind, ref) in by_record:
+                matched = by_record[(kind, ref)]
+                break
+        if matched is None:
+            shared_loc = item.get("shared_location") or (item.get("card") or {}).get("location") or ""
+            prefix = "/data/share/" + ROOTS[kind] + "/"
+            if isinstance(shared_loc, str) and shared_loc.startswith(prefix):
+                slug = shared_loc[len(prefix):]
+                if "/" not in slug and slug:
+                    matched = by_asset.get((kind, f"sounex:{kind}:{slug}"))
+        if matched is None:
+            continue
+        table_id, observed_at, rec = matched
+        raw_human = rec.get("human_fields")
+        human_fields = ({k: v for k, v in raw_human.items()
+                         if k in PUBLIC_LEDGER_HUMAN_FIELDS and isinstance(v, str) and v}
+                        if isinstance(raw_human, dict) else {})
+        item["ledger_entry"] = {
+            "record_id": rec["record_id"],
+            "table_id": table_id,
+            "observed_at": observed_at,
+            "title": rec.get("title"),
+            "human_fields": human_fields,
+            "field_ownership": {
+                "disk_authoritative": ["平台资产ID", "平台入库信息", "location", "version"],
+                "feishu_human_authoritative": sorted(human_fields),
+            },
+        }
+        if isinstance(item.get("card"), dict):
+            item["card"]["ledger_human_fields"] = human_fields
     return payload
 
 

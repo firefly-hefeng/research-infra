@@ -7,12 +7,18 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import sqlite3
 import tempfile
 
 from card_provenance import timestamp, value_digest
 
 KINDS = {'dataset': 'datasets', 'model': 'models', 'bench': 'bench'}
+CONTAINER_ROOT_PATHS = frozenset({
+    '/', '/data', '/data/share',
+    '/data/share/datasets', '/data/share/models', '/data/share/bench',
+    '/data/users', '/data/datasets', '/data/models',
+})
 LABELS = {'unregistered': '服务器资源尚未关联台账', 'unmapped_ledger': '台账条目尚未关联服务器位置',
           'storage_unconfirmed': '台账位置在本次完整快照中未找到', 'path_mismatch': '同一资源的位置不一致',
           'version_mismatch': '同一资源的固定版本不一致', 'ambiguous': '资源对应多条台账，需核对关系',
@@ -73,6 +79,31 @@ def location(path, node='share'):
     return ('share' if shared else node) + ':' + path
 
 
+def parse_location(path, node=None):
+    """Parse standard paths and explicit '101:/abs' / '47:/abs' / 'share:/abs' shorthand."""
+    if not isinstance(path, str):
+        raise ValueError('位置必须是规范化绝对路径')
+    raw = path.strip()
+    if not raw:
+        raise ValueError('位置必须是规范化绝对路径')
+    parsed_node = node.strip() if isinstance(node, str) and node.strip() else None
+    match = re.fullmatch(r'(share|101|47)\s*:\s*(/.*)', raw)
+    if match:
+        prefix_node, body = match.group(1), match.group(2).strip()
+        if parsed_node and parsed_node != prefix_node and not (body.startswith('/data/share/') or body == '/data/share'):
+            raise ValueError('台账路径前缀节点与节点字段冲突')
+        parsed_node = prefix_node
+        raw = body
+    return location(raw, parsed_node or 'share')
+
+
+def try_location(path, node=None):
+    try:
+        return parse_location(path, node)
+    except ValueError:
+        return None
+
+
 def within(child, parent):
     return child == parent or child.startswith(parent + '/')
 
@@ -82,9 +113,19 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
     assets, coverage, gaps, members = {}, [], [], []
     def add(kind, path, node, when, version=None, asset_id=None):
         key = location(path, node)
-        assets[key] = dict(assets.get(key, {}), key=key, kind=kind, path=path, node=node,
-                           observed_at=when, version=version or assets.get(key, {}).get('version'),
-                           asset_id=asset_id or assets.get(key, {}).get('asset_id'))
+        prev = assets.get(key, {})
+        observed = when
+        if prev.get('observed_at') and when:
+            try:
+                if timestamp(prev['observed_at']) > timestamp(when):
+                    observed = prev['observed_at']
+            except (ValueError, TypeError):
+                pass
+        elif prev.get('observed_at') and not when:
+            observed = prev['observed_at']
+        assets[key] = dict(prev, key=key, kind=kind, path=path, node=node,
+                           observed_at=observed, version=version or prev.get('version'),
+                           asset_id=asset_id or prev.get('asset_id'))
     if storage_state:
         state = Path(storage_state)
         settings = read(state / 'settings.json', {})
@@ -169,7 +210,7 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
     tables = ledger.get('tables', [])
     if len({t['kind'] for t in tables}) != len(tables) or any(t['kind'] not in KINDS for t in tables):
         raise ValueError('台账类型重复或无效')
-    status, rows, findings = {}, {}, []
+    status, rows, findings, record_keys = {}, {}, [], {}
     for kind in KINDS:
         table = next((t for t in tables if t['kind'] == kind), {})
         ready = table.get('status') == 'complete' and fresh(table.get('observed_at'), as_of, max_age_hours)
@@ -180,25 +221,46 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
         records = table.get('records', []) if ready else []
         if not isinstance(records, list) or any(not isinstance(r, dict) or not isinstance(r.get('record_id'), str) or not r['record_id'].strip() for r in records):
             raise ValueError('完整台账快照必须包含有效记录 ID')
+        keys_for_kind = {}
         for record in records:
             for field in ('asset_id', 'path', 'node', 'version', 'title'):
                 if record.get(field) is not None and not isinstance(record[field], str):
                     raise ValueError('需要先将台账字段整理为标准文本: ' + field)
-            if record.get('path'):
-                location(record['path'], record.get('node', 'share'))
+            human_fields = record.get('human_fields')
+            if human_fields is not None and (not isinstance(human_fields, dict) or any(
+                    not isinstance(k, str) or not isinstance(v, str) for k, v in human_fields.items())):
+                raise ValueError('需要先将台账字段整理为标准文本: human_fields')
+            raw_path = record.get('path')
+            if raw_path and raw_path.strip():
+                try:
+                    parsed_key = parse_location(raw_path, record.get('node'))
+                    parsed_path = parsed_key.split(':', 1)[1]
+                    if parsed_path in CONTAINER_ROOT_PATHS:
+                        keys_for_kind[record['record_id']] = (None, '台账位置不能只填公共根目录，须精确到具体资源目录')
+                    else:
+                        keys_for_kind[record['record_id']] = (parsed_key, None)
+                except ValueError as exc:
+                    keys_for_kind[record['record_id']] = (None, str(exc))
+            else:
+                keys_for_kind[record['record_id']] = (None, None)
         if len({r['record_id'] for r in records}) != len(records):
             raise ValueError('台账记录 ID 重复')
-        rows[kind] = [{k: v for k, v in r.items() if k in {'record_id', 'asset_id', 'path', 'node', 'version', 'title'}} for r in records]
-    def finding(code, kind, asset=None, record=None, related=(), required_ledgers=None):
+        record_keys[kind] = keys_for_kind
+        rows[kind] = [{k: v for k, v in r.items() if k in {'record_id', 'asset_id', 'path', 'node', 'version', 'title', 'human_fields'}} for r in records]
+    def finding(code, kind, asset=None, record=None, related=(), required_ledgers=None, detail=None):
         identity = [code, kind, asset['key'] if asset else None, record['record_id'] if record else None, sorted(related)]
         item = dict(id='difference-' + value_digest(identity)[:24], code=code, kind=kind, title=LABELS[code],
                     asset=asset, record=record, related_records=sorted(related), required_ledgers=required_ledgers or [kind])
+        if detail:
+            item['detail'] = detail
         # Observation times alone must not invalidate an administrator's decision.
         evidence = dict(identity=identity, asset={k: v for k, v in (asset or {}).items() if k != 'observed_at'}, record=record)
+        if detail:
+            evidence['detail'] = detail
         item['evidence_sha256'] = value_digest(evidence)
         findings.append(item)
     cards = (library or {}).get('items', [])
-    checked_assets, matched_records = set(), set()
+    checked_assets, matched_records, evaluated_records = set(), set(), set()
     unverified = []
     for kind, records in rows.items():
         matched = set()
@@ -209,15 +271,21 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
             for other_kind, other_records in rows.items():
                 if other_kind != kind:
                     for other in other_records:
-                        if other.get('path') and location(other['path'], other.get('node', 'share')) == asset['key']:
+                        other_key, _ = record_keys[other_kind][other['record_id']]
+                        if (other_key and other_key == asset['key']) or (
+                                asset.get('asset_id') and other.get('asset_id') == asset['asset_id']):
                             finding('kind_mismatch', kind, asset, other, required_ledgers=[kind, other_kind])
-            refs = {ref for card in cards if card.get('kind') == kind and
-                    (card.get('card', {}).get('location') or card.get('shared_location')) and
-                    within(location(card.get('card', {}).get('location') or card['shared_location'], asset['node']), asset['key'])
-                    for ref in card.get('ledger_refs', card.get('card', {}).get('ledger_refs', []))}
+            refs = set()
+            for card in cards:
+                if card.get('kind') != kind:
+                    continue
+                card_path = card.get('card', {}).get('location') or card.get('shared_location')
+                card_key = try_location(card_path, asset['node']) if card_path else None
+                if card_key and within(card_key, asset['key']):
+                    refs.update(card.get('ledger_refs', card.get('card', {}).get('ledger_refs', [])))
             linked = [r for r in records if r['record_id'] in refs or
                       (asset.get('asset_id') and r.get('asset_id') == asset['asset_id']) or
-                      (r.get('path') and within(asset['key'], location(r['path'], r.get('node', 'share'))))]
+                      (record_keys[kind][r['record_id']][0] is not None and within(asset['key'], record_keys[kind][r['record_id']][0]))]
             exact_ids = [r for r in linked if asset.get('asset_id') and r.get('asset_id') == asset['asset_id']]
             if len(exact_ids) > 1:
                 finding('ambiguous', kind, asset, related=[r['record_id'] for r in exact_ids])
@@ -226,7 +294,10 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
             for record in linked:
                 matched.add(record['record_id'])
                 matched_records.add((kind, record['record_id']))
-                if record.get('path') and not within(asset['key'], location(record['path'], record.get('node', 'share'))):
+                r_key, r_err = record_keys[kind][record['record_id']]
+                if r_err is not None:
+                    finding('path_mismatch', kind, asset, record, detail=r_err)
+                elif r_key is not None and not within(asset['key'], r_key):
                     finding('path_mismatch', kind, asset, record)
                 # Subset/version cards can legitimately differ from their parent ledger row.
                 if record in exact_ids and record.get('version') and asset.get('version') and record['version'] != asset['version']:
@@ -234,14 +305,20 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
         for record in records:
             if record['record_id'] in matched:
                 continue
-            if not record.get('path'):
-                finding('unmapped_ledger', kind, record=record)
+            r_key, r_err = record_keys[kind][record['record_id']]
+            if r_err is not None:
+                finding('unmapped_ledger', kind, record=record, detail=r_err)
+                evaluated_records.add((kind, record['record_id']))
                 continue
-            key = location(record['path'], record.get('node', 'share'))
-            scope = covered(key, inventory['coverage'])
-            exists = indexed_presence(key, scope) if scope else None
+            if r_key is None:
+                finding('unmapped_ledger', kind, record=record)
+                evaluated_records.add((kind, record['record_id']))
+                continue
+            scope = covered(r_key, inventory['coverage'])
+            exists = indexed_presence(r_key, scope) if scope else None
             if exists is False:
                 finding('storage_unconfirmed', kind, record=record)
+                evaluated_records.add((kind, record['record_id']))
             elif exists is True:
                 matched_records.add((kind, record['record_id']))
             else:
@@ -255,9 +332,25 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
         if item['status'] == 'resolved':
             item['status'] = 'open'
     # Absence from a partial / unrefreshed scan cannot close an old issue. Keep history.
+    present_records = {(kind, r['record_id']) for kind, records in rows.items() for r in records}
     for item in old.values():
-        is_checked = ((item['kind'], (item.get('asset') or {}).get('key')) in checked_assets if item.get('asset') else
-                      (item['kind'], (item.get('record') or {}).get('record_id')) in matched_records)
+        if item.get('asset'):
+            akey = item['asset'].get('key')
+            is_checked = (item['kind'], akey) in checked_assets
+            if not is_checked and akey:
+                scope = covered(akey, inventory['coverage'])
+                if scope and indexed_presence(akey, scope) is False:
+                    is_checked = True
+        else:
+            rec_id = (item.get('record') or {}).get('record_id')
+            if item['code'] == 'unmapped_ledger':
+                is_checked = status[item['kind']]['ready']
+            else:
+                is_checked = (
+                    (item['kind'], rec_id) in matched_records
+                    or (item['kind'], rec_id) in evaluated_records
+                    or (status[item['kind']]['ready'] and bool(rec_id) and (item['kind'], rec_id) not in present_records)
+                )
         is_checked = is_checked and all(status[k]['ready'] for k in item.get('required_ledgers', [item['kind']]))
         item = dict(item, observation='no_longer_observed' if is_checked else 'not_rechecked',
                     status='resolved' if is_checked else item['status'])
@@ -282,7 +375,8 @@ def markdown(report):
     lines += ['', '## 需要管理员处理', '', '| 问题 ID | 问题 | 服务器位置 / 台账记录 | 处理状态 | 本轮状态 |', '| --- | --- | --- | --- | --- |']
     for item in report['findings']:
         reference = (item.get('asset') or {}).get('path') or (item.get('record') or {}).get('record_id')
-        lines += ['| ' + ' | '.join(map(clean, (item['id'], item['title'], reference, states[item['status']], observations[item['observation']]))) + ' |']
+        label = item['title'] + ('（' + item['detail'] + '）' if item.get('detail') else '')
+        lines += ['| ' + ' | '.join(map(clean, (item['id'], label, reference, states[item['status']], observations[item['observation']]))) + ' |']
     if not report['findings']:
         lines += ['', '本轮未产出差异项；来源不齐或跳过时，这不表示三库与台账一致。']
     lines += ['', '## 扫描与识别缺口', '']

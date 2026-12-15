@@ -61,4 +61,4 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 
 数据管理内三个同级入口为 `/#data-platform`、`/#library-models`、`/#library-bench`。三个库的共享根 README 与站点使用同一份[数据集规范](docs/intake/datasets.md)、[模型规范](docs/intake/models.md)、[Bench 规范](docs/intake/bench.md)。`/api/platform/library?view=summary` 给出数量、来源和规范链接；列表接受 `kind=dataset|model|bench` 及 `q`，详情沿用原资源 ID。只读采集器 `shared_assets.py` 在 101 用服务账户每五分钟刷新一次私有状态文件 `shared-assets.json`。门户读取已完成的快照。采集器仅读取一级目录元数据、声明为实验室可见的短清单和已核实的旧入口。历史 incoming 的过渡处置与盘点见[实验记录](experiments/2026-12-07-three-libraries.md)。
 
-公库上传回写飞书总台账的实现与部署见[同步说明](docs/asset-ledger-sync.md)。`asset_ledger.py` 持久化请求、维护原记录映射、回写后回读；`deploy/research-asset-ledger.*` 提供单写入者的分钟调度配置，须配置应用权限并通过真实写入测试后启用。成员用 `lab-asset-submit` 提交完成标记，从目录 API／MCP 的 `ledger_sync` 核对回执。已有资源不会因安装 worker 自动新增台账行。
+公库上传回写飞书总台账的实现与部署见[同步说明](docs/asset-ledger-sync.md)。`asset_ledger.py` 持久化请求、维护原记录映射、支持唯一同名未绑定申请行平滑认领与崩溃回查自愈、回写后回读，并提供 `snapshot` 拉取 `sounex.ledger-snapshot.v1` 三表快照衔接 `resource_reconcile.py` 双向对账及 `unbind` 处理远端删行；`deploy/research-asset-ledger.*` 提供单写入者的分钟调度配置，须配置应用权限并通过真实写入测试后启用。成员用 `lab-asset-submit` 提交完成标记，从目录 API／MCP 的 `ledger_sync` 核对回执。已有资源不会因安装 worker 自动新增台账行。
