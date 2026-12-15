@@ -1,6 +1,7 @@
 """Team report intake behind the portal login; shared originals use fixed routes."""
 from datetime import date
 import json
+import os
 from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
@@ -158,32 +159,60 @@ def create_app(config_path=None):
         from .results_management import member_identity, can_manage
         if not daily_reports.team_sharing_enabled(cfg):
             raise PermissionError()
-        if request.method == 'GET':
-            view = project_mapping.public_view(cfg)
+
+        def resolve_manager():
+            identity = member_identity()
+            if identity:
+                return (identity if can_manage(identity) else None), True
+            if (cfg.get('demo') is True
+                    and cfg.get('project_mapping', {}).get('allow_demo_admin') is True
+                    and not os.environ.get('RESULTS_MEMBER_AUTH_PORT')):
+                return {'subject': 'demo-admin', 'name': '本地演示管理员'}, True
+            return None, False
+
+        def attach_sync(view, manageable):
+            view['can_manage'] = bool(manageable)
             try:
                 sync = json.loads(read_text(child(cfg['roots']['state'], 'team-framework-sync.json'), 20_000))
-                view['sync'] = {key: sync.get(key) for key in ('status', 'observed_at', 'attempted_at', 'error')}
+                view['sync'] = {key: sync.get(key) for key in (
+                    'status', 'observed_at', 'attempted_at', 'error', 'skipped_count', 'warnings')}
             except (OSError, ValueError):
                 view['sync'] = None
-            return jsonify(view)
-        identity = member_identity()
-        if not identity:
+            return view
+
+        manager, authenticated = resolve_manager()
+        if request.method == 'GET':
+            return jsonify(attach_sync(project_mapping.public_view(cfg), manager))
+        if not authenticated:
             abort(401, '请先登录科研平台')
-        if not can_manage(identity):
+        if not manager:
             abort(403, '项目归并需要管理员确认')
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or set(body) != {'root_id', 'project_id', 'expected_revision', 'note'}:
-            abort(400, '请提供目录编号、项目编号、当前版本与归并说明')
+        if (not isinstance(body, dict)
+                or set(body) != {'root_id', 'project_id', 'expected_revision', 'note'}
+                or not isinstance(body['root_id'], str)
+                or not isinstance(body['expected_revision'], str)
+                or not isinstance(body['note'], str)
+                or (body['project_id'] is not None and not isinstance(body['project_id'], str))):
+            abort(400, '请提供有效的目录编号、项目编号、当前版本与归并说明')
         try:
             project_mapping.decide(cfg, body['root_id'], body['project_id'],
                                    expected_revision=body['expected_revision'],
-                                   reviewer=identity['subject'], note=body['note'])
+                                   reviewer=manager['subject'], note=body['note'])
         except project_mapping.MappingConflict as exc:
             abort(409, str(exc))
         # Reconcile against the current Feishu snapshot; a browser save never calls Feishu.
-        local_cfg = {**cfg, 'framework_sync': {'enabled': False}}
-        period_reports.refresh(local_cfg, report_snapshots(), now(cfg).date())
-        return jsonify(project_mapping.public_view(cfg))
+        local_cfg = {**cfg, 'framework_sync': {**cfg.get('framework_sync', {}), 'enabled': False}}
+        refresh_status = 'ok'
+        try:
+            period_reports.refresh(local_cfg, report_snapshots(), now(cfg).date())
+        except (FileNotFoundError, period_reports.EvidenceUnavailable):
+            refresh_status = 'skipped'
+        except project_mapping.MappingConflict:
+            refresh_status = 'deferred'
+        response = attach_sync(project_mapping.public_view(cfg), manager)
+        response['refresh_status'] = refresh_status
+        return jsonify(response)
 
     @app.get('/api/public')
     def public():

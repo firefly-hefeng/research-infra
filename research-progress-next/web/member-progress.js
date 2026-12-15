@@ -115,32 +115,129 @@ const memberProgress = (() => {
     details.append(el('summary', '查看当前项目归属'));
     const content = el('div'); details.append(content);
     let loading = false, loaded = false;
+
+    function normName(value) {
+      return typeof value === 'string' ? value.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() : '';
+    }
+    function memberMatches(a, b) {
+      const na = normName(a), nb = normName(b);
+      if (!na || !nb) return false;
+      if (na === nb) return true;
+      const strip = s => s.replace(/\s*\(\s*[a-z][a-z0-9 ._/-]*\s*\)$/, '').trim();
+      const inner = s => {
+        const m = /^[a-z][a-z0-9 ._/-]*\s*\(\s*([\u4e00-\u9fff][\u4e00-\u9fff\s·._-]*)\s*\)$/.exec(s);
+        return m ? m[1].trim() : s;
+      };
+      const compact = s => s.replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '');
+      const keys = s => new Set([s, compact(s), strip(s), compact(strip(s)), inner(s), compact(inner(s))]);
+      const ka = keys(na);
+      for (const k of keys(nb)) if (ka.has(k)) return true;
+      return false;
+    }
+
+    function renderMappings(data) {
+      const rows = data.rows.filter(row => row.member_id === person.id);
+      content.replaceChildren();
+      if (data.sync?.status === 'cached') content.append(el('p', '飞书尚未同步成功，当前沿用 ' + (text(data.sync.observed_at)?.slice(0, 10) || '上次') + ' 的项目表。', 'member-progress-mapping'));
+      if (data.stale) content.append(el('p', '当前显示上次归并记录，等待重新匹配。', 'member-progress-mapping'));
+      const warnings = list(data.framework?.warnings);
+      if (warnings.length) content.append(el('p', '飞书主表跳过 ' + warnings.length + ' 条草稿/冲突行。', 'member-progress-mapping'));
+      const statusMsg = el('p', '', 'mapping-feedback');
+      if (data.can_manage) content.append(statusMsg);
+      if (!rows.length) {
+        content.append(el('p', '当前暂无属于该成员的项目扫描记录。'));
+        return;
+      }
+      const items = el('ul', undefined, 'member-mapping-rows');
+      const statuses = {confirmed:'已确认', pending:'待确认', conflict:'归属冲突', unavailable:'来源暂不可用'};
+      let busy = false;
+      async function decideRow(rootId, projectId, note) {
+        if (busy) return;
+        busy = true;
+        const buttons = [...content.querySelectorAll('.mapping-row-actions button')];
+        for (const btn of buttons) btn.disabled = true;
+        statusMsg.textContent = '正在保存归并决定…';
+        statusMsg.classList.remove('error');
+        try {
+          const updated = await api('/api/team/project-mappings', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Requested-With': 'ResearchWeekly'},
+            body: JSON.stringify({root_id: rootId, project_id: projectId, expected_revision: data.revision, note}),
+          });
+          renderMappings(updated);
+          const feedback = content.querySelector('.mapping-feedback');
+          if (feedback) feedback.textContent = projectId ? '已确认归并到 ' + projectId + '。' : '已解除人工归并。';
+        } catch (err) {
+          if (err.status === 409) {
+            try {
+              const latest = await api('/api/team/project-mappings');
+              renderMappings(latest);
+              const feedback = content.querySelector('.mapping-feedback');
+              if (feedback) {
+                feedback.textContent = '对应关系刚被其他操作更新（HTTP 409），已自动刷新为最新状态，请核对后再操作。';
+                feedback.classList.add('error');
+              }
+              return;
+            } catch { /* fall through to original conflict error */ }
+          }
+          statusMsg.textContent = '保存失败：' + err.message;
+          statusMsg.classList.add('error');
+        } finally {
+          busy = false;
+          for (const btn of buttons) if (btn.isConnected) btn.disabled = false;
+        }
+      }
+      for (const row of rows) {
+        const item = el('li');
+        item.append(el('strong', text(row.source_project_id) || '扫描记录'));
+        item.append(el('span', ' → ' + (text(row.project_name) || text(row.project_id) || '尚未归属正式项目')));
+        item.append(el('span', ' · ' + (statuses[row.status] || '待确认'), 'muted'));
+        if (text(row.reason)) item.append(el('p', row.reason));
+        const original = link('飞书项目条目 ↗', row.feishu?.source_url);
+        if (original) item.append(original);
+        if (data.can_manage && row.root_id) {
+          const actions = el('div', undefined, 'mapping-row-actions');
+          const suggestions = list(row.suggestions);
+          if (row.status !== 'confirmed') {
+            for (const s of suggestions) {
+              const btn = el('button', '采纳推荐：' + s.project_id + ' · ' + s.name, 'secondary mapping-suggest-btn');
+              btn.type = 'button';
+              btn.onclick = () => decideRow(row.root_id, s.project_id, '采纳候选推荐');
+              actions.append(btn);
+            }
+          }
+          const eligible = list(data.projects).filter(p => list(p.members).some(n => memberMatches(person.name, n)));
+          if (eligible.length) {
+            const select = el('select', undefined, 'mapping-project-select');
+            select.append(new Option('选择飞书方向…', ''));
+            for (const p of eligible) select.append(new Option(p.id + ' · ' + p.name, p.id));
+            if (row.status === 'confirmed' && eligible.some(p => p.id === row.project_id)) select.value = row.project_id;
+            else if (suggestions.length && eligible.some(p => p.id === suggestions[0].project_id)) select.value = suggestions[0].project_id;
+            const confirmBtn = el('button', row.status === 'confirmed' ? '改绑方向' : '确认归并', 'primary mapping-confirm-btn');
+            confirmBtn.type = 'button';
+            confirmBtn.onclick = () => { if (select.value) decideRow(row.root_id, select.value, '管理员确认归并'); };
+            actions.append(select, confirmBtn);
+          }
+          if (row.manual) {
+            const unbind = el('button', '解除人工归并', 'secondary mapping-unbind-btn');
+            unbind.type = 'button';
+            unbind.onclick = () => decideRow(row.root_id, null, '管理员解除人工归并');
+            actions.append(unbind);
+          }
+          if (actions.childElementCount) item.append(actions);
+        }
+        items.append(item);
+      }
+      content.append(items);
+    }
+
     details.ontoggle = async () => {
       if (!details.open || loading || loaded) return;
       loading = true; content.textContent = '正在读取项目归属…';
       try {
         const data = await api('/api/team/project-mappings');
         if (!Array.isArray(data.rows)) throw new Error('项目归属格式异常。');
-        const rows = data.rows.filter(row => row.member_id === person.id);
-        content.replaceChildren();
-        if (data.sync?.status === 'cached') content.append(el('p', '飞书尚未同步成功，当前沿用 ' + (text(data.sync.observed_at)?.slice(0, 10) || '上次') + ' 的项目表。', 'member-progress-mapping'));
-        if (data.stale) content.append(el('p', '当前显示上次归并记录，等待重新匹配。', 'member-progress-mapping'));
-        if (!rows.length) content.append(el('p', '当前暂无属于该成员的项目扫描记录。'));
-        else {
-          const items = el('ul', undefined, 'member-mapping-rows');
-          const statuses = {confirmed:'已确认', pending:'待确认', conflict:'归属冲突', unavailable:'来源暂不可用'};
-          for (const row of rows) {
-            const item = el('li');
-            item.append(el('strong', text(row.source_project_id) || '扫描记录'));
-            item.append(el('span', ' → ' + (text(row.project_name) || text(row.project_id) || '尚未归属正式项目')));
-            item.append(el('span', ' · ' + (statuses[row.status] || '待确认'), 'muted'));
-            if (text(row.reason)) item.append(el('p', row.reason));
-            const original = link('飞书项目条目 ↗', row.feishu?.source_url);
-            if (original) item.append(original);
-            items.append(item);
-          }
-          content.append(items);
-        }
+        renderMappings(data);
         loaded = true;
       } catch (error) {
         content.textContent = '暂时无法读取项目归属。' + error.message + ' 请收起后重新展开。';

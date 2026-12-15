@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from .core import child, locked, read_text, write_json
-from .members import name_key, registered_members
+from .members import name_key, registered_members, resolve_member_id, split_member_names
 
 
 PROJECT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}\Z")
@@ -52,11 +52,27 @@ def project_memberships(cfg):
     # Retain their notebook identity across subsequent portal registration.
     by_name = {name_key(name): uid for uid, name in roster.items()}
     aliases_path = child(cfg['roots']['state'], 'notebook-member-ids.json')
-    named = {name_key(name) for level in levels for p in level['projects'] for name in p['members']}
-    if named - by_name.keys() or aliases_path.exists():
+    existing_aliases = json.loads(read_text(aliases_path, 1_000_000)) if aliases_path.exists() else {}
+    raw_names = [name for level in levels for p in level['projects']
+                 for name in split_member_names(p.get('members', []))]
+    unmatched_keys = set()
+    resolved_cache = {}
+    for raw in raw_names:
+        try:
+            exact_key = name_key(raw)
+        except ValueError:
+            exact_key = None
+        if exact_key is not None and exact_key in existing_aliases:
+            continue
+        uid = resolve_member_id(raw, roster)
+        if uid is not None:
+            resolved_cache[raw] = (uid, roster[uid])
+        elif exact_key is not None:
+            unmatched_keys.add(exact_key)
+    if unmatched_keys or aliases_path.exists():
         with locked(cfg, 'notebook-member-ids'):
             aliases = json.loads(read_text(aliases_path, 1_000_000)) if aliases_path.exists() else {}
-            missing = named - by_name.keys() - aliases.keys()
+            missing = unmatched_keys - by_name.keys() - aliases.keys()
             if missing:
                 for key in sorted(missing):
                     aliases[key] = 'fw-' + hashlib.sha256(key.encode()).hexdigest()[:24]
@@ -74,8 +90,17 @@ def project_memberships(cfg):
             pid = item['id']
             existing = inventory.pop(pid, {'members': []})
             people = {m['id']: m['name'] for m in existing['members']}
-            for name in item['members']:
-                people[by_name[name_key(name)]] = name
+            for name in split_member_names(item.get('members', [])):
+                if name in resolved_cache:
+                    uid, canonical_name = resolved_cache[name]
+                    people[uid] = canonical_name
+                    continue
+                try:
+                    key = name_key(name)
+                except ValueError:
+                    continue
+                if key in by_name:
+                    people[by_name[key]] = name
             projects.append({'id': pid, 'name': item['name'], 'members': [
                 {'id': uid, 'name': name} for uid, name in people.items()]})
     return projects + list(inventory.values())

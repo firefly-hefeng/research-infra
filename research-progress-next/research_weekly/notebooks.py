@@ -116,10 +116,48 @@ def book_entries(cfg, project_id, member_id):
     aliases = public_view(cfg)['aliases']
     projects = [canonical, *(old for old, target in aliases.items() if target == canonical)]
     with database(cfg) as db:
-        ensure_books(db, [(project_id, member_id)], now(cfg).isoformat())
+        ensure_books(db, [(canonical, member_id)], now(cfg).isoformat())
         return [entry_json(row) for row in db.execute(
             "SELECT id, created_at, content FROM entries WHERE project IN (" + ','.join('?' for _ in projects) +
             ") AND member=? ORDER BY created_at DESC, id DESC", (*projects, member_id))]
+
+
+def _tracking_runs(cfg, canonical, member_id, token):
+    from .project_mapping import member_source_projects
+    source_pids = member_source_projects(cfg, canonical, member_id)
+    if len(source_pids) == 1 or token:
+        return Reader(cfg, canonical, member_id).runs(token)
+    primary = Reader(cfg, canonical, member_id).runs('')
+    merged = list(primary['runs'])
+    seen = {r['id'] for r in merged}
+    status = primary['tracking_status']
+    for spid in source_pids[1:]:
+        extra = Reader(cfg, spid, member_id).runs('')
+        if extra['tracking_status'] == 'ok':
+            status = 'ok'
+        for run in extra['runs']:
+            if run['id'] not in seen:
+                seen.add(run['id'])
+                merged.append(run)
+    merged.sort(key=lambda r: (r.get('start_time') or 0, r.get('id') or ''), reverse=True)
+    return {'tracking_status': status, 'runs': merged,
+            'more_runs': primary['more_runs'], 'next_page_token': primary['next_page_token']}
+
+
+def _check_run_reader(cfg, canonical, member_id, run_id):
+    from .project_mapping import member_source_projects
+    if not tracking_uri(cfg):
+        abort(503, "尚未配置 MLflow Tracking")
+    source_pids = member_source_projects(cfg, canonical, member_id)
+    last_not_found = None
+    for spid in source_pids:
+        reader = Reader(cfg, spid, member_id)
+        try:
+            reader.check_run(run_id)
+            return reader
+        except RunNotFound as exc:
+            last_not_found = exc
+    raise last_not_found or RunNotFound()
 
 
 @blueprint.get("/<project_id>/<member_id>")
@@ -127,14 +165,15 @@ def detail(project_id, member_id):
     from .auto_notebook import project_evidence
     cfg = config()
     project, member = book(cfg, project_id, member_id)
-    entries = book_entries(cfg, project_id, member_id)
+    canonical = project['id']
+    entries = book_entries(cfg, canonical, member_id)
     offset = request.args.get('observation_offset', 0, type=int)
     if offset < 0:
         abort(400, '目录实验页码无效')
-    page = observations_page(cfg, project_id, member_id, offset=offset)
+    page = observations_page(cfg, canonical, member_id, offset=offset)
     selected = None
     if request.args.get('observation'):
-        selected = observation_detail(cfg,project_id,member_id,request.args['observation'])
+        selected = observation_detail(cfg, canonical, member_id, request.args['observation'])
         if selected is None:
             abort(404, '此项目与成员下未找到该实验')
     tracking = {"runs": [], "tracking_status": "not_configured", "more_runs": False, "next_page_token": ""}
@@ -143,13 +182,13 @@ def detail(project_id, member_id):
         if len(token) > 4096:
             abort(400, "运行分页标记过长")
         try:
-            tracking = Reader(cfg, project_id, member_id).runs(token)
+            tracking = _tracking_runs(cfg, canonical, member_id, token)
         except TrackingUnavailable:
             tracking["tracking_status"] = "unavailable"
     return jsonify(project=project, member=member, entries=entries, **tracking,
                    observations=page['observations'], observation_total=page['total'],
                    next_observation_offset=page['next_offset'], collectors=page['collectors'],
-                   selected_observation=selected, reported_progress=project_evidence(cfg).get((project_id,member_id),
+                   selected_observation=selected, reported_progress=project_evidence(cfg).get((canonical, member_id),
                        {'revision': None, 'period': None, 'items': []}))
 
 
@@ -188,12 +227,13 @@ def export_notebook(project_id, member_id):
         abort(404, '此记录本未找到指定实验')
     except TrackingUnavailable:
         from .experiment_observations import cached_book_visible
-        value = notebook_path(cfg,project_id,member_id)
+        canonical = project['id']
+        value = notebook_path(cfg, canonical, member_id)
         if (observation or run_id or page or not value.is_file()
-                or not cached_book_visible(cfg, project_id, member_id)):
+                or not cached_book_visible(cfg, canonical, member_id)):
             raise
         snapshot = True
-    filename = f'{project_id}-{member_id}'
+    filename = f"{project['id']}-{member_id}"
     if observation or run_id:
         filename += '-' + (observation or run_id)
     elif page:
@@ -277,22 +317,22 @@ def validate_links(cfg, project_id, member_id, fields):
 @blueprint.post("/<project_id>/<member_id>/entries")
 def append(project_id, member_id):
     cfg = config()
-    book(cfg, project_id, member_id)
+    project, _ = book(cfg, project_id, member_id)
+    canonical = project['id']
     ident, fields = normal_entry()
-    key = (project_id, member_id, ident)
+    key = (canonical, member_id, ident)
     content = json.dumps(fields, ensure_ascii=False)
     with database(cfg) as db:
         previous = replay(db, key, content)
     if previous:
         return jsonify(entry=previous), 200
-    validate_links(cfg, project_id, member_id, fields)
+    validate_links(cfg, canonical, member_id, fields)
     if fields["run_id"]:
-        reader = configured_reader(cfg, project_id, member_id)
-        reader.check_run(fields["run_id"])
+        _check_run_reader(cfg, canonical, member_id, fields["run_id"])
     # Recheck inside the same write transaction so concurrent retries converge.
     created = now(cfg).isoformat()
     with database(cfg) as db:
-        ensure_books(db, [(project_id, member_id)], created)
+        ensure_books(db, [(canonical, member_id)], created)
         previous = replay(db, key, content)
         if previous:
             return jsonify(entry=previous), 200
@@ -310,10 +350,11 @@ def configured_reader(cfg, project_id, member_id):
 @blueprint.get("/<project_id>/<member_id>/runs/<run_id>/artifacts")
 def run_details(project_id, member_id, run_id):
     cfg = config()
-    book(cfg, project_id, member_id)
+    project, _ = book(cfg, project_id, member_id)
+    canonical = project['id']
     if not valid_run_id(run_id):
         abort(404, "未找到运行")
-    reader = configured_reader(cfg, project_id, member_id)
+    reader = _check_run_reader(cfg, canonical, member_id, run_id)
     if request.path.endswith("/history"):
         metric = request.args.get("metric", "").strip()
         if not metric or len(metric) > 250:

@@ -26,15 +26,18 @@ def project_evidence(cfg):
     """Select verbatim excerpts already joined to this manual project and the report's author."""
     path = child(cfg['roots']['team'], 'progress-digest.json')
     framework = team_framework.read(cfg)
-    if not path.exists() or not framework.get('revision'):
+    if not path.exists() or framework.get('state') != 'ready' or not framework.get('revision'):
         return {}
     doc = json.loads(read_text(path, 2_000_000))
-    if doc.get('framework_revision') != framework['revision']:
+    live_ids = {p['id'] for level in framework.get('levels', []) for p in level['projects']}
+    if not live_ids:
         return {}
     sources = {s['id']:s for s in doc.get('sources', []) if s.get('kind') in ('daily', 'weekly')}
     grouped = {}
     seen = set()
     for project in doc.get('directions', []):
+        if project.get('id') not in live_ids:
+            continue
         for field in ('done','results','blockers','next'):
             for claim in project.get(field, []):
                 for ref in claim['evidence']:
@@ -220,6 +223,22 @@ def run_reference(run):
             'status':run.get('status'), 'revision':fingerprint(run)}
 
 
+def _source_projects_for_runs(cfg, pid, uid):
+    from .project_mapping import member_source_projects
+    return member_source_projects(cfg, pid, uid)
+
+
+def _resolve_run_reader(cfg, pid, uid, ident):
+    last_error = None
+    for spid in _source_projects_for_runs(cfg, pid, uid):
+        reader = Reader(cfg, spid, uid)
+        try:
+            return reader, reader.check_run(ident), spid
+        except RunNotFound as exc:
+            last_error = exc
+    raise last_error or RunNotFound()
+
+
 def references(cfg, pid, uid, *, allow_unavailable=False, archive_candidates=None):
     page = observation_references(cfg,pid,uid)
     refs = [{**r, 'kind':'observation'} for r in page['observations']]
@@ -231,24 +250,34 @@ def references(cfg, pid, uid, *, allow_unavailable=False, archive_candidates=Non
     status = 'not_configured'
     if tracking_uri(cfg):
         try:
-            reader, token, seen = Reader(cfg,pid,uid), '', set()
             run_refs = []
-            while True:
-                if token in seen:
-                    raise TrackingUnavailable()
-                seen.add(token)
-                page = reader.runs(token)
-                for run in page['runs']:
-                    ref = run_reference(run)
-                    run_refs.append(ref)
-                    if archive_candidates is not None:
-                        fields = run_archive.summary(pid, uid, run, selected_metrics)
-                        if fields is not None:
-                            archive_candidates[run['id']] = (ref, fields)
-                status = page['tracking_status']
-                token = page.get('next_page_token') or ''
-                if not token:
-                    break
+            seen_runs = set()
+            source_pids = _source_projects_for_runs(cfg, pid, uid)
+            status = 'no_experiment'
+            for spid in source_pids:
+                reader, token, seen = Reader(cfg, spid, uid), '', set()
+                while True:
+                    if token in seen:
+                        raise TrackingUnavailable()
+                    seen.add(token)
+                    page = reader.runs(token)
+                    if page['tracking_status'] == 'ok':
+                        status = 'ok'
+                    elif status == 'no_experiment':
+                        status = page['tracking_status']
+                    for run in page['runs']:
+                        if run['id'] in seen_runs:
+                            continue
+                        seen_runs.add(run['id'])
+                        ref = run_reference(run)
+                        run_refs.append(ref)
+                        if archive_candidates is not None:
+                            fields = run_archive.summary(spid, uid, run, selected_metrics)
+                            if fields is not None:
+                                archive_candidates[run['id']] = (ref, fields)
+                    token = page.get('next_page_token') or ''
+                    if not token:
+                        break
             refs.extend(run_refs)
         except TrackingUnavailable:
             if not allow_unavailable:
@@ -273,16 +302,17 @@ def record_source(project, member, ref, entries):
     return fingerprint([FORMAT,project,member,ref,notes])
 
 
-def fetch_record(cfg, pid, uid, ref, *, run=None):
+def fetch_record(cfg, pid, uid, ref, *, run=None, reader=None):
     ident = ref['id']
     if ref['kind'] == 'observation':
         item = observation_detail(cfg,pid,uid,ident)
         if item is None:
             raise KeyError(ident)
         return item
-    reader = Reader(cfg,pid,uid)
-    if run is None:
-        run = reader.check_run(ident)
+    if reader is None or run is None:
+        resolved_reader, resolved_run, _ = _resolve_run_reader(cfg, pid, uid, ident)
+        reader = reader or resolved_reader
+        run = run or resolved_run
     item = {**run, 'history':{}, 'history_truncated':[], 'history_scope':'至多四项关键指标，每项最多 1000 个观测点'}
     for metric in selected_metrics(run['metrics']):
         series = reader.history(ident, metric)
@@ -349,7 +379,12 @@ def materialize_current(cfg, db, project, member, ref, entries):
     existing = db.execute('SELECT source FROM files WHERE pid=? AND uid=? AND kind=? AND ident=?',key).fetchone()
     if existing == (source,) and ref.get('status') != 'RUNNING' and path.is_file():
         return path, False
-    item = fetch_record(cfg,pid,uid,ref)
+    reader = None
+    if kind == 'run':
+        reader, run_obj, _ = _resolve_run_reader(cfg, pid, uid, ident)
+        item = fetch_record(cfg, pid, uid, ref, run=run_obj, reader=reader)
+    else:
+        item = fetch_record(cfg, pid, uid, ref)
     if kind == 'observation':
         # An import can update a row between listing the book and loading its record.
         source = record_source(project, member, obs_reference(item), entries)
@@ -358,7 +393,6 @@ def materialize_current(cfg, db, project, member, ref, entries):
         source = record_source(project,member,run_reference(projection),entries)
     appendix = None
     if kind == 'run' and item.get('integration') == 'lab-mlflow/v1' and item.get('status') in ('FINISHED','FAILED','KILLED'):
-        reader = Reader(cfg,pid,uid)
         appendix = mlflow_record.appendix(reader,ident,item['metrics'])
     content = fingerprint([source,item.get('history'),item.get('history_truncated'),appendix]) if kind=='run' else source
 
@@ -452,11 +486,11 @@ def generate(cfg, project, member, *, observation=None, run_id=None, evidence_in
             if not tracking_uri(cfg):
                 raise KeyError(run_id)
             previous = run_archive.previous_rows(db,pid,uid,run_id)
-            run = Reader(cfg,pid,uid).check_run(run_id)
+            _, run, source_pid = _resolve_run_reader(cfg, pid, uid, run_id)
             ref = run_reference(run)
             entries = book_entries(cfg,pid,uid)
             result = materialize(cfg,db,project,member,ref,entries)
-            fields = run_archive.summary(pid,uid,run,selected_metrics)
+            fields = run_archive.summary(source_pid,uid,run,selected_metrics)
             candidates = {run_id:(ref,fields)} if fields is not None else {}
             index_archived_book(cfg,db,project,member,candidates,entries,previous,only_run=run_id)
             return result

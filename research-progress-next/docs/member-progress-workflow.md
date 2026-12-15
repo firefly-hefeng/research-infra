@@ -10,9 +10,11 @@
 
 `automatic-reports/project-mapping.json` 保存当前对应关系，`project-mapping-history/` 保存历史。`confirmed` 为已确认；`pending` 为待确认；`conflict` 表示声明、归属或来源不一致；`unavailable` 表示当前来源不可核实。取消人工覆盖后重新依据登记关系解析，不删除历史。含物理路径和 UID 的内容仅留在服务端。
 
-`GET /api/team/project-mappings` 返回不含物理路径的对应信息。管理员可通过同源、已登录请求 `POST /api/team/project-mappings`，提交 `root_id`、`project_id`（可为 null）、`expected_revision` 和 `note`；需要 `X-Requested-With: ResearchWeekly`。版本变化返回 409，保存后更新扫描汇总。它不向飞书写入。
+`GET /api/team/project-mappings` 返回不含物理路径的对应信息、`can_manage` 管理权限标识及飞书主表跳过行提示（`framework.skipped_rows` / `warnings`）。管理员可通过同源、已登录请求 `POST /api/team/project-mappings`（本地演示环境仅在 `demo=true` 且显式开启 `project_mapping.allow_demo_admin=true` 且未配置登录校验端口时允许演示管理员），提交 `root_id`、`project_id`（可为 null）、`expected_revision` 和 `note`；需要 `X-Requested-With: ResearchWeekly`。版本变化返回 409，保存后在节点快照就绪时更新扫描汇总（返回 `refresh_status`）。它不向飞书写入。
 
-每小时 25 分的 `research-member-reports.service` 先通过飞书 API 读取指定表，再对齐扫描证据。凭据仅存服务器 `/etc/research-weekly/feishu-read.env`，字段为 `RMP_FEISHU_APP_ID`、`RMP_FEISHU_APP_SECRET`。启用 `framework_sync.enabled=true`；源地址默认沿用已安装的 `team-framework.json`。应用需要多维表格读取权限和该表访问权。分页不完整、鉴权失败、空列表或 Schema 改变时，旧快照不被清空，失败状态写入 `team-framework-sync.json`。
+飞书表普通文字修订或其他行增删不会让无关项目的已确认映射掉线：读取与对齐按单条核心归并身份（`归并项目ID`、`record_id` 与成员资格）逐行校验，仅当具体项目被删、`record_id` 变化或成员移出 `主力人员` 时精准降级该条目；候选建议综合比对项目编号、名称、目录末级名与用途，但相似度仅生成 `suggestions` 供人确认，绝不越权自动 `confirmed`。已确认归并的旧目录与历史 MLflow 实验在记录本与归档查询中继续聚合到正式飞书方向下。
+
+每小时 25 分的 `research-member-reports.service` 先通过飞书 API 读取指定表，再无损对齐 `project-mapping.json` 与扫描证据。凭据仅存服务器 `/etc/research-weekly/feishu-read.env`，字段为 `RMP_FEISHU_APP_ID`、`RMP_FEISHU_APP_SECRET`。启用 `framework_sync.enabled=true`；默认校验线上主表，也支持在 `framework_sync` 中显式配置 `source_url`（限定 `https://*.feishu.cn/base/...` 且支持 `allowed_base_token` / `table_id` / `view_id` 核对，演示模式下可选回环 `api_base`）。半填写草稿行与重复 `归并项目ID` 行会被单行跳过/隔离并记入 `skipped_rows`/`warnings`，不阻断其余合法方向；分页不完整、鉴权失败、全表无有效项目或 Schema 改变时，旧快照不被清空，失败状态写入 `team-framework-sync.json`。
 
 状态 `cached` 表示本次读取失败、继续使用上次有效快照；页面同时提供快照时间，不能将它解释为最新飞书数据。错误码 `99991672` 表示应用缺少多维表格读取权限，需管理员为应用开通只读权限（如 `bitable:app:readonly`）并授予目标表访问权。取得应用令牌不代表已经有表格读取权限；授权修复后由下次定时刷新重试，无需覆盖原快照。
 

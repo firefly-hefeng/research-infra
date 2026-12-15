@@ -32,10 +32,29 @@ def test_human_order_ids_members_and_placeholders(snapshot):
     assert fw.project_view({**snapshot,'levels':snapshot['levels'][::-1]})['revision'] != view['revision']
 
 
-@pytest.mark.parametrize('change', ['unknown-group','duplicate-project','wrong-base','incomplete','wrong-view'])
+@pytest.mark.parametrize('change', ['wrong-base', 'wrong-view', 'all-invalid'])
 def test_failed_import_keeps_previous_state(tmp_path, snapshot, change):
     cfg = {'roots':{'state':tmp_path}}
     before = fw.install(tmp_path,snapshot)
+    broken = copy.deepcopy(snapshot)
+    if change == 'all-invalid':
+        for row in broken['records']:
+            if row['fields'].get('归并项目ID'):
+                row['fields']['归并项目ID'] = ''
+    else:
+        old = 'fixture' if change == 'wrong-base' else fw.VIEW_ID
+        broken['source_url'] = broken['source_url'].replace(old, 'unrelated')
+    with pytest.raises(ValueError):
+        fw.install(tmp_path,broken)
+    assert fw.read(cfg) == before
+
+
+@pytest.mark.parametrize('change,expected_code,expected_count', [
+    ('unknown-group', 'unknown_level', 2),
+    ('duplicate-project', 'duplicate_project_id', 1),
+    ('incomplete', 'missing_project_id', 2),
+])
+def test_dirty_rows_are_skipped_or_isolated_without_breaking_valid_projects(tmp_path, snapshot, change, expected_code, expected_count):
     broken = copy.deepcopy(snapshot)
     if change == 'unknown-group':
         broken['records'][0]['fields'][fw.GROUP_FIELD] = '自动创造的层级'
@@ -43,12 +62,11 @@ def test_failed_import_keeps_previous_state(tmp_path, snapshot, change):
         broken['records'][0]['fields']['归并项目ID'] = 'TEST-2'
     elif change == 'incomplete':
         broken['records'][0]['fields']['归并项目ID'] = ''
-    else:
-        old = 'fixture' if change == 'wrong-base' else fw.VIEW_ID
-        broken['source_url'] = broken['source_url'].replace(old, 'unrelated')
-    with pytest.raises(ValueError):
-        fw.install(tmp_path,broken)
-    assert fw.read(cfg) == before
+    view = fw.install(tmp_path, broken)
+    assert view['project_count'] == expected_count
+    assert view['skipped_rows']
+    assert all(item['code'] == expected_code for item in view['skipped_rows'])
+    assert len(view['warnings']) == len(view['skipped_rows'])
 
 
 def test_missing_snapshot_has_no_default_categories(tmp_path):

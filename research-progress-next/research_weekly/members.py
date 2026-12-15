@@ -1,8 +1,27 @@
 """Name-only registration; directories are generated, never chosen by clients."""
 import json
+import re
 import unicodedata
 import uuid
 from .core import ID, atomic_write, child, locked, now, read_text
+
+
+_ZERO_WIDTH_RE = re.compile(r'[\u200b-\u200f\u202a-\u202e\u2060\ufeff]')
+_CJK_SPACE_RE = re.compile(r'(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])')
+_MEMBER_SPLIT_RE = re.compile(r'[、，,;；\n]+')
+_CJK_SLASH_SPLIT_RE = re.compile(r'(?<=[\u4e00-\u9fff])\s*/\s*(?=[\u4e00-\u9fff])')
+_CJK_WITH_LATIN_PAREN_RE = re.compile(
+    r'^([\u4e00-\u9fff][\u4e00-\u9fff\s·._-]{0,30}?)\s*\(\s*([a-z][a-z0-9 ._/-]{0,40})\s*\)$'
+)
+_LATIN_WITH_CJK_PAREN_RE = re.compile(
+    r'^([a-z][a-z0-9 ._/-]{0,40})\s*\(\s*([\u4e00-\u9fff][\u4e00-\u9fff\s·._-]{0,30}?)\s*\)$'
+)
+_CJK_WITH_LATIN_SEP_RE = re.compile(
+    r'^([\u4e00-\u9fff][\u4e00-\u9fff\s·._-]{0,30}?)\s*[/|]\s*([a-z][a-z0-9 ._-]{0,40})$'
+)
+_LATIN_WITH_CJK_SEP_RE = re.compile(
+    r'^([a-z][a-z0-9 ._-]{0,40})\s*[/|]\s*([\u4e00-\u9fff][\u4e00-\u9fff\s·._-]{0,30}?)$'
+)
 
 
 class NameExists(ValueError):
@@ -20,6 +39,79 @@ def clean_name(value):
 
 def name_key(value):
     return clean_name(value).casefold()
+
+
+def split_member_names(values):
+    """Split raw Feishu member tags or delimited strings into clean non-empty names."""
+    if values is None:
+        return []
+    items = [values] if isinstance(values, str) else list(values)
+    result = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        cleaned = _ZERO_WIDTH_RE.sub('', item)
+        for chunk in _MEMBER_SPLIT_RE.split(cleaned):
+            for part in _CJK_SLASH_SPLIT_RE.split(chunk):
+                text = ' '.join(part.split())
+                if text and text not in seen:
+                    seen.add(text)
+                    result.append(text)
+    return result
+
+
+def member_name_keys(value):
+    """Return normalized match keys for a member name, tolerating English aliases in parentheses.
+
+    Chinese disambiguators such as '张三（语音组）' are preserved verbatim so distinct
+    same-name members never collide.
+    """
+    if not isinstance(value, str):
+        return set()
+    cleaned = _ZERO_WIDTH_RE.sub('', value)
+    if any(unicodedata.category(c).startswith('C') and not c.isspace() for c in cleaned):
+        return set()
+    normalized = ' '.join(unicodedata.normalize('NFKC', cleaned).split()).casefold()
+    if not normalized or len(normalized) > 80:
+        return set()
+    compact = _CJK_SPACE_RE.sub('', normalized)
+    keys = {normalized, compact}
+    for text in (normalized, compact):
+        for pattern, group in (
+            (_CJK_WITH_LATIN_PAREN_RE, 1),
+            (_LATIN_WITH_CJK_PAREN_RE, 2),
+            (_CJK_WITH_LATIN_SEP_RE, 1),
+            (_LATIN_WITH_CJK_SEP_RE, 2),
+        ):
+            match = pattern.fullmatch(text)
+            if match:
+                base = match.group(group).strip()
+                if base:
+                    keys.add(base)
+                    keys.add(_CJK_SPACE_RE.sub('', base))
+    return keys
+
+
+def names_match(first, second):
+    """Match a registered roster name against a Feishu/inventory member label."""
+    return bool(member_name_keys(first) & member_name_keys(second))
+
+
+def resolve_member_id(raw_name, roster):
+    """Resolve a Feishu member label to a unique roster member ID, or None."""
+    if not isinstance(raw_name, str):
+        return None
+    try:
+        exact_key = name_key(raw_name)
+    except ValueError:
+        exact_key = None
+    if exact_key is not None:
+        for uid, person_name in roster.items():
+            if name_key(person_name) == exact_key:
+                return uid
+    matches = [uid for uid, person_name in roster.items() if names_match(person_name, raw_name)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def registered_members(cfg):

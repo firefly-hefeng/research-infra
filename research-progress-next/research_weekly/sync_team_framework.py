@@ -10,8 +10,8 @@ from uuid import uuid4
 from . import team_framework as framework
 
 
-def capture(url, port, tab_id=None):
-    framework.source_base(url)
+def capture(url, port, tab_id=None, *, cfg=None):
+    info = framework.source_info(url, cfg=cfg)
     session = 'progress-framework-' + uuid4().hex
 
     def call(action, args):
@@ -74,12 +74,12 @@ def capture(url, port, tab_id=None):
             sections:options(fields.get(sectionName)), records});
         })()"""
         names = [*framework.PROJECT_FIELDS.values(), framework.GROUP_FIELD, framework.SECTION_FIELD]
-        args = [url, framework.TABLE_ID, framework.VIEW_ID, framework.GROUP_FIELD, framework.SECTION_FIELD, names]
+        args = [url, info['table_id'], info['view_id'], framework.GROUP_FIELD, framework.SECTION_FIELD, names]
         value = call('evaluate', {'code': js.replace('TARGET', json.dumps(args, ensure_ascii=False))})
         if value.get('type') != 'string':
             raise ValueError('飞书视图结构已改变或数据未加载完整，未替换快照')
         snapshot = json.loads(value['value'])
-        framework.project_view(snapshot)
+        framework.project_view(snapshot, cfg=cfg)
         return snapshot
     finally:
         call('close_session', {})
@@ -110,8 +110,9 @@ def main():
         result = framework.project_view(snapshot)
     else:
         from .core import load_config, read_text
-        result = framework.install(load_config(args.config)['roots']['state'],
-                                   json.loads(read_text(args.file, 2_000_000)))
+        cfg = load_config(args.config)
+        result = framework.install(cfg['roots']['state'],
+                                   json.loads(read_text(args.file, 2_000_000)), cfg=cfg)
     print(f"{result['view_name']} · {len(result['levels'])} 层 · {result['project_count']} 个具名项目")
 
 

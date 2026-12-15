@@ -68,9 +68,12 @@ def file_ids(cfg, pid, uid):
 def _authorized_pairs(cfg, pid, uids):
     """Include old publication IDs only through a current, active reviewed root."""
     from .experiment_observations import _database
-    from .project_mapping import root_projects
+    from .project_mapping import member_source_projects, root_projects
     from .period_reports import _team_root
     pairs = {(pid, uid) for uid in uids}
+    for uid in uids:
+        for source_pid in member_source_projects(cfg, pid, uid):
+            pairs.add((source_pid, uid))
     database = _database(cfg)
     if not database.is_file():
         return pairs
@@ -85,6 +88,8 @@ def _authorized_pairs(cfg, pid, uids):
 
 def page(cfg, pid, offset, limit, *, member=None, since=None, before=None):
     """Read only the central publication ledger and current team memberships; never open user stores."""
+    from .project_mapping import canonical_project
+    pid = canonical_project(cfg, pid)
     result = {'mlflow_runs': [], 'total': 0, 'mlflow_archive_status': 'ok', 'mlflow_revision': ''}
     base = Path(cfg.get('notebooks', {}).get('capture_state') or cfg['roots']['state'])
     path = child(base, 'generated-notebooks', 'publication.sqlite3')
@@ -114,16 +119,19 @@ def page(cfg, pid, offset, limit, *, member=None, since=None, before=None):
                 source += ' AND COALESCE(a.end_time,a.start_time) < ?'
                 args += (before,)
             rows = db.execute('SELECT a.pid,a.ident,a.uid,a.source,a.status,a.start_time,a.end_time,a.metrics' +
-                              source + ' ORDER BY COALESCE(a.end_time,a.start_time,0) DESC,a.ident ASC,a.uid ASC', args)
+                              source + ' ORDER BY COALESCE(a.end_time,a.start_time,0) DESC,'
+                              'CASE WHEN a.pid=? THEN 0 ELSE 1 END,a.ident ASC,a.uid ASC', (*args, pid))
             present = {}
+            seen_runs = set()
             digest = sha256()
             public = cfg.get('notebooks', {}).get('public_base_url', 'https://rmp.wuwangwo.top/progress').rstrip('/')
             for source_pid, rid, uid, stamp, status, start, end, metrics in rows:
                 book = source_pid, uid
                 if book not in present:
                     present[book] = file_ids(cfg, source_pid, uid)
-                if rid not in present[book]:
+                if rid not in present[book] or (uid, rid) in seen_runs:
                     continue
+                seen_runs.add((uid, rid))
                 digest.update(f'{uid}/{rid}/{stamp}\n'.encode())
                 position = result['total']
                 result['total'] += 1

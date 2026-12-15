@@ -401,10 +401,15 @@ def context_index():
 @blueprint.get('/<project_id>/notebook.ipynb')
 def discovered_notebook(project_id):
     from .project_context import discoveries, journal_entries
+    from .project_mapping import canonical_project
     from .shared_progress import shared_config
     cfg = shared_config()
-    entry = discoveries(cfg).get(project_id)
-    if entry is None or not PROJECT_ID.fullmatch(project_id):
+    if not PROJECT_ID.fullmatch(project_id):
+        abort(404)
+    canonical = canonical_project(cfg, project_id)
+    found = discoveries(cfg)
+    entry = found.get(canonical) or found.get(project_id)
+    if entry is None:
         abort(404)
     lines = ['# ' + entry['name'], '', '## 项目来源', '', '负责人归属：' + '、'.join(entry['members']),
              '', '最新观测：' + entry['as_of'], '', '## 按日期记录的项目材料变化', '']
@@ -448,18 +453,27 @@ def project_context(project_id):
         abort(400, '分页参数须为整数')
     if offset < 0 or not 1 <= limit <= 50:
         abort(400, 'offset 须为非负数，limit 范围为 1–50')
+    from werkzeug.exceptions import HTTPException
     from .shared_progress import shared_config
+    from .project_mapping import canonical_project
     cfg = shared_config()
-    payload = published_cards()
-    card = next((row for row in payload['projects'] if row['id'] == project_id), None)
+    canonical = canonical_project(cfg, project_id)
+    try:
+        payload = published_cards()
+    except HTTPException as exc:
+        if exc.code != 404:
+            raise
+        payload = {'projects': [], 'mode': 'notebook_roots', 'revision': ''}
+    card = next((row for row in payload['projects'] if row['id'] == canonical), None)
     from .project_context import discoveries, directory_context, notebook_contexts
-    discovered = discoveries(cfg).get(project_id)
+    found = discoveries(cfg)
+    discovered = found.get(canonical) or (found.get(project_id) if canonical == project_id else None)
     activity = directory_context(discovered, offset, limit) if discovered else None
     if card is None:
-        notebooks = notebook_contexts(cfg, project_id, offset, limit)
+        notebooks = notebook_contexts(cfg, canonical, offset, limit)
         if not notebooks:
             if activity:
-                return context_response(cfg, project_id, activity, offset, limit)
+                return context_response(cfg, canonical, activity, offset, limit)
             abort(404, '未找到已发布项目或已归属的团队项目目录')
         if activity:
             record = notebooks[0]
@@ -467,7 +481,7 @@ def project_context(project_id):
             record['counts'].update(activity['counts'])
             record['next_offset'] = record['next_offset'] or activity['next_offset']
             record['activity_revision'] = activity['revision']
-        return context_response(cfg, project_id, notebooks[0], offset, limit)
+        return context_response(cfg, canonical, notebooks[0], offset, limit)
     summary_keys = ('id', 'name', 'owners', 'members', 'level', 'section', 'stage', 'version',
                     'as_of', 'overview', 'progress', 'methods', 'results', 'limitations',
                     'next_steps', 'coverage', 'abstract')
@@ -488,9 +502,9 @@ def project_context(project_id):
     data = dict(schema_version=1, revision=payload['revision'], mode=payload['mode'],
                        project=summary, evaluation=evaluation, **pages, counts=counts, offset=offset, limit=limit,
                        next_offset=offset + limit if any(n > offset + limit for n in counts.values()) else None,
-                       project_url='/progress/#project?id=' + project_id,
+                       project_url='/progress/#project?id=' + canonical,
                        notebooks_url='/progress/api/notebooks')
-    return context_response(cfg, project_id, data, offset, limit)
+    return context_response(cfg, canonical, data, offset, limit)
 
 
 @blueprint.get('/images/<revision>/<digest>')

@@ -4,13 +4,266 @@ const teamHierarchy = (() => {
   const board = document.getElementById('hierarchy-board');
   const highlights = document.getElementById('team-highlights');
   const status = document.getElementById('hierarchy-status');
+  const mappingPanel = document.getElementById('project-mapping-panel');
   let current, digest, request = 0, pending = false, levelId = '', selectedSection = '', selectedStage = '';
-  let query = '', recent, recentRequest = 0;
+  let query = '', recent, recentRequest = 0, mappingData = null, mappingBusy = false;
   let filtersOpen = window.matchMedia('(min-width: 851px)').matches, recentOpen = false;
   let workbook, cardError = '';
   let visibleProjects = [], selectedStory = '';
   let directoryExpanded = false;
   const previewLimit = 6;
+
+  function safeFeishuUrl(value) {
+    if (typeof value !== 'string' || !value) return null;
+    try {
+      const target = new URL(value);
+      if (target.protocol === 'https:' && /(?:^|\.)feishu\.cn$/i.test(target.hostname)
+          && /^\/base\/[A-Za-z0-9]+$/.test(target.pathname) && !target.hash) {
+        return target.href;
+      }
+    } catch { /* ignore invalid url */ }
+    return null;
+  }
+
+  function normMemberName(value) {
+    if (typeof value !== 'string') return '';
+    return value.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function memberNameMatches(rosterName, feishuName) {
+    const a = normMemberName(rosterName), b = normMemberName(feishuName);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const stripLatinParen = s => s.replace(/\s*\(\s*[a-z][a-z0-9 ._/-]*\s*\)$/, '').trim();
+    const extractInnerCjk = s => {
+      const m = /^[a-z][a-z0-9 ._/-]*\s*\(\s*([\u4e00-\u9fff][\u4e00-\u9fff\s·._-]*)\s*\)$/.exec(s);
+      return m ? m[1].trim() : s;
+    };
+    const compact = s => s.replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '');
+    const keys = s => new Set([s, compact(s), stripLatinParen(s), compact(stripLatinParen(s)),
+      extractInnerCjk(s), compact(extractInnerCjk(s))]);
+    const ka = keys(a);
+    for (const k of keys(b)) if (ka.has(k)) return true;
+    return false;
+  }
+
+  function eligibleProjectsFor(row, projects) {
+    const allowed = new Map();
+    for (const s of row.suggestions || []) {
+      const proj = (projects || []).find(p => p.id === s.project_id);
+      if (proj) allowed.set(proj.id, proj);
+    }
+    for (const proj of projects || []) {
+      if ((proj.members || []).some(name => memberNameMatches(row.member_name, name))) {
+        allowed.set(proj.id, proj);
+      }
+    }
+    if (row.project_id) {
+      const existing = (projects || []).find(p => p.id === row.project_id);
+      if (existing && (existing.members || []).some(name => memberNameMatches(row.member_name, name))) {
+        allowed.set(existing.id, existing);
+      }
+    }
+    return [...allowed.values()];
+  }
+
+  function renderMappingPanel() {
+    if (!mappingPanel) return;
+    const rows = mappingData?.rows || [];
+    const projects = mappingData?.projects || [];
+    const warnings = mappingData?.framework?.warnings || [];
+    const showFrameworkList = !(workbook?.projects?.length) && projects.length > 0;
+    if (!rows.length && !warnings.length && !showFrameworkList) {
+      mappingPanel.hidden = true;
+      mappingPanel.replaceChildren();
+      return;
+    }
+    mappingPanel.hidden = false;
+    mappingPanel.replaceChildren();
+    const header = node('header', undefined, 'mapping-panel-header');
+    const titleWrap = node('div');
+    const heading = node('h2', '飞书方向与扫盘目录归并');
+    heading.id = 'project-mapping-heading';
+    const counts = mappingData?.counts || {};
+    const summaryParts = [];
+    if (projects.length) summaryParts.push('飞书有效方向 ' + projects.length + ' 项');
+    if (rows.length) {
+      summaryParts.push('已确认 ' + (counts.confirmed || 0));
+      summaryParts.push('待确认 ' + (counts.pending || 0));
+      if (counts.conflict) summaryParts.push('冲突 ' + counts.conflict);
+      if (counts.unavailable) summaryParts.push('暂不可用 ' + counts.unavailable);
+    }
+    if (mappingData?.framework?.observed_at) {
+      summaryParts.push('快照于 ' + dayLabel(mappingData.framework.observed_at));
+    }
+    titleWrap.append(heading, node('p', summaryParts.join(' · '), 'muted'));
+    header.append(titleWrap);
+    mappingPanel.append(header);
+
+    const feedback = node('p', '', 'mapping-feedback');
+    feedback.setAttribute('role', 'status');
+    feedback.setAttribute('aria-live', 'polite');
+    mappingPanel.append(feedback);
+
+    if (warnings.length) {
+      const warnBox = node('div', undefined, 'mapping-warnings');
+      warnBox.append(node('strong', '飞书主表存在 ' + warnings.length + ' 条已跳过的草稿/冲突行（其余合法方向已正常同步）：'));
+      const wlist = node('ul');
+      for (const w of warnings) wlist.append(node('li', w));
+      warnBox.append(wlist);
+      mappingPanel.append(warnBox);
+    }
+    if (mappingData?.stale) {
+      mappingPanel.append(node('p', '当前飞书项目表暂不可用，保留历史对应关系。', 'member-progress-mapping'));
+    }
+
+    if (showFrameworkList) {
+      const fwBox = node('div', undefined, 'mapping-framework-list');
+      fwBox.append(node('h3', '飞书模型能力主表方向'));
+      const grid = node('ul', undefined, 'mapping-framework-grid');
+      for (const p of projects) {
+        const li = node('li', undefined, 'mapping-framework-item');
+        li.dataset.projectId = p.id;
+        const head = node('div', undefined, 'mapping-framework-item-head');
+        head.append(node('code', p.id), node('strong', p.name));
+        li.append(head);
+        const meta = [p.level, p.section, p.stage, (p.members || []).length ? '主力：' + p.members.join('、') : ''].filter(Boolean).join(' · ');
+        if (meta) li.append(node('p', meta, 'muted'));
+        grid.append(li);
+      }
+      fwBox.append(grid);
+      mappingPanel.append(fwBox);
+    }
+
+    if (rows.length) {
+      const statusLabels = {confirmed: '已确认', pending: '待确认', conflict: '归属冲突', unavailable: '暂不可用'};
+      const list = node('ul', undefined, 'mapping-row-list');
+      const canManage = Boolean(mappingData?.can_manage);
+
+      async function submitDecision(rootId, projectId, note) {
+        if (mappingBusy) return;
+        mappingBusy = true;
+        const buttons = [...mappingPanel.querySelectorAll('.mapping-row-actions button')];
+        for (const btn of buttons) btn.disabled = true;
+        feedback.textContent = '正在保存归并决定…';
+        feedback.classList.remove('error');
+        try {
+          const updated = await api('/api/team/project-mappings', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Requested-With': 'ResearchWeekly'},
+            body: JSON.stringify({
+              root_id: rootId,
+              project_id: projectId,
+              expected_revision: mappingData.revision,
+              note: note || (projectId ? '管理员页面确认归并' : '管理员页面解除归并'),
+            }),
+          });
+          mappingData = updated;
+          renderMappingPanel();
+          const box = mappingPanel.querySelector('.mapping-feedback');
+          if (box) box.textContent = projectId ? '已确认归并到 ' + projectId + '。' : '已解除人工归并，恢复自动解析。';
+        } catch (err) {
+          if (err.status === 409) {
+            try {
+              mappingData = await api('/api/team/project-mappings');
+              renderMappingPanel();
+              const box = mappingPanel.querySelector('.mapping-feedback');
+              if (box) {
+                box.textContent = '对应关系刚被其他操作更新（HTTP 409），已自动刷新为最新状态，请核对后再操作。';
+                box.classList.add('error');
+              }
+              return;
+            } catch { /* fall through to original conflict error */ }
+          }
+          feedback.textContent = '保存失败：' + err.message;
+          feedback.classList.add('error');
+        } finally {
+          mappingBusy = false;
+          for (const btn of buttons) if (btn.isConnected) btn.disabled = false;
+        }
+      }
+
+      for (const row of rows) {
+        const li = node('li', undefined, 'mapping-row');
+        li.dataset.rootId = row.root_id;
+        li.dataset.status = row.status;
+        const top = node('div', undefined, 'mapping-row-top');
+        const badge = node('span', statusLabels[row.status] || row.status, 'mapping-badge mapping-badge-' + row.status);
+        top.append(
+          badge,
+          node('strong', row.source_project_id || row.root_id),
+          node('span', ' → ' + (row.project_name ? (row.project_id + ' · ' + row.project_name) : (row.project_id || '尚未归属'))),
+          node('span', [row.member_name || row.member_id, row.node ? '节点 ' + row.node : ''].filter(Boolean).join(' · '), 'muted')
+        );
+        li.append(top);
+        if (row.reason) li.append(node('p', row.reason, 'mapping-row-reason'));
+        if (canManage) {
+          const actions = node('div', undefined, 'mapping-row-actions');
+          const suggestions = row.suggestions || [];
+          if (row.status !== 'confirmed' && suggestions.length) {
+            for (const s of suggestions) {
+              const btn = node('button', '采纳推荐：' + s.project_id + ' · ' + s.name + ' (' + Math.round(s.score * 100) + '%)', 'secondary mapping-suggest-btn');
+              btn.type = 'button';
+              btn.dataset.rootId = row.root_id;
+              btn.dataset.projectId = s.project_id;
+              btn.onclick = () => submitDecision(row.root_id, s.project_id, '采纳候选推荐');
+              actions.append(btn);
+            }
+          }
+          const eligible = eligibleProjectsFor(row, projects);
+          if (eligible.length) {
+            const select = node('select', undefined, 'mapping-project-select');
+            select.setAttribute('aria-label', '选择 ' + (row.source_project_id || row.root_id) + ' 的飞书方向');
+            select.append(new Option('选择飞书方向…', ''));
+            for (const p of eligible) select.append(new Option(p.id + ' · ' + p.name, p.id));
+            if (row.status === 'confirmed' && eligible.some(p => p.id === row.project_id)) {
+              select.value = row.project_id;
+            } else if (suggestions.length && eligible.some(p => p.id === suggestions[0].project_id)) {
+              select.value = suggestions[0].project_id;
+            }
+            const confirmBtn = node('button', row.status === 'confirmed' ? '改绑方向' : '确认归并', 'primary mapping-confirm-btn');
+            confirmBtn.type = 'button';
+            confirmBtn.onclick = () => {
+              if (!select.value) {
+                feedback.textContent = '请先选择一个目标飞书方向。';
+                feedback.classList.add('error');
+                return;
+              }
+              submitDecision(row.root_id, select.value, '管理员确认归并');
+            };
+            actions.append(select, confirmBtn);
+          }
+          if (row.manual) {
+            const unbindBtn = node('button', '解除人工归并', 'secondary mapping-unbind-btn');
+            unbindBtn.type = 'button';
+            unbindBtn.onclick = () => submitDecision(row.root_id, null, '管理员解除人工归并');
+            actions.append(unbindBtn);
+          }
+          if (actions.childElementCount) li.append(actions);
+        } else if (row.status !== 'confirmed' && (row.suggestions || []).length) {
+          const hint = '候选建议：' + row.suggestions.map(s => s.project_id + ' · ' + s.name + ' (' + Math.round(s.score * 100) + '%)').join('；');
+          li.append(node('p', hint, 'muted'));
+        }
+        list.append(li);
+      }
+      mappingPanel.append(list);
+    }
+  }
+
+  async function readMappings(serial) {
+    if (!mappingPanel) return;
+    try {
+      const data = await api('/api/team/project-mappings');
+      if (serial !== request) return;
+      mappingData = data;
+      renderMappingPanel();
+    } catch {
+      if (serial === request) {
+        mappingData = null;
+        renderMappingPanel();
+      }
+    }
+  }
 
   function dayLabel(value) {
     if (!value) return '';
@@ -960,6 +1213,9 @@ const teamHierarchy = (() => {
     api('/api/team/framework').then(data=>{
       if (serial !== request) return;
       current=data.state==='ready' ? data : undefined;
+      const sourceLink = document.getElementById('framework-source');
+      const liveUrl = safeFeishuUrl(data.source_url);
+      if (sourceLink && liveUrl) sourceLink.href = liveUrl;
       if (!workbook?.projects.length) {
         if (!pending) draw();
       } else {
@@ -967,7 +1223,9 @@ const teamHierarchy = (() => {
         visibleProjects=visibleProjects.map(p=>byId.get(p.id) || p);
         renderBrief();
       }
+      renderMappingPanel();
     }).catch(()=>{ if (serial===request) { current=undefined; renderBrief(); } });
+    readMappings(serial);
     try {
       const data=await api('/api/team/project-cards');
       if (serial !== request) return;
@@ -976,12 +1234,14 @@ const teamHierarchy = (() => {
       document.getElementById('hierarchy-date').textContent =
         data.as_of ? '盘点更新于 '+dayLabel(data.as_of) : '';
       draw();
+      renderMappingPanel();
     } catch (error) {
       if (serial !== request) return;
       if ([401,403,404].includes(error.status)) workbook=undefined;
       cardError=(workbook ? '仍显示上次读取的项目卡片。' : '')+
         (error.status===404 ? '尚未导入项目盘点工作簿。请联系盘点维护人生成或导入工作簿后刷新总览。' : error.message);
       draw();
+      renderMappingPanel();
     } finally { if (serial===request) pending=false; }
   }
   document.getElementById('hierarchy-refresh').onclick=()=>open(true);

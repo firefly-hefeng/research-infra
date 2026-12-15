@@ -202,14 +202,20 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
         db.execute('BEGIN')
         roots = {}
         known = []
+        prior_names = {r.get('root_id'): r.get('source_name') for r in mappings.state.get('rows', [])}
         for rid, node, pid, uid, path in db.execute('SELECT id,node,project,member,path FROM roots WHERE active=1'):
-            if (pid, uid) in projects and _team_root(path):
-                mapped = mappings.resolve(root_id=rid, node=node, path=path, member_id=uid,
-                    source_project_id=pid, source_name=projects[pid, uid], basis='registered_root')
-                pid = mapped['project_id']
-                projects.setdefault((pid, uid), mapped['project_name'])
-                roots[rid] = (node, pid, uid)
-                known.append({'path': path, 'member_id': uid, 'root_id': rid})
+            if uid not in people or not _team_root(path):
+                continue
+            known.append({'path': path, 'member_id': uid, 'root_id': rid})
+            in_projects = (pid, uid) in projects
+            source_name = (projects[pid, uid] if in_projects
+                           else (mappings.projects.get(pid, {}).get('name') or prior_names.get(rid) or pid))
+            mapped = mappings.resolve(root_id=rid, node=node, path=path, member_id=uid,
+                source_project_id=pid, source_name=source_name, basis='registered_root')
+            if in_projects or mapped['status'] == 'confirmed':
+                target_pid = mapped['project_id']
+                projects.setdefault((target_pid, uid), mapped['project_name'])
+                roots[rid] = (node, target_pid, uid)
         begin = datetime.combine(first, datetime.min.time(), ZONE).astimezone(timezone.utc).isoformat(timespec='microseconds')
         end = datetime.combine(today + timedelta(days=1), datetime.min.time(), ZONE).astimezone(timezone.utc).isoformat(timespec='microseconds')
         revoked = set(db.execute('SELECT id,version FROM withdrawn_observations')) if db.execute(
@@ -258,6 +264,8 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
         for row in snap['roots']:
             rid = row['root_id']
             if rid not in roots or roots[rid][0] != node:
+                if rid in mappings.rows and mappings.rows[rid].get('node') == node:
+                    mappings.rows[rid]['observed_at'] = node_times[node]
                 continue
             _, pid, uid = roots[rid]
             mappings.rows[rid]['observed_at'] = node_times[node]

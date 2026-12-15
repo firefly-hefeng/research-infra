@@ -42,14 +42,14 @@ def notebook_memberships(cfg):
                 p.member=r.member AND p.active=1)''').fetchall() if has_scope else []
         if withdrawn:
             from .team_framework import read
-            from .members import name_key
-            formal = {(p['id'],name_key(m)) for level in read(cfg).get('levels',[]) for p in level['projects']
-                      for m in p['members']}
-            for pid,uid in withdrawn:
+            from .members import member_name_keys, split_member_names
+            formal = {(p['id'], key) for level in read(cfg).get('levels', []) for p in level['projects']
+                      for m in split_member_names(p.get('members', [])) for key in member_name_keys(m)}
+            for pid, uid in withdrawn:
                 if pid in projects:
                     projects[pid]['members'] = [m for m in projects[pid]['members'] if
-                        m['id']!=uid or (pid,name_key(m['name'])) in formal]
-                    if not projects[pid]['members'] and not any(fid==pid for fid,_ in formal):
+                        m['id'] != uid or any((pid, k) in formal for k in member_name_keys(m['name']))]
+                    if not projects[pid]['members'] and not any(fid == pid for fid, _ in formal):
                         del projects[pid]
     for pid, row in discoveries(cfg).items():
         project = projects.setdefault(pid, {'id': pid, 'name': row['name'], 'basis': 'discovered_project', 'members': []})
