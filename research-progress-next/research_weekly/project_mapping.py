@@ -15,6 +15,7 @@ import sqlite3
 
 from .core import child, locked, now, read_text, write_json
 from .members import name_key, names_match, split_member_names
+from .project_discovery import ID as _DISCOVERY_ID, RECORD_ID_RE as _RECORD_ID_RE, read_exp_binding
 from . import team_framework
 
 SCAN_MISSING_REASON = '本次扫描未覆盖此目录，保留历史对应'
@@ -315,6 +316,24 @@ def _suggestions_for(projects, allowed_fn, *, member_id, source_name, source_pro
     )[:3]
 
 
+def _validated_exp_binding(raw):
+    if not isinstance(raw, dict):
+        return None
+    pid = raw.get('project_id')
+    mid = raw.get('member_id')
+    rid = raw.get('feishu_record_id')
+    if not isinstance(pid, str) or not _DISCOVERY_ID.fullmatch(pid):
+        return None
+    if not isinstance(mid, str) or not _DISCOVERY_ID.fullmatch(mid):
+        return None
+    if rid is not None and rid != '':
+        if not isinstance(rid, str) or not _RECORD_ID_RE.fullmatch(rid):
+            return None
+    else:
+        rid = None
+    return {'project_id': pid, 'member_id': mid, 'feishu_record_id': rid}
+
+
 class Resolver:
     def __init__(self, cfg, people, memberships, *, state=None):
         self.cfg, self.people, self.memberships = cfg, people, memberships
@@ -330,13 +349,35 @@ class Resolver:
         return _is_member_allowed(pid, member, self.people, self.memberships, self.projects)
 
     def resolve(self, *, root_id, node, path, member_id, source_project_id, source_name,
-                basis, claimed_project_id=None, observed_at=None):
+                basis, claimed_project_id=None, observed_at=None, exp_binding=None, binding_conflict=False):
+        binding = _validated_exp_binding(exp_binding)
+        if binding is None and path:
+            binding = _validated_exp_binding(read_exp_binding(path))
+        binding_member_mismatch = False
+        binding_claim_conflict = bool(binding_conflict)
+        binding_record_id = None
+        from_exp_binding = False
+        if binding is not None:
+            if binding['member_id'] != member_id:
+                binding_member_mismatch = True
+            else:
+                from_exp_binding = True
+                binding_record_id = binding.get('feishu_record_id')
+                if claimed_project_id and claimed_project_id != binding['project_id']:
+                    binding_claim_conflict = True
+                else:
+                    claimed_project_id = binding['project_id']
         source = dict(root_id=root_id, node=node, path=str(path), member_id=member_id,
                       source_project_id=source_project_id, source_name=source_name,
                       basis=basis, claimed_project_id=claimed_project_id)
         # A root ID reused for a different owner/path must be reviewed again.
-        fingerprint = _hash({k: source[k] for k in ('root_id', 'node', 'path', 'member_id', 'source_project_id',
-                                                  'basis', 'claimed_project_id')})
+        fp_data = {k: source[k] for k in ('root_id', 'node', 'path', 'member_id', 'source_project_id',
+                                          'basis', 'claimed_project_id')}
+        if binding_member_mismatch:
+            fp_data['binding_member_mismatch'] = True
+        if binding_claim_conflict:
+            fp_data['binding_claim_conflict'] = True
+        fingerprint = _hash(fp_data)
         decision = self.state['decisions'].get(root_id)
         previous = next((r for r in self.state.get('rows', []) if r['root_id'] == root_id), {})
         target, status, reason = source_project_id, 'pending', '尚未确认对应的飞书项目'
@@ -399,6 +440,10 @@ class Resolver:
                 status, reason = 'conflict', '同一项目编号对应的飞书条目已变化'
             else:
                 target, status, reason = chosen, 'confirmed', '管理员已确认'
+        elif binding_member_mismatch:
+            status, reason = 'conflict', '实验绑定文件的成员编号与目录归属人不一致'
+        elif binding_claim_conflict:
+            status, reason = 'conflict', '实验绑定文件与目录声明的项目编号不一致'
         elif len(registered_links) > 1 or published_conflict or (claimed_project_id and registered_links - {claimed_project_id}):
             status, reason = 'conflict', '已登记来源涉及多个项目，需要确认目录归属'
         elif asserted in self.projects:
@@ -408,9 +453,13 @@ class Resolver:
             if (previous_bound == asserted and previous_record
                     and previous_record != self.projects[asserted]['record_id']):
                 status, reason = 'conflict', '同一项目编号对应的飞书条目已变化'
+            elif binding_record_id and binding_record_id != self.projects[asserted]['record_id']:
+                status, reason = 'conflict', '实验绑定文件的飞书记录编号已变化'
             elif self.allowed(asserted, member_id):
                 target, status, reason = asserted, 'confirmed', ('已发布成果归属、来源与成员一致' if registered_sources
-                    else '人工盘点表归并 ID、来源与成员一致' if registered_links else '已登记项目与成员一致')
+                    else '人工盘点表归并 ID、来源与成员一致' if registered_links
+                    else '实验绑定文件与飞书项目及成员一致' if from_exp_binding
+                    else '已登记项目与成员一致')
             else:
                 status, reason = 'conflict', '声明的项目与成员清单不一致'
         elif claimed_project_id:
@@ -443,6 +492,8 @@ class Resolver:
                'registered_sources': registered_sources,
                'decision_project_id': chosen,
                'suggestions': suggestions,
+               **({'exp_binding': binding} if binding is not None else {}),
+               **({'binding_conflict': True} if binding_claim_conflict else {}),
                'feishu': {**_framework(self.framework), 'record_id': bound_record,
                           **({'bound_project_id': bound_project} if bound_project else {})}}
         self.rows[root_id] = row
@@ -474,7 +525,8 @@ def _aliases(rows, projects):
         targets = {r['project_id'] for r in peers}
         if (source not in projects and len(targets) == 1 and source not in targets
                 and all(r['status'] == 'confirmed' and (r['manual'] or r.get('reviewed_inventory')
-                                                       or r.get('registered_sources')) for r in peers)):
+                                                       or r.get('registered_sources')
+                                                       or bool(r.get('exp_binding'))) for r in peers)):
             result[source] = next(iter(targets))
     return result
 
@@ -586,7 +638,7 @@ def align_with_framework(cfg):
                 continue
             resolver.resolve(**{key: row.get(key) for key in (
                 'root_id', 'node', 'path', 'member_id', 'source_project_id', 'source_name',
-                'basis', 'claimed_project_id', 'observed_at')})
+                'basis', 'claimed_project_id', 'observed_at', 'exp_binding', 'binding_conflict')})
         aliases = _aliases(resolver.rows.values(), resolver.projects)
         return _save(cfg, {**doc, 'rows': sorted(resolver.rows.values(), key=lambda r: r['root_id']),
                            'decisions': resolver.state['decisions'], 'framework': fw_header, 'aliases': aliases})
@@ -673,7 +725,7 @@ def decide(cfg, root_id, project_id, *, expected_revision, reviewer, note=''):
                 continue
             resolver.resolve(**{key: row.get(key) for key in (
                 'root_id', 'node', 'path', 'member_id', 'source_project_id', 'source_name',
-                'basis', 'claimed_project_id', 'observed_at')})
+                'basis', 'claimed_project_id', 'observed_at', 'exp_binding', 'binding_conflict')})
         aliases = _aliases(resolver.rows.values(), resolver.projects)
         _save(cfg, {**doc, 'rows': sorted(resolver.rows.values(), key=lambda r: r['root_id']),
                     'decisions': resolver.state['decisions'], 'framework': fw_header, 'aliases': aliases})

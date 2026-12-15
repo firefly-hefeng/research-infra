@@ -1,0 +1,23 @@
+[Unit]
+Description=Run deterministic Feishu framework sync, mapping alignment, and snapshot refresh pipeline
+After=network-online.target
+RequiresMountsFor=/data/rmp/research-progress /data/share/public/rmp/.notebook-observations
+
+[Service]
+Type=oneshot
+User=rmp
+Group=rmp
+WorkingDirectory=/data/rmp/research-progress
+EnvironmentFile=-/etc/research-weekly/feishu-read.env
+ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.sync_pipeline --config config.server.json --snapshots /data/share/public/rmp/.notebook-observations
+# Exit code 0 = healthy, 2 = degraded (cached/warnings/conflicts, retained last good snapshot), 1 = fatal config/lock error.
+SuccessExitStatus=0 2
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/data/rmp/research-progress/data/.state -/var/lib/rmp-experiment-collector/workspace
+Nice=10
+MemoryMax=512M
+TimeoutStartSec=10min

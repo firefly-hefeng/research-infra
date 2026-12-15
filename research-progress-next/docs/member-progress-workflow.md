@@ -14,7 +14,12 @@
 
 飞书表普通文字修订或其他行增删不会让无关项目的已确认映射掉线：读取与对齐按单条核心归并身份（`归并项目ID`、`record_id` 与成员资格）逐行校验，仅当具体项目被删、`record_id` 变化或成员移出 `主力人员` 时精准降级该条目；候选建议综合比对项目编号、名称、目录末级名与用途，但相似度仅生成 `suggestions` 供人确认，绝不越权自动 `confirmed`。已确认归并的旧目录与历史 MLflow 实验在记录本与归档查询中继续聚合到正式飞书方向下。
 
-每小时 25 分的 `research-member-reports.service` 先通过飞书 API 读取指定表，再无损对齐 `project-mapping.json` 与扫描证据。凭据仅存服务器 `/etc/research-weekly/feishu-read.env`，字段为 `RMP_FEISHU_APP_ID`、`RMP_FEISHU_APP_SECRET`。启用 `framework_sync.enabled=true`；默认校验线上主表，也支持在 `framework_sync` 中显式配置 `source_url`（限定 `https://*.feishu.cn/base/...` 且支持 `allowed_base_token` / `table_id` / `view_id` 核对，演示模式下可选回环 `api_base`）。半填写草稿行与重复 `归并项目ID` 行会被单行跳过/隔离并记入 `skipped_rows`/`warnings`，不阻断其余合法方向；分页不完整、鉴权失败、全表无有效项目或 Schema 改变时，旧快照不被清空，失败状态写入 `team-framework-sync.json`。
+每小时 25 分的 `research-member-reports.service`（或统一确定性流水线参考 `deploy/research-progress-sync-pipeline.service|.timer`）先通过飞书 API 读取指定表，再无损对齐 `project-mapping.json` 与扫描证据。凭据仅存服务器 `/etc/research-weekly/feishu-read.env`，字段为 `RMP_FEISHU_APP_ID`、`RMP_FEISHU_APP_SECRET`。启用 `framework_sync.enabled=true`；默认校验线上主表，也支持在 `framework_sync` 中显式配置 `source_url`（限定 `https://*.feishu.cn/base/...` 且支持 `allowed_base_token` / `table_id` / `view_id` 核对，演示模式下可选回环 `api_base`）。半填写草稿行与重复 `归并项目ID` 行会被单行跳过/隔离并记入 `skipped_rows`/`warnings`，不阻断其余合法方向；分页不完整、鉴权失败、全表无有效项目或 Schema 改变时，旧快照不被清空，失败状态写入 `team-framework-sync.json`。
+
+### Day-1 目录绑定与确定性同步流水线
+
+- **实验目录 Day-1 绑定**：成员或 Agent 可通过 `skills/sounex-skill/scripts/exp_init.py` 查询飞书权威项目清单并在实验目录生成 `.sounex-project.json`（`schema: "sounex.exp-binding.v1"`，零凭据）和 `.env.mlflow`。扫盘与 `Resolver.resolve()` 只在常规非符号链接文件 `<= 16 KiB`、Schema 有效且 `member_id` 与目录归属人一致时采信其 `project_id`：合法授权成员 Day 1 即自动 `confirmed`；冒领他人项目、伪造 `member_id`、记录 ID 变化或声明不存在项目一律严格落入 `conflict`；符号链接、超大或畸形文件安全忽略不阻断扫描。
+- **确定性单命令流水线**：可通过 `python -m research_weekly.sync_pipeline --config <progress.json> [--snapshots <dir>] [--dry-run]` 依次执行飞书同步与无损映射对齐、按需调用 `period_reports.refresh` 并输出统一 JSON 健康摘要（写入私有 `sync-pipeline-status.json`，`--dry-run` 零落盘）：退出码 `0` 表示健康，`2` 表示降级/有冲突或告警（如 `cached`、`skipped_rows`、`conflict`/`unavailable` 映射），`1` 表示配置无效或排他锁冲突。systemd 参考模板见 `deploy/research-progress-sync-pipeline.service` 与 `.timer`。
 
 状态 `cached` 表示本次读取失败、继续使用上次有效快照；页面同时提供快照时间，不能将它解释为最新飞书数据。错误码 `99991672` 表示应用缺少多维表格读取权限，需管理员为应用开通只读权限（如 `bitable:app:readonly`）并授予目标表访问权。取得应用令牌不代表已经有表格读取权限；授权修复后由下次定时刷新重试，无需覆盖原快照。
 

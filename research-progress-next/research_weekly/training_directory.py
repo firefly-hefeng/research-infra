@@ -70,7 +70,8 @@ def export(cfg, rules_file, target):
             scope = "shared" if row["shared"] else node
             basis = row["basis"]
             base = Path("/data/share/public") if row["shared"] else Path("/data/users")
-            if (node not in ("101", "47") or not allowed(node,path) or basis not in ("registered_root","public_project","team_manifest")
+            if (node not in ("101", "47") or not allowed(node,path) or basis not in ("registered_root","public_project","team_manifest","exp_binding")
+                    or (basis == "exp_binding" and row.get("mapping_status") != "confirmed")
                     or base not in path.parents or ".." in path.parts
                     or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}",account)
                     or len(path.relative_to(base).parts) < 2 or path.relative_to(base).parts[0] != account

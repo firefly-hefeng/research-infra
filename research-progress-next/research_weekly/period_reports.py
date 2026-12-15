@@ -236,7 +236,8 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
                 evidence[key][ident] = {'project': pid, 'revision': revision, 'state': record.get('state', 'unknown'),
                                         'metrics': record.get('metrics', {}), 'node': node,
                                         'mapping_status': mappings.rows[rid]['status'], 'root_id': rid}
-    from .project_discovery import accounts, account_id, candidate_id, lab_accounts, LABEL, LOCAL, PUBLIC, CONTAINERS
+    from .project_discovery import (accounts, account_id, candidate_id, lab_accounts,
+                                    ID as DISCOVERY_ID, LABEL, LOCAL, PUBLIC, CONTAINERS, RECORD_ID_RE)
     owners = accounts(known)
     linux_users = lab_accounts()
     paths = {row['root_id']: Path(row['path']) for row in known}
@@ -299,18 +300,32 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
                     or (not owner and ('linux_uid' not in item or item.get('source_account_id') != source_id))
                     or item['member_id'] not in {uid, source_id} or ident != item['candidate_id']
                     or item['node'] != node or item['account'] != rel[0] or not LABEL.fullmatch(item['name'])
-                    or item['basis'] not in ('public_project','team_manifest')
-                    or base == LOCAL and item['basis'] != 'team_manifest'
-                    or item['status'] not in ('ok','partial')):
+                    or item['basis'] not in ('public_project', 'team_manifest', 'exp_binding')
+                    or base == LOCAL and item['basis'] not in ('team_manifest', 'exp_binding')
+                    or item['status'] not in ('ok', 'partial')):
                 continue
             if not owner:
                 people.setdefault(uid, {'id': uid, 'name': f'Linux 账号 {account}（尚未匹配姓名）',
                                         'basis': 'linux_account', 'linux_account': account, 'linux_uid': numeric_uid})
-            claimed = item['claimed_project_id']
+            raw_binding = item.get('exp_binding')
+            exp_binding = None
+            if isinstance(raw_binding, dict):
+                b_pid, b_mid, b_rid = (raw_binding.get('project_id'), raw_binding.get('member_id'),
+                                       raw_binding.get('feishu_record_id'))
+                if (isinstance(b_pid, str) and DISCOVERY_ID.fullmatch(b_pid)
+                        and isinstance(b_mid, str) and DISCOVERY_ID.fullmatch(b_mid)
+                        and (b_rid is None or b_rid == ''
+                             or (isinstance(b_rid, str) and RECORD_ID_RE.fullmatch(b_rid)))):
+                    exp_binding = {'project_id': b_pid, 'member_id': b_mid, 'feishu_record_id': b_rid or None}
+            raw_claimed = item.get('claimed_project_id')
+            claimed = raw_claimed if isinstance(raw_claimed, str) else ''
+            if exp_binding and not claimed and not item.get('binding_conflict') and exp_binding['member_id'] == uid:
+                claimed = exp_binding['project_id']
             pid = claimed if (claimed, uid) in projects else ident
             mapped = mappings.resolve(root_id=ident, node=node, path=path, member_id=uid,
                 source_project_id=pid, source_name=item['name'], basis=item['basis'],
-                claimed_project_id=claimed, observed_at=node_times[node])
+                claimed_project_id=claimed, observed_at=node_times[node],
+                exp_binding=exp_binding, binding_conflict=bool(item.get('binding_conflict')))
             pid = mapped['project_id']
             projects.setdefault((pid, uid), item['name'] + '（自动发现，待归并）')
             if mapped['status'] == 'confirmed':

@@ -15,6 +15,16 @@ description: 为已有或新建科研项目核对前期证据、选择数据模�
 - 正式 Bench 库范围为 `/data/share/bench/`。用 `workspace_documents(document_id="sounex-intake-bench")` 核对标准，并在所选版本的 README、协议和命令检查任务、样本单位、标签、固定划分、指标方向与使用范围。登记有同领域 Bench 也可能不适用于本题。没有适用的正式 Bench 时，说明理由，沿用经核实的项目或上游评测协议并注明来源；数据包本身不能证明评分流程已部署。
 - 对需要独立参与者的任务，核对同一人、同一会话或其切片没有跨集合；按任务选择合适的划分单位、对照和指标。异协议的历史数值只作背景，不直接排名。
 
+## Day-1 实验目录与飞书方向确定性绑定
+
+新建或首次整理实验目录时，优先使用随包脚本 `scripts/exp_init.py` 完成确定性归属绑定，避免目录扫描后落入待归并队列或手写错误的项目编号：
+
+1. 先查询本人有权绑定的飞书权威方向清单：
+   `python3 scripts/exp_init.py --list --member <成员ID>`（可按环境显式传 `--mcp-url http://127.0.0.1:8772/mcp`、`--progress-origin http://127.0.0.1:8766` 或 `--framework-file <team-framework.json>`）。
+2. 在本人已获准的实验目录执行绑定：
+   `python3 scripts/exp_init.py --dir <实验目录> --project-id <飞书归并项目ID> --member <成员ID>`（支持 `--dry-run` 预检、`--mlflow-uri` 指定 Tracking 地址、`--force` 覆盖旧绑定）。
+3. 脚本按 fail-closed 核验项目存在性、飞书主力人员归属及路径无符号链接逃逸后，在目录内原子写入 `.sounex-project.json`（`sounex.exp-binding.v1`，零凭据）和 `.env.mlflow`（含 `MLFLOW_TRACKING_URI`、`MLFLOW_EXPERIMENT_NAME`、`SOUNEX_PROJECT_ID`、`SOUNEX_MEMBER_ID`）。训练前按回执提示执行 `source <实验目录>/.env.mlflow`。未授权冒领或填不存在的项目 ID 将被脚本拒绝，扫盘侧也会严格落入 `conflict`。
+
 ## 把前期依据写成可执行的实验计划
 
 在原项目约定的电子实验记录本或其指定目录中，保存本次独立、带日期的计划。仅做咨询时返回同样内容的草案。写清研究问题和可检验假设、前期证据和仍待验证之处、所选资源 ID/固定版本、最小基线与对照或消融、如何划分及防泄漏、主指标/方向与比较口径、随机性或不确定性处理、计算预算与停止条件，以及预期保存的产物和判定标准。低样本或无标签时写明哪些结果现阶段不能支持。估计、目标值和待执行步骤保留为计划。
