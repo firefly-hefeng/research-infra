@@ -52,10 +52,11 @@ python3 /opt/sounex/shared-assets/asset_ledger.py check --config /etc/research-a
 python3 /opt/sounex/shared-assets/asset_ledger.py run --config /etc/research-asset-ledger.json
 python3 /opt/sounex/shared-assets/asset_ledger.py status --config /etc/research-asset-ledger.json
 python3 /opt/sounex/shared-assets/asset_ledger.py snapshot --config /etc/research-asset-ledger.json --out /var/lib/research-data-center/state/asset-ledger/snapshot.json
+python3 /opt/sounex/shared-assets/asset_ledger.py sync-all --config /etc/research-asset-ledger.json --state-dir /var/lib/research-data-center/state/asset-ledger --snapshot-out /var/lib/research-data-center/state/asset-ledger/snapshot.json [--reconcile-config /etc/research-resource-reconcile.json]
 python3 /opt/sounex/shared-assets/asset_ledger.py unbind --config /etc/research-asset-ledger.json --asset sounex:dataset:实际slug --record-id rec原记录ID
 ```
 
-`check` 只验证字段和读取权限，**不声称写权限已通过**。启用前须使用明确标记的合成测试资源实际执行创建、回读、更新原行、再次回读和重复提交，确认 `record_id` 不变，人工列不变。检查普通成员只能提交声明并读回执，拿不到服务密钥。命令 run/status：全部同步完成返回 0，有未完成任务返回 2；配置、权限或网络探测失败返回 1。
+`check` 只验证字段和读取权限，**不声称写权限已通过**。启用前须使用明确标记的合成测试资源实际执行创建、回读、更新原行、再次回读和重复提交，确认 `record_id` 不变，人工列不变。检查普通成员只能提交声明并读回执，拿不到服务密钥。命令 `run`/`status`/`sync-all`：全部同步（及可选快照与对账）完成返回 `0`，部分成功或存在可重试缺口返回 `2`（部分表失败时自动保留上次健康快照）；配置、并发锁或凭据失败返回 `1`。
 
 ## 出错后怎么办
 

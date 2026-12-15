@@ -997,6 +997,379 @@ class HTTPIntegrationTests(LedgerFixture):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_sync_all_pipeline_partial_snapshot_retention_and_lock_conflict(self):
+        # 2-table Feishu loopback mock with toggleable failure on model table
+        store = {'tblds': {}, 'tblmd': {}}
+        state = {'fail_model': False, 'seq': 0}
+
+        class SyncAllHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def handle_api(self):
+                url = urlsplit(self.path)
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length']))) if self.headers.get('Content-Length') else None
+                if url.path.endswith('/tenant_access_token/internal'):
+                    res = dict(code=0, tenant_access_token='tok')
+                else:
+                    segs = [s for s in url.path.split('/') if s]
+                    tid = segs[5]
+                    if tid == 'tblmd' and state['fail_model'] and url.path.endswith('/records/search'):
+                        res = dict(code=1254302, msg='Forbidden')
+                    elif url.path.endswith('/fields'):
+                        name_f = '数据名称' if tid == 'tblds' else '模型名称'
+                        res = dict(code=0, data=dict(items=[
+                            dict(field_name=name_f, type=1, is_primary=True),
+                            dict(field_name=KEY_FIELD, type=1, is_primary=False),
+                            dict(field_name=INFO_FIELD, type=1, is_primary=False),
+                        ], has_more=False))
+                    elif url.path.endswith('/records/search'):
+                        flt = (body or {}).get('filter') or {}
+                        conds = flt.get('conditions') or []
+                        rows = list(store[tid].values())
+                        if conds:
+                            c = conds[0]
+                            rows = [r for r in rows if plain(r['fields'].get(c['field_name'])) == c['value'][0]]
+                        res = dict(code=0, data=dict(items=rows, has_more=False))
+                    elif self.command == 'POST':
+                        state['seq'] += 1
+                        rec = dict(record_id='rec' + str(state['seq']), fields=copy.deepcopy(body['fields']))
+                        store[tid][rec['record_id']] = rec
+                        res = dict(code=0, data=dict(record=rec))
+                    elif self.command == 'PUT':
+                        rid = segs[-1]
+                        store[tid][rid]['fields'].update(body['fields'])
+                        res = dict(code=0, data=dict(record=store[tid][rid]))
+                    else:
+                        rid = segs[-1]
+                        res = dict(code=0, data=dict(record=store[tid][rid]))
+                raw = json.dumps(res).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            do_GET = do_POST = do_PUT = handle_api
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), SyncAllHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            api = f'http://127.0.0.1:{server.server_port}'
+            cfg = {
+                'base_token': 'basetest',
+                'tables': {
+                    'dataset': {'table_id': 'tblds', 'name_field': '数据名称'},
+                    'model': {'table_id': 'tblmd', 'name_field': '模型名称'},
+                },
+                'bindings': {},
+            }
+            cfg_path = self.root / 'sync-all-cfg.json'
+            cfg_path.write_text(json.dumps(cfg))
+            state_dir = self.root / 'sync-all-state'
+            snap_out = state_dir / 'snapshot.json'
+            shared_out = self.root / 'shared-snap.json'
+            reconcile_dir = self.root / 'reconcile-state'
+            reconcile_cfg = self.root / 'reconcile.json'
+            reconcile_cfg.write_text(json.dumps({
+                'enabled': True,
+                'state_dir': str(reconcile_dir),
+                'shared_snapshot': str(shared_out),
+                'ledger_snapshot': str(snap_out),
+                'max_age_hours': 36,
+            }))
+            self.submit()
+            buf = io.StringIO()
+            prev_umask = os.umask(0o077)
+            try:
+                with patch.dict(os.environ, RMP_FEISHU_APP_ID='app', RMP_FEISHU_APP_SECRET='sec'), \
+                     patch('sys.argv', ['asset_ledger.py', 'sync-all', '--config', str(cfg_path),
+                                        '--state-dir', str(state_dir), '--share', str(self.share),
+                                        '--snapshot-out', str(snap_out), '--shared-out', str(shared_out),
+                                        '--reconcile-config', str(reconcile_cfg), '--api-base', api]), \
+                     redirect_stdout(buf):
+                    code = asset_ledger.main()
+            finally:
+                os.umask(prev_umask)
+            summary = json.loads(buf.getvalue())
+            # Bench table isn't configured, so reconcile status is 'partial' -> exit code 2, push & snapshot complete!
+            self.assertEqual(code, 2)
+            self.assertEqual(summary['push']['synced_items'], 1)
+            self.assertTrue(summary['snapshot']['written'])
+            self.assertEqual(summary['snapshot']['complete_tables'], 2)
+            self.assertEqual(summary['reconcile']['findings'], 0)
+            healthy_bytes = snap_out.read_bytes()
+
+            # Without reconcile-config, all configured tables complete -> exit code 0!
+            buf2 = io.StringIO()
+            prev_umask = os.umask(0o077)
+            try:
+                with patch.dict(os.environ, RMP_FEISHU_APP_ID='app', RMP_FEISHU_APP_SECRET='sec'), \
+                     patch('sys.argv', ['asset_ledger.py', 'sync-all', '--config', str(cfg_path),
+                                        '--state-dir', str(state_dir), '--share', str(self.share),
+                                        '--snapshot-out', str(snap_out), '--api-base', api]), \
+                     redirect_stdout(buf2):
+                    self.assertEqual(asset_ledger.main(), 0)
+            finally:
+                os.umask(prev_umask)
+            self.assertEqual(json.loads(buf2.getvalue())['status'], 'ok')
+            healthy_bytes = snap_out.read_bytes()
+
+            # Partial table failure (model 1254302) -> MUST retain previous healthy snapshot and return exit 2!
+            state['fail_model'] = True
+            buf3 = io.StringIO()
+            prev_umask = os.umask(0o077)
+            try:
+                with patch.dict(os.environ, RMP_FEISHU_APP_ID='app', RMP_FEISHU_APP_SECRET='sec'), \
+                     patch('sys.argv', ['asset_ledger.py', 'sync-all', '--config', str(cfg_path),
+                                        '--state-dir', str(state_dir), '--share', str(self.share),
+                                        '--snapshot-out', str(snap_out), '--api-base', api]), \
+                     redirect_stdout(buf3):
+                    self.assertEqual(asset_ledger.main(), 2)
+            finally:
+                os.umask(prev_umask)
+            s3 = json.loads(buf3.getvalue())
+            self.assertFalse(s3['snapshot']['written'])
+            self.assertTrue(s3['snapshot']['retained_previous'])
+            self.assertEqual(snap_out.read_bytes(), healthy_bytes)
+
+            # Concurrent single-writer lock conflict -> exit 1!
+            state['fail_model'] = False
+            buf4 = io.StringIO()
+            with locked(state_dir):
+                prev_umask = os.umask(0o077)
+                try:
+                    with patch.dict(os.environ, RMP_FEISHU_APP_ID='app', RMP_FEISHU_APP_SECRET='sec'), \
+                         patch('sys.argv', ['asset_ledger.py', 'sync-all', '--config', str(cfg_path),
+                                            '--state-dir', str(state_dir), '--share', str(self.share),
+                                            '--api-base', api]), \
+                         redirect_stdout(buf4):
+                        self.assertEqual(asset_ledger.main(), 1)
+                finally:
+                    os.umask(prev_umask)
+            self.assertEqual(json.loads(buf4.getvalue())['error'], 'worker_already_running')
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+
+class AssetPublishTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.share = self.root / 'share'
+        for name in ROOTS.values():
+            (self.share / name).mkdir(parents=True)
+        self.src = self.root / 'src'
+        (self.src / 'sub').mkdir(parents=True)
+        (self.src / 'sample.txt').write_bytes(b'hello world\n')
+        (self.src / 'sub' / 'meta.csv').write_bytes(b'id,val\n1,2\n')
+        self.meta_path = self.root / 'semantic.json'
+        self.meta = {
+            'title': 'Synthetic Published Corpus',
+            'version': '1.0.0',
+            'summary': 'Deterministic atomic publish fixture.',
+            'source': 'Synthetic Test Harness',
+            'license': 'CC0',
+            'quantity': '2 files',
+            'usage': 'Unit test only.',
+            'aliases': ['Synth-Pub'],
+        }
+        self.meta_path.write_text(json.dumps(self.meta), encoding='utf-8')
+        script = Path(__file__).resolve().parents[2] / 'skills/sounex-skill/scripts/asset_publish.py'
+        spec = importlib.util.spec_from_file_location('asset_publish_mod', script)
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+
+    def test_dry_run_publish_no_overwrite_version_upgrade_and_mcp_receipt(self):
+        # 1) --dry-run creates ZERO files and ZERO .staging-* dirs
+        dry = self.mod.publish('dataset', 'synth-pub', self.src, self.meta_path,
+                               share_root=self.share, request_ledger_sync=True, dry_run=True)
+        self.assertEqual(dry['status'], 'dry_run')
+        self.assertEqual(dry['files']['count'], 2)
+        self.assertEqual(list((self.share / 'datasets').iterdir()), [])
+
+        # 2) First atomic publish with --request-ledger-sync + mock loopback MCP
+        catalog_id = dry['catalog_id']
+        mcp_state = {'version': '1.0.0', 'state': 'synced'}
+
+        class McpHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length', '0'))
+                req = json.loads(self.rfile.read(length))
+                self.server.calls.append(req['params']['name'])
+                reply = {
+                    'jsonrpc': '2.0', 'id': req['id'],
+                    'result': {'structuredContent': {'status': 'ok', 'data': {'items': [{
+                        'id': catalog_id, 'kind': 'dataset', 'title': self.server.title,
+                        'version': mcp_state['version'],
+                        'ledger_sync': {'state': mcp_state['state'], 'version': mcp_state['version'],
+                                        'record_id': 'recpub1', 'verified_at': '2026-12-15T16:00:00+00:00'},
+                    }]}}},
+                }
+                raw = json.dumps(reply).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        mcp_srv = ThreadingHTTPServer(('127.0.0.1', 0), McpHandler)
+        mcp_srv.title = self.meta['title']
+        mcp_srv.calls = []
+        t = threading.Thread(target=mcp_srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            mcp_url = f'http://127.0.0.1:{mcp_srv.server_port}/mcp'
+            res = self.mod.publish('dataset', 'synth-pub', self.src, self.meta_path,
+                                   share_root=self.share, request_ledger_sync=True, verify_mcp=mcp_url)
+            self.assertEqual(res['status'], 'published')
+            self.assertEqual(res['files']['state'], 'published')
+            self.assertEqual(res['index']['state'], 'indexed')
+            self.assertEqual(res['ledger']['state'], 'synced')
+            self.assertEqual(res['ledger']['record_id'], 'recpub1')
+            self.assertEqual(mcp_srv.calls, ['asset_catalog'])
+            # Verify shared_assets.collect accepts the published manifest + signed aliases!
+            collected = collect(self.share)
+            self.assertEqual(len(collected['items']), 1)
+            self.assertTrue(collected['items'][0]['ledger_requested'])
+            self.assertEqual(collected['items'][0]['aliases'], ['Synth-Pub'])
+            # Verify manifest.jsonl has SHA-256 and exact byte sizes
+            mlines = [json.loads(line) for line in Path(res['files']['manifest']).read_text().splitlines()]
+            self.assertEqual([m['path'] for m in mlines], ['sample.txt', 'sub/meta.csv'])
+            self.assertTrue(all(len(m['sha256']) == 64 for m in mlines))
+
+            # 3) Re-publishing without --update-version MUST refuse overwrite
+            with self.assertRaises(FileExistsError):
+                self.mod.publish('dataset', 'synth-pub', self.src, self.meta_path, share_root=self.share)
+
+            # 4) --update-version with SAME version MUST refuse overwrite
+            with self.assertRaises(FileExistsError):
+                self.mod.publish('dataset', 'synth-pub', self.src, self.meta_path,
+                                 share_root=self.share, update_version=True)
+
+            # 5) --update-version with 1.1.0 preserves releases/1.0.0 and does NOT claim synced for stale MCP v1.0.0!
+            (self.src / 'sample.txt').write_bytes(b'updated v2\n')
+            meta2 = self.root / 'semantic-v2.json'
+            meta2.write_text(json.dumps({**self.meta, 'version': '1.1.0'}))
+            res2 = self.mod.publish('dataset', 'synth-pub', self.src, meta2,
+                                    share_root=self.share, update_version=True,
+                                    request_ledger_sync=True, verify_mcp=mcp_url)
+            self.assertEqual(res2['version'], '1.1.0')
+            self.assertEqual(res2['ledger']['state'], 'requested')
+            self.assertEqual((self.share / 'datasets/synth-pub/releases/1.0.0/payload/sample.txt').read_bytes(), b'hello world\n')
+            self.assertEqual((self.share / 'datasets/synth-pub/releases/1.1.0/payload/sample.txt').read_bytes(), b'updated v2\n')
+            # Zero leftover .staging-* dirs
+            self.assertFalse(any(p.name.startswith('.staging-') for p in (self.share / 'datasets').iterdir()))
+        finally:
+            mcp_srv.shutdown()
+            mcp_srv.server_close()
+            t.join(timeout=2)
+
+    def test_security_rejections_rollback_cleanup_and_bench_required_fields(self):
+        # Traversal slug rejected
+        with self.assertRaises(ValueError):
+            self.mod.publish('dataset', '../escape', self.src, self.meta_path, share_root=self.share)
+        # Non-loopback MCP rejected (SSRF guard)
+        with self.assertRaises(ValueError):
+            self.mod.publish('dataset', 'ok-slug', self.src, self.meta_path,
+                             share_root=self.share, verify_mcp='http://evil.example:8772/mcp', dry_run=True)
+        # Missing bench required fields (task/split/metric) rejected
+        with self.assertRaisesRegex(ValueError, 'task'):
+            self.mod.publish('bench', 'my-bench', self.src, self.meta_path, share_root=self.share)
+        # Symlink escape inside source rejected with zero staging leftover
+        outside = self.root / 'secret.txt'
+        outside.write_text('secret')
+        bad_src = self.root / 'bad-src'
+        bad_src.mkdir()
+        (bad_src / 'leak.txt').symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            self.mod.publish('dataset', 'bad-link', bad_src, self.meta_path, share_root=self.share)
+        self.assertEqual(list((self.share / 'datasets').iterdir()), [])
+
+        # Mid-copy failure rolls back and cleans up .staging-* completely
+        real_copy = self.mod._copy_with_sha256
+        calls = {'n': 0}
+
+        def failing_copy(s, d):
+            calls['n'] += 1
+            if calls['n'] == 2:
+                raise OSError('simulated disk full')
+            return real_copy(s, d)
+
+        with patch.object(self.mod, '_copy_with_sha256', side_effect=failing_copy), self.assertRaises(OSError):
+            self.mod.publish('dataset', 'rollback-ds', self.src, self.meta_path, share_root=self.share)
+        self.assertEqual(list((self.share / 'datasets').iterdir()), [])
+
+    def test_update_version_metadata_failure_rolls_back_release_and_mcp_strict_synced_proof(self):
+        # AP-08b: publish v1.0.0, then fail while committing sounex-asset.json during --update-version 1.1.0.
+        self.mod.publish('dataset', 'rollback-up', self.src, self.meta_path, share_root=self.share)
+        meta2 = self.root / 'semantic-up2.json'
+        meta2.write_text(json.dumps({**self.meta, 'version': '1.1.0'}))
+        real_write = self.mod._atomic_write_text
+
+        def fail_target_manifest(path, content, mode=0o644):
+            if Path(path) == self.share / 'datasets' / 'rollback-up' / 'sounex-asset.json':
+                raise OSError('simulated metadata commit error')
+            return real_write(path, content, mode)
+
+        with patch.object(self.mod, '_atomic_write_text', side_effect=fail_target_manifest), self.assertRaises(OSError):
+            self.mod.publish('dataset', 'rollback-up', self.src, meta2, share_root=self.share, update_version=True)
+        # Orphan releases/1.1.0 MUST be rolled back so retrying --update-version succeeds cleanly!
+        self.assertFalse((self.share / 'datasets' / 'rollback-up' / 'releases' / '1.1.0').exists())
+        retry_res = self.mod.publish('dataset', 'rollback-up', self.src, meta2, share_root=self.share, update_version=True)
+        self.assertEqual(retry_res['version'], '1.1.0')
+        self.assertTrue((self.share / 'datasets' / 'rollback-up' / 'releases' / '1.0.0').is_dir())
+        self.assertTrue((self.share / 'datasets' / 'rollback-up' / 'releases' / '1.1.0').is_dir())
+
+        # AP-11b & AP-11c: MCP item without ledger_sync.version on stale 1.0.0 OR missing verified_at must NEVER return synced!
+        catalog_id = retry_res['catalog_id']
+        scenarios = [
+            {'version': '1.0.0', 'ledger_sync': {'state': 'synced', 'record_id': 'rec1', 'verified_at': '2026-12-15T16:00:00Z'}},
+            {'version': '1.1.0', 'ledger_sync': {'state': 'synced', 'version': '1.1.0', 'record_id': 'rec1', 'verified_at': None}},
+        ]
+        idx = {'i': 0}
+
+        class StrictMcpHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                req = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+                cur = scenarios[idx['i']]
+                reply = {'jsonrpc': '2.0', 'id': req['id'], 'result': {'structuredContent': {'status': 'ok', 'data': {
+                    'items': [{'id': catalog_id, 'kind': 'dataset', 'title': self.server.title, **cur}],
+                }}}}
+                raw = json.dumps(reply).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), StrictMcpHandler)
+        srv.title = self.meta['title']
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            url = f'http://127.0.0.1:{srv.server_port}/mcp'
+            obs1 = self.mod.verify_mcp_catalog(url, 'dataset', 'rollback-up', self.meta['title'], '1.1.0', requested=True)
+            self.assertEqual(obs1['ledger']['state'], 'requested')
+            idx['i'] = 1
+            obs2 = self.mod.verify_mcp_catalog(url, 'dataset', 'rollback-up', self.meta['title'], '1.1.0', requested=True)
+            self.assertEqual(obs2['ledger']['state'], 'requested')
+            self.assertIsNone(obs2['ledger']['verified_at'])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            t.join(timeout=2)
+
 
 if __name__ == '__main__':
     unittest.main()

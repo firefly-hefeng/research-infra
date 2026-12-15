@@ -1,8 +1,10 @@
 {
   "base_token": "REPLACE_WITH_BASE_OBJ_TOKEN",
+  "auto_claim_unique_title": true,
   "tables": {
-    "dataset": {"table_id": "tbl9Ggk0cGF0Zlxz", "name_field": "数据名称"},
-    "model": {"table_id": "tblrgUauqxBr0Sb5", "name_field": "模型名称"}
+    "dataset": {"table_id": "tbl9Ggk0cGF0Zlxz", "name_field": "数据名称", "path_field": "存放位置或领取入口"},
+    "model": {"table_id": "tblrgUauqxBr0Sb5", "name_field": "模型名称", "path_field": "共享位置"},
+    "bench": {"table_id": "tblb9Clct6Rl6eP0", "name_field": "Bench 名称", "path_field": "共享位置"}
   },
   "bindings": {}
 }

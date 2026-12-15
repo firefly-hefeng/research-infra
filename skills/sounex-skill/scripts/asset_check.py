@@ -132,13 +132,19 @@ def check(root, kind, max_files=100000):
                               'stable_upload_completion', 'other_member_access', 'catalog_index'])
 
 
-def request_ledger(root, kind, result):
+def request_ledger(root, kind, result, share_root=None):
     """Mark a completed publication; never write credentials or an arbitrary record ID."""
     root = Path(root).absolute()
     expected = {'dataset': 'datasets', 'model': 'models', 'bench': 'bench'}[kind]
-    if (root.parent != Path('/data/share')/expected or not re.fullmatch(
+    if share_root is None:
+        base = Path('/data/share')
+    else:
+        if Path(share_root).is_symlink():
+            raise ValueError('share root must not be a symlink')
+        base = Path(share_root).absolute()
+    if (root.parent != base/expected or not re.fullmatch(
             r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', root.name) or result['issues']):
-        raise ValueError('ledger submission requires a checked, published /data/share/'+expected+'/<slug> directory')
+        raise ValueError('ledger submission requires a checked, published '+str(base/expected)+'/<slug> directory')
     target = root/'sounex-asset.json'
     raw = load_small(target, 32768)
     card = json.loads(raw, object_pairs_hook=unique)
@@ -184,13 +190,15 @@ def main():
     p.add_argument('--max-files', type=int, default=100000)
     p.add_argument('--request-ledger-sync', action='store_true',
                    help='发布、许可及传输核验完成后请求平台更新飞书台账；仅接受正式公库路径')
+    p.add_argument('--share-root', type=Path, default=None,
+                   help='可选共享库根目录（默认 /data/share，供本地隔离沙盒验证）')
     a = p.parse_args()
     if a.max_files <= 0:
         p.error('--max-files must be positive')
     try:
         result = check(a.root, a.kind, a.max_files)
         if a.request_ledger_sync:
-            result['ledger_sync'] = request_ledger(a.root, a.kind, result)
+            result['ledger_sync'] = request_ledger(a.root, a.kind, result, share_root=a.share_root)
     except (OSError, ValueError, TypeError) as exc:
         p.exit(2, str(exc)+'\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))

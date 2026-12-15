@@ -778,13 +778,127 @@ def write_json(path, data):
         tmp.unlink(missing_ok=True)
 
 
+def _healthy_snapshot_complete_count(path, configured_kinds):
+    try:
+        prev = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return -1
+    if not isinstance(prev, dict) or prev.get("schema") != "sounex.ledger-snapshot.v1":
+        return -1
+    tables = prev.get("tables")
+    if not isinstance(tables, list):
+        return -1
+    return sum(
+        1 for t in tables
+        if isinstance(t, dict) and t.get("kind") in configured_kinds and t.get("status") == "complete"
+    )
+
+
+def publish_ledger_snapshot(snap, output_path, configured_kinds):
+    """Atomically write snapshot_out without degrading a healthier previous snapshot on partial/full outage."""
+    complete_count = sum(
+        1 for t in snap["tables"] if t["kind"] in configured_kinds and t["status"] == "complete"
+    )
+    prev_complete = _healthy_snapshot_complete_count(output_path, configured_kinds)
+    if complete_count == len(configured_kinds):
+        write_json(output_path, snap)
+        return dict(written=True, retained_previous=False, complete_tables=complete_count)
+    if prev_complete >= max(complete_count, 1):
+        return dict(written=False, retained_previous=True, complete_tables=complete_count)
+    if complete_count > 0 or not output_path.exists():
+        write_json(output_path, snap)
+        return dict(written=True, retained_previous=False, complete_tables=complete_count)
+    return dict(written=False, retained_previous=False, complete_tables=complete_count)
+
+
+def sync_all(config, state_dir, share, *, snapshot_out=None, shared_out=None, reconcile_config=None, api_base=None):
+    """Deterministic single-lock pipeline: collect -> push Feishu -> pull 3-table snapshot -> optional reconcile."""
+    configured = set(config["tables"])
+    snap_path = Path(snapshot_out) if snapshot_out is not None else (Path(state_dir) / "snapshot.json")
+    with locked(Path(state_dir)):
+        queue = Queue(Path(state_dir) / "outbox.sqlite3", config)
+        try:
+            shared_snap = collect(Path(share))
+            if shared_out is not None:
+                write_json(Path(shared_out), shared_snap)
+            enqueued = queue.enqueue(shared_snap)
+            active = {
+                "sounex:" + row["kind"] + ":" + row["location"].rsplit("/", 1)[-1]
+                for row in shared_snap["items"]
+                if row.get("ledger_requested")
+            }
+            try:
+                client = Feishu(config, api_base=api_base)
+            except LedgerError as exc:
+                status = queue.receipts()
+                status["worker_error"] = exc.code
+                write_json(Path(state_dir) / "status.json", status)
+                raise
+            worker_error = None
+            try:
+                check_access(client, config)
+                queue.run(client, active_assets=active)
+            except LedgerError as exc:
+                worker_error = exc.code
+            receipts = queue.receipts()
+            if worker_error is not None:
+                receipts["worker_error"] = worker_error
+            write_json(Path(state_dir) / "status.json", receipts)
+
+            ledger_snap = fetch_ledger_snapshot(client, config)
+            snap_pub = publish_ledger_snapshot(ledger_snap, snap_path, configured)
+        finally:
+            queue.db.close()
+
+    reconcile_result = None
+    if reconcile_config is not None:
+        import resource_reconcile
+        rcfg = resource_reconcile.read(reconcile_config)
+        if not isinstance(rcfg, dict):
+            raise ValueError("Invalid reconcile configuration")
+        reconcile_result = resource_reconcile.run(rcfg)
+
+    items = receipts["items"]
+    synced_count = sum(1 for row in items if row["state"] == "synced")
+    unsynced_count = len(items) - synced_count
+    push_ok = worker_error is None and unsynced_count == 0
+    snap_ok = snap_pub["complete_tables"] == len(configured)
+    reconcile_ok = reconcile_result is None or reconcile_result.get("status") in ("complete", "disabled")
+    all_ok = push_ok and snap_ok and reconcile_ok
+    summary = {
+        "schema": "sounex.ledger-sync-all.v1",
+        "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "status": "ok" if all_ok else "partial",
+        "push": {
+            "enqueued": enqueued,
+            "total_items": len(items),
+            "synced_items": synced_count,
+            "unsynced_items": unsynced_count,
+            "worker_error": worker_error,
+        },
+        "snapshot": {
+            "path": str(snap_path),
+            "written": snap_pub["written"],
+            "retained_previous": snap_pub["retained_previous"],
+            "configured_tables": len(configured),
+            "complete_tables": snap_pub["complete_tables"],
+            "tables": {t["kind"]: t["status"] for t in ledger_snap["tables"]},
+        },
+        "reconcile": reconcile_result,
+    }
+    return summary, (0 if all_ok else 2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "run", "status", "snapshot", "unbind"))
+    parser.add_argument("command", choices=("check", "run", "status", "snapshot", "unbind", "sync-all"))
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, default=Path("/var/lib/research-data-center/state/asset-ledger"))
     parser.add_argument("--share", type=Path, default=Path("/data/share"))
     parser.add_argument("--out", "--output", dest="out", type=Path)
+    parser.add_argument("--snapshot-out", type=Path)
+    parser.add_argument("--shared-out", type=Path)
+    parser.add_argument("--reconcile-config", type=Path)
     parser.add_argument("--asset")
     parser.add_argument("--record-id")
     parser.add_argument("--api-base")
@@ -800,11 +914,25 @@ def main():
             client = Feishu(config, api_base=api_base)
             snap = fetch_ledger_snapshot(client, config)
             configured = set(config["tables"])
-            complete_count = sum(1 for t in snap["tables"] if t["kind"] in configured and t["status"] == "complete")
-            if args.out is not None and (complete_count > 0 or not args.out.exists()):
-                write_json(args.out, snap)
+            if args.out is not None:
+                snap_pub = publish_ledger_snapshot(snap, args.out, configured)
+                complete_count = snap_pub["complete_tables"]
+            else:
+                complete_count = sum(1 for t in snap["tables"] if t["kind"] in configured and t["status"] == "complete")
             print(canonical(snap))
             return 0 if complete_count == len(configured) else 2
+        if args.command == "sync-all":
+            summary, code = sync_all(
+                config,
+                args.state_dir,
+                args.share,
+                snapshot_out=args.snapshot_out or args.out,
+                shared_out=args.shared_out,
+                reconcile_config=args.reconcile_config,
+                api_base=api_base,
+            )
+            print(canonical(summary))
+            return code
         with locked(args.state_dir):
             queue = Queue(args.state_dir / "outbox.sqlite3", config)
             try:

@@ -183,6 +183,8 @@ def generate(cfg, evidence):
               '可以只提交一个 description 字段；不要为了填满字段制造信息。')
     # Old prose is shown to the reviewer, not sent as factual evidence to the model.
     model_input = {k: evidence[k] for k in ('card_id', 'resource_type', 'title', 'sources', 'instruction')}
+    if evidence.get('physical_facts'):
+        model_input['physical_facts'] = evidence['physical_facts']
     messages = [dict(role='system', content=system), dict(role='user', content=dump(model_input))]
     if provider.get('mode', 'api') == 'api':
         bundled = Path(__file__).with_name('resource_model_api.py')

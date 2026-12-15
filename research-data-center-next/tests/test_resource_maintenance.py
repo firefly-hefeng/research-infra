@@ -111,6 +111,25 @@ class CardMaintenanceTests(unittest.TestCase):
                 prepare(self.item, self.overrides, self.root, [name])
         self.assertNotIn(str(self.root), json.dumps(result))
 
+    def test_prepare_preextracts_deterministic_physical_facts_without_leaking_host_path(self):
+        (self.root / 'sounex-asset.json').write_text(json.dumps({
+            'schema': 'sounex.asset.v1', 'kind': 'dataset', 'visibility': 'lab',
+            'title': 'Demo', 'version': '1.2.0', 'quantity': '2 files',
+            'source': 'Synthetic', 'license': 'CC0', 'usage': 'Test', 'summary': 'Demo',
+        }))
+        rel = self.root / 'releases' / '1.2.0'
+        rel.mkdir(parents=True)
+        (rel / 'manifest.jsonl').write_text(
+            '{"path":"a.wav","bytes":100}\n{"path":"b.wav","bytes":250}\n',
+            encoding='utf-8',
+        )
+        ev = prepare(self.item, self.overrides, self.root, ['config.json'])
+        facts = ev['physical_facts']
+        self.assertEqual(facts['declared_manifest']['version'], '1.2.0')
+        self.assertEqual(facts['declared_manifest']['license'], 'CC0')
+        self.assertEqual(facts['release_manifest'], {'version': '1.2.0', 'files': 2, 'logical_bytes': 350})
+        self.assertNotIn(str(self.root), json.dumps(ev))
+
     def test_output_is_new_and_private(self):
         output = self.root / 'draft.json'
         write_new(output, {'draft': True})
