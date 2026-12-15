@@ -26,9 +26,22 @@ KEY_FIELD, INFO_FIELD = "平台资产ID", "平台入库信息"
 RECORD = re.compile(r"rec[A-Za-z0-9]+\Z")
 INVISIBLE_CHARS = re.compile(r"[\u200b-\u200d\u2060\ufeff]")
 RECORD_NOT_FOUND_CODES = frozenset({"1254043", "1254004", "http_404", "record_not_found"})
-PATH_FIELDS = ("共享目录", "存储路径", "服务器路径", "本地路径", "目录路径", "路径", "存放位置", "path", "location")
+PATH_FIELDS = (
+    "共享目录", "共享位置", "存放位置或领取入口", "实际存放地址",
+    "存储路径", "服务器路径", "本地路径", "目录路径", "路径", "存放位置",
+    "path", "location",
+)
 VERSION_FIELDS = ("固定版本", "版本号", "版本", "version")
 NODE_FIELDS = ("服务器节点", "节点", "node")
+_PATH_TOKEN = r"[^\s\u3000-\u303f\uff00-\uffef\u4e00-\u9fff;,)\]}\"'<>`\\]+"
+_PATH_LEFT = r"(?:^|[\s：:（(\[【,;，；、])"
+_SHARE_PATH_RE = re.compile(_PATH_LEFT + r"(?P<path>/data/share(?:/" + _PATH_TOKEN + r")?)")
+_NODE_PATH_RE = re.compile(
+    _PATH_LEFT
+    + r"(?:\[(?P<md_host>[^\]\s]+)\]\(https?://[^)\s]+\)|(?P<raw_host>[A-Za-z0-9._-]+))"
+    + r"\s*:\s*(?P<path>/" + _PATH_TOKEN + r")"
+)
+_SHARE_CONTAINER_ROOTS = frozenset({"/data/share", "/data/share/datasets", "/data/share/models", "/data/share/bench"})
 FIELD_OWNERSHIP = {
     "disk_authoritative": [KEY_FIELD, INFO_FIELD, "location", "version"],
     "feishu_human_authoritative": "all_non_machine_columns_including_human_edited_title",
@@ -282,6 +295,13 @@ def load_config(path):
         config["api_base"] = validate_api_base(config["api_base"])
     if config.get("auto_claim_unique_title") is not None and not isinstance(config["auto_claim_unique_title"], bool):
         raise ValueError("Invalid auto_claim_unique_title flag")
+    node_hosts = config.get("node_hosts")
+    if node_hosts is not None:
+        if not isinstance(node_hosts, dict) or any(
+            not isinstance(k, str) or not k.strip() or v not in ("101", "47")
+            for k, v in node_hosts.items()
+        ):
+            raise ValueError("Invalid node_hosts configuration")
     return config
 
 
@@ -592,30 +612,80 @@ def _first_field(cleaned, preferred, fallbacks):
     return None
 
 
-def _parse_snapshot_path(raw_path, explicit_node=None):
-    text = raw_path.strip() if isinstance(raw_path, str) else ""
-    node = explicit_node.strip() if isinstance(explicit_node, str) and explicit_node.strip() else None
+def _resolve_node_host(host, node_hosts=None):
+    if not isinstance(host, str):
+        return None
+    cleaned = host.strip()
+    if cleaned in ("share", "101", "47"):
+        return cleaned
+    if isinstance(node_hosts, dict) and cleaned in node_hosts and node_hosts[cleaned] in ("101", "47"):
+        return node_hosts[cleaned]
+    parts = cleaned.split(".")
+    if len(parts) == 4 and parts[0] in ("101", "47") and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+        return parts[0]
+    return None
+
+
+def _clean_extracted_path(candidate):
+    if candidate.endswith(".") and not candidate.endswith(".."):
+        candidate = candidate.rstrip(".")
+    if not candidate.startswith("/") or "\\" in candidate or any(ord(c) < 32 for c in candidate):
+        return None
+    if ".." in PurePosixPath(candidate).parts:
+        return None
+    return str(PurePosixPath(candidate))
+
+
+def _parse_snapshot_path(raw_path, explicit_node=None, *, node_hosts=None):
+    text = _strip_invisibles(raw_path).strip() if isinstance(raw_path, str) else ""
+    node = _strip_invisibles(explicit_node).strip() if isinstance(explicit_node, str) and explicit_node.strip() else None
     if not text:
         return None, node
-    match = re.fullmatch(r"(share|101|47)\s*:\s*(/.*)", text)
-    if match:
-        prefix_node, body = match.group(1), match.group(2).strip()
-        if "\\" not in body and ".." not in PurePosixPath(body).parts and not any(ord(c) < 32 for c in body):
-            norm = str(PurePosixPath(body))
-            if norm == "/data/share" or norm.startswith("/data/share/"):
-                return norm, "share"
-            if not node or node == prefix_node:
-                return norm, prefix_node
-        return text, node
-    if text.startswith("/") and "\\" not in text and ".." not in PurePosixPath(text).parts and not any(ord(c) < 32 for c in text):
-        norm = str(PurePosixPath(text))
+    # 1. Exact/single-line absolute path (including traversal check)
+    if "\n" not in text and text.startswith("/") and not any(ch.isspace() for ch in text):
+        if "\\" not in text and ".." not in PurePosixPath(text).parts and not any(ord(c) < 32 for c in text):
+            if not re.search(r"[\u3000-\u303f\uff00-\uffef\u4e00-\u9fff;,)\]}\"'<>`]", text):
+                norm = str(PurePosixPath(text))
+                if norm == "/data/share" or norm.startswith("/data/share/"):
+                    return norm, "share"
+                return norm, node
+        if ".." in PurePosixPath(text).parts:
+            return text, node
+    # 2. Embedded /data/share/... path inside multiline or Chinese prose (prefer specific asset over container root)
+    share_candidates = []
+    for match in _SHARE_PATH_RE.finditer(text):
+        raw_cand = match.group("path")
+        if ".." in PurePosixPath(raw_cand).parts:
+            return text, node
+        norm = _clean_extracted_path(raw_cand)
+        if norm and (norm == "/data/share" or norm.startswith("/data/share/")):
+            share_candidates.append(norm)
+    if share_candidates:
+        specific = next((p for p in share_candidates if p not in _SHARE_CONTAINER_ROOTS), None)
+        return (specific or share_candidates[0]), "share"
+    # 3. Node / IP / Markdown-link prefixed paths (share:, 101:, 47:, 101.x.x.x:, 47.x.x.x:, [47.x.x.x](http://...):, or node_hosts)
+    for match in _NODE_PATH_RE.finditer(text):
+        host = match.group("md_host") or match.group("raw_host")
+        resolved = _resolve_node_host(host, node_hosts)
+        if not resolved:
+            continue
+        raw_cand = match.group("path")
+        if ".." in PurePosixPath(raw_cand).parts:
+            return text, node
+        norm = _clean_extracted_path(raw_cand)
+        if not norm:
+            continue
         if norm == "/data/share" or norm.startswith("/data/share/"):
             return norm, "share"
-        return norm, node
+        if resolved in ("101", "47"):
+            if node and node != resolved:
+                return text, node
+            return norm, resolved
+    # 4. Non-standard / external / Chinese prose: preserve verbatim so reconcile flags unmapped_ledger honestly
     return text, node
 
 
-def extract_snapshot_record(row, table_cfg):
+def extract_snapshot_record(row, table_cfg, *, node_hosts=None):
     if not isinstance(row, dict):
         raise LedgerError("invalid_response", uncertain=True)
     record_id = row.get("record_id")
@@ -640,7 +710,7 @@ def extract_snapshot_record(row, table_cfg):
     raw_node = _first_field(cleaned, table_cfg.get("node_field"), NODE_FIELDS)
     if isinstance(raw_node, str):
         raw_node = _strip_invisibles(raw_node).strip()
-    path, node = _parse_snapshot_path(raw_path, raw_node)
+    path, node = _parse_snapshot_path(raw_path, raw_node, node_hosts=node_hosts)
     human_fields = {k: v for k, v in cleaned.items() if k not in (KEY_FIELD, INFO_FIELD) and v}
     record = {"record_id": record_id}
     if title:
@@ -672,8 +742,9 @@ def fetch_ledger_snapshot(client, config, *, observed_at=None):
         try:
             raw_rows = client.list_records(table_id)
             deduped = {}
+            node_hosts = config.get("node_hosts")
             for raw in raw_rows:
-                rec = extract_snapshot_record(raw, table_cfg)
+                rec = extract_snapshot_record(raw, table_cfg, node_hosts=node_hosts)
                 if rec is not None:
                     deduped[rec["record_id"]] = rec
             tables.append(dict(kind=kind, table_id=table_id, observed_at=when, status="complete",

@@ -529,6 +529,116 @@ class LedgerTests(LedgerFixture):
         self.assertEqual(fixture_card['ledger_entry']['record_id'], 'rec1')
         self.assertNotIn('recpending', {i['id'] for i in payload['items']})
 
+    def test_snapshot_default_path_columns_and_human_prose_node_extraction(self):
+        cfg = {
+            'base_token': 'basetest',
+            'tables': {
+                'dataset': {'table_id': 'tblds', 'name_field': '数据名称'},
+                'model': {'table_id': 'tblmd', 'name_field': '模型名称'},
+                'bench': {'table_id': 'tblbn', 'name_field': 'Bench 名称'},
+            },
+            'node_hosts': {'compute-box.local': '47'},
+            'bindings': {},
+        }
+        client = FakeFeishu()
+        client.table_rows = {
+            'tblds': {
+                # 1) Default '存放位置或领取入口' with multiline Chinese header + file subpath
+                'recml': dict(record_id='recml', fields={
+                    '数据名称': 'Synth-Multiline',
+                    '存放位置或领取入口': '实际存放地址\n/data/share/datasets/synth-a/archive_v1.zip\n来源：https://example.org/a',
+                }),
+                # 2) Chinese punctuation truncation (。 and （) + cold-path note after primary /data/share
+                'reczh': dict(record_id='reczh', fields={
+                    '数据名称': 'Synth-CN-Punct',
+                    '实际存放地址': '/data/share/datasets/synth-b/releases/v1/payload。对象存储入口。\n冷盘：/data/share_cold/public/synth-b',
+                }),
+                # 3) Feishu Markdown-linked IPv4 node prefix + semicolon Chinese comment (RFC 5737 test IP)
+                'recmdip': dict(record_id='recmdip', fields={
+                    '数据名称': 'Synth-Md-IP',
+                    '存放位置或领取入口': '[47.0.2.10](http://47.0.2.10):/data/users/member1/synth-c；备注：私有待验收',
+                }),
+                # 4) Plain IPv4 prefix + custom node_hosts alias
+                'recplainip': dict(record_id='recplainip', fields={
+                    '数据名称': 'Synth-Plain-IP',
+                    '存放位置或领取入口': '101.0.2.20:/data/users/member2/synth-d；官方：https://example.org/d',
+                }),
+                'rechost': dict(record_id='rechost', fields={
+                    '数据名称': 'Synth-Host-Alias',
+                    '存放位置或领取入口': 'compute-box.local:/data/users/member3/synth-e（临时）',
+                }),
+                # 5) External / non-company paths, URLs with /data/share substring, Chinese notes -> unmapped_ledger
+                'recext1': dict(record_id='recext1', fields={
+                    '数据名称': 'Synth-External-Projects',
+                    '存放位置或领取入口': '外机：/projects/ext-lab/raw/corpus',
+                }),
+                'recext2': dict(record_id='recext2', fields={
+                    '数据名称': 'Synth-External-Mnt',
+                    '存放位置或领取入口': '/mnt/hd/external_backup/speech_v1',
+                }),
+                'recurl': dict(record_id='recurl', fields={
+                    '数据名称': 'Synth-URL-Only',
+                    '存放位置或领取入口': '官方链接：https://example.org/data/share/datasets/not-a-local-path',
+                }),
+                'recprose': dict(record_id='recprose', fields={
+                    '数据名称': 'Synth-Not-Acquired',
+                    '存放位置或领取入口': '未取得。无存放位置',
+                }),
+                'rectrav': dict(record_id='rectrav', fields={
+                    '数据名称': 'Synth-Traversal',
+                    '存放位置或领取入口': '实际存放地址\n/data/share/datasets/../secret',
+                }),
+            },
+            'tblmd': {
+                'recmodelok': dict(record_id='recmodelok', fields={
+                    '模型名称': 'Synth-Model-1',
+                    '共享位置': '/data/share/models/synth-encoder/releases/r1',
+                }),
+                'recmodelno': dict(record_id='recmodelno', fields={
+                    '模型名称': 'Synth-Model-CacheOnly',
+                    '共享位置': '仅有缓存元数据，无可用权重入口。',
+                }),
+            },
+            'tblbn': {
+                # Multiple /data/share entries -> picks first fixed reproducible entry and trims trailing slash
+                'recbench': dict(record_id='recbench', fields={
+                    'Bench 名称': 'Synth-Bench',
+                    '共享位置': '固定复现入口 /data/share/bench/synth-bench/1.6.3/ 。当前版本快捷入口 /data/share/bench/synth-bench/current/ 。',
+                }),
+                'recbenchblank': dict(record_id='recbenchblank', fields={}),
+            },
+        }
+        as_of = '2026-12-15T16:00:00+00:00'
+        snap = fetch_ledger_snapshot(client, cfg, observed_at=as_of)
+        by_kind = {t['kind']: {r['record_id']: r for r in t['records']} for t in snap['tables']}
+
+        self.assertEqual((by_kind['dataset']['recml']['path'], by_kind['dataset']['recml']['node']),
+                         ('/data/share/datasets/synth-a/archive_v1.zip', 'share'))
+        self.assertEqual((by_kind['dataset']['reczh']['path'], by_kind['dataset']['reczh']['node']),
+                         ('/data/share/datasets/synth-b/releases/v1/payload', 'share'))
+        self.assertEqual((by_kind['dataset']['recmdip']['path'], by_kind['dataset']['recmdip']['node']),
+                         ('/data/users/member1/synth-c', '47'))
+        self.assertEqual((by_kind['dataset']['recplainip']['path'], by_kind['dataset']['recplainip']['node']),
+                         ('/data/users/member2/synth-d', '101'))
+        self.assertEqual((by_kind['dataset']['rechost']['path'], by_kind['dataset']['rechost']['node']),
+                         ('/data/users/member3/synth-e', '47'))
+        self.assertEqual((by_kind['model']['recmodelok']['path'], by_kind['model']['recmodelok']['node']),
+                         ('/data/share/models/synth-encoder/releases/r1', 'share'))
+        self.assertEqual((by_kind['bench']['recbench']['path'], by_kind['bench']['recbench']['node']),
+                         ('/data/share/bench/synth-bench/1.6.3', 'share'))
+        self.assertNotIn('recbenchblank', by_kind['bench'])
+
+        # URL containing '/data/share/...' and external paths must NOT be misparsed as share or 101/47.
+        for rid in ('recext1', 'recext2', 'recurl', 'recprose', 'rectrav'):
+            self.assertIsNone(by_kind['dataset'][rid].get('node'))
+
+        # Reconcile runs cleanly with 0 crashes and classifies every external/prose/traversal row as unmapped_ledger.
+        inv = {'assets': [], 'coverage': [], 'gaps': [], 'member_candidates': []}
+        report = reconcile(inv, snap, as_of=as_of, max_age_hours=36)
+        unmapped_ids = {(f.get('record') or {}).get('record_id')
+                        for f in report['findings'] if f['code'] == 'unmapped_ledger'}
+        self.assertEqual(unmapped_ids, {'recext1', 'recext2', 'recurl', 'recprose', 'rectrav', 'recmodelno'})
+
     def test_snapshot_partial_failure_honesty_and_cli_unbind_and_ssrf_guard(self):
         # SSRF guard: reject non-Feishu remote URLs while allowing loopback and official Feishu API.
         for bad in ('http://evil.example', 'https://evil.example/open-apis', 'http://169.254.169.254:80',
