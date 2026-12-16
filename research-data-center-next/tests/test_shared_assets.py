@@ -216,3 +216,10 @@ class SharedAssetTests(unittest.TestCase):
                 validated_owner({"owner": "   "})
             with self.assertRaises(ValueError):
                 validated_storage_tier({"storage_tier": "archive"})
+
+            # D3-01: symlinked hot share root MUST be rejected just like cold share root
+            hot_link = Path(t) / "hot-link"
+            hot_link.symlink_to(base)
+            linked_snap = collect(hot_link)
+            self.assertEqual(linked_snap["items"], [])
+            self.assertEqual(linked_snap["rejected"], {k: 1 for k in ROOTS})

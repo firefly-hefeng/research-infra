@@ -213,7 +213,12 @@ def _collect_tier(base_dir, tier, rows, rejected, *, optional_roots=False):
 def collect(share, cold_share=None):
     rows, rejected = [], {kind: 0 for kind in ROOTS}
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    _collect_tier(Path(share), "hot", rows, rejected, optional_roots=False)
+    share_path = Path(share)
+    if share_path.is_symlink():
+        for kind in ROOTS:
+            rejected[kind] += 1
+    else:
+        _collect_tier(share_path, "hot", rows, rejected, optional_roots=False)
     if cold_share is not None:
         cold_path = Path(cold_share)
         if cold_path.exists() and not cold_path.is_symlink():

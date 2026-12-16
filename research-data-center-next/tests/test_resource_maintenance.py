@@ -495,6 +495,37 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(len(dups_after), 2)
         self.assertTrue(all(f['status'] == 'resolved' and f['observation'] == 'no_longer_observed' for f in dups_after))
 
+    def test_empty_complete_dir_flags_missing_readme_and_unknown_never_resolves(self):
+        # D3-08: complete full scan on empty directory sets has_readme=False (not archive_only),
+        # and an unknown has_readme=None in a later run must keep prior missing_readme open/not_rechecked.
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work)
+            (state / 'snapshots').mkdir()
+            (state / 'heads').mkdir()
+            (state / 'settings.json').write_text(json.dumps({'roots': [
+                dict(id='hot-ds', path='/data/share/datasets', node='101'),
+            ]}))
+            (state / 'heads/hot-ds.json').write_text(json.dumps({
+                '': dict(status='complete', observed_at=WHEN, database='hot.sqlite3'),
+            }))
+            with sqlite3.connect(state / 'snapshots/hot.sqlite3') as db:
+                db.execute('CREATE TABLE entries (key TEXT, parent TEXT, kind TEXT, name TEXT, data TEXT)')
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('empty-dir'), json.dumps(''), 'directory', 'empty-dir',
+                    json.dumps(dict(relative='empty-dir', name='empty-dir', kind='directory', status='complete')),
+                ))
+            inv = storage_inventory(state, as_of=ASOF, max_age_hours=36)
+            self.assertIs(inv['assets'][0]['has_readme'], False)
+            self.assertNotIn('archive_only', inv['assets'][0])
+            r1 = reconcile(inv, tables([]), as_of=ASOF)
+            self.assertIn('missing_readme', {f['code'] for f in r1['findings']})
+            self.assertNotIn('archive_only', {f['code'] for f in r1['findings']})
+            # Simulate a subsequent run where has_readme is unknown (omitted) -> must stay open / not_rechecked!
+            inv['assets'][0].pop('has_readme')
+            r2 = reconcile(inv, tables([]), previous=r1, as_of=ASOF)
+            mr = next(f for f in r2['findings'] if f['code'] == 'missing_readme')
+            self.assertEqual((mr['status'], mr['observation']), ('open', 'not_rechecked'))
+
 
 if __name__ == '__main__':
     unittest.main()

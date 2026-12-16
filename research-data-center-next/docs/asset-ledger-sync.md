@@ -12,7 +12,7 @@ python3 /data/share/tools/sounex-skill/current/scripts/asset_publish.py \
   --owner <负责人> --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync
 ```
 
-如将已发布热盘资源迁至冷盘 `/data/share_cold`，使用 `--move-to-cold --owner <负责人> --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync`，脚本会先在冷盘暂存并校验签名，再原子切换并即时更新飞书台账，任何环节失败自动回滚不丢数据。如仅复核已有目录，可继续运行：
+如将已发布热盘资源迁至冷盘 `/data/share_cold`，使用 `--move-to-cold --owner <负责人> --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync`，脚本会先在冷盘暂存、重读校验全部载荷 SHA-256 并完成签名，再原子切换热盘备份；磁盘冷迁阶段任何环节失败均自动回滚且保留热盘原件。若磁盘冷迁已成功完成，但随后的飞书 HTTP 同步失败（返回 `status="partial", ledger.state="sync_failed"`），已核验的冷盘文件会保留而不回退删除，只需对冷盘补推 `asset_publish.py --kind <类型> --slug <资源ID> --storage-tier cold --owner <负责人> --update-meta --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync`（或待后台 `sync-all --cold-share /data/share_cold`）即可在原 `record_id` 上恢复一致。如仅复核已有目录，可继续运行：
 
 ```sh
 python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
@@ -52,7 +52,7 @@ python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
 2. 按 `deploy/asset-ledger.example.json` 创建 `/etc/research-asset-ledger.json`，填写实际 Base token、表 ID、名称主列和显式 bindings。数据表为 `tbl9Ggk0cGF0Zlxz`，模型表为 `tblrgUauqxBr0Sb5`。Bench 可追加 `bench: {table_id: "tblb9Clct6Rl6eP0", name_field: "实际名称主列"}`，先核对字段。配置由 root 拥有、组 rmp 可读，建议 0640；不得由普通成员修改。
 3. 创建 root 拥有、0600 的 `/etc/research-asset-ledger.env`，只包含 `RMP_FEISHU_APP_ID` 和 `RMP_FEISHU_APP_SECRET`。systemd 读取并传给服务进程。不得把密钥写进 Skill、共享目录、Git 或用户 MCP。服务沿用现有 rmp 平台账号，其他成员使用各自 Linux 账号；共享 rmp 登录的人与平台具有相同 OS 身份，无法靠这个服务隔离权限。
 4. 建立 `/var/lib/research-data-center/state/asset-ledger`，属主 rmp、权限 0700。其中 SQLite 保存待办与原记录映射，`status.json` 是只读回执；门户同账号读取并按可见资源投影，不向普通成员输出整份内部队列。
-5. 安装 `deploy/research-asset-ledger.service` 和 `.timer`，先做下面的人工核验，再 `systemctl enable --now research-asset-ledger.timer`。队列中每个任务失败后退避 1–60 分钟；同一资源的后续版本等待前序任务确定，不阻塞其他资源。
+5. 安装 `deploy/research-shared-assets.service`（已含 `--cold-share /data/share_cold`，确保热/冷双层资产均进入门户目录）、`deploy/research-data-center.service`（已通过可选 `EnvironmentFile=-/etc/research-asset-ledger.env`、`--asset-ledger-config`、`--asset-ledger-state-dir`、`--cold-share-root` 及 `ReadWritePaths` 接通本机 `POST /internal/asset-ledger/sync`，未部署配置时门户仍正常启动并返回 `503 ledger_sync_not_configured`）以及 `deploy/research-asset-ledger.service` 和 `.timer`，先做下面的人工核验，再 `systemctl enable --now research-asset-ledger.timer`。队列中每个任务失败后退避 1–60 分钟；同一资源的后续版本等待前序任务确定，不阻塞其他资源。
 6. 部署本次 `resource_library.py`、`server.py` 和 `tools/platform_mcp.py` 改动后，目录 API 与只读 MCP 才能展示回执。部署新的 Skill 包后，成员才能使用新增参数。按维护约定备份并核对正在运行的版本，不能用旧 checkout 全量覆盖现网。
 
 权限检查（通过 systemd 同一环境执行）：

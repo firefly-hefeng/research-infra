@@ -36,7 +36,7 @@ python3 <包目录>/scripts/asset_publish.py \
   --kind dataset --slug <资源ID> --owner <新负责人> --update-meta \
   --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync
 
-# 5. 将已发布热盘资源安全迁至冷盘（/data/share_cold），更新元数据与 README 并即时同步台账（失败自动回滚）
+# 5. 将已发布热盘资源安全迁至冷盘（/data/share_cold），校验 SHA-256、更新元数据与 README 并即时同步台账（磁盘迁移阶段失败自动回滚）
 python3 <包目录>/scripts/asset_publish.py \
   --kind dataset --slug <资源ID> --owner <负责人> --move-to-cold \
   --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync
@@ -51,4 +51,4 @@ python3 <包目录>/scripts/asset_publish.py \
 
 - 只有本版回执 `ledger.state == "synced"` 且带真实 `record_id` 与 `verified_at`，才可汇报文件与台账均已完成。
 - 同步写入飞书时会自动记录负责人（写进 `平台入库信息`，且仅在飞书目标负责人列当前为空时安全补填，绝不覆盖人工已填列）；同表若存在唯一规范化同名且 `平台资产ID` 为空的人工申请行，会自动认领并保留人工列；若存在多条重名行或冲突 ID，则阻断交由管理员核对绑定，不自行另造记录。
-- 若本机同步服务不可达、权限不足、网络故障或结果不明，脚本诚实返回 `status="partial"`、`files.state="published"`、`ledger.state="sync_failed"` 及安全错误码；严禁假装 `synced`。现存路径、受限载荷与他人的产物不移动、不覆盖、不扩权。
+- 若本机同步服务不可达、权限不足、网络故障或结果不明，脚本诚实返回 `status="partial"`、`files.state="published"`、`ledger.state="sync_failed"` 及安全错误码；严禁假装 `synced`。磁盘落盘或冷迁成功但 HTTP 同步失败时，已核验文件保持不动，按原 `kind`/`slug`/`owner` 补跑 `--update-meta`（冷盘另加 `--storage-tier cold`）带 `--sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync` 即可在原记录上恢复一致。现存路径、受限载荷与他人的产物不移动、不覆盖、不扩权。

@@ -246,11 +246,16 @@ def _extract_safe_http_error(exc):
     return f'http_{exc.code}'
 
 
-def sync_ledger_now(sync_url, kind, slug, *, storage_tier='hot', owner=None):
+def sync_ledger_now(sync_url, kind, slug, *, storage_tier='hot', owner=None,
+                    expected_version=None, metadata_sha256=None):
     url = _validate_loopback_sync_url(sync_url)
     payload = {'kind': kind, 'slug': slug, 'storage_tier': storage_tier}
     if owner:
         payload['owner'] = owner
+    if expected_version is not None:
+        payload['expected_version'] = expected_version
+    if metadata_sha256 is not None:
+        payload['metadata_sha256'] = metadata_sha256
     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     req = Request(url, data=body, headers={
         'Content-Type': 'application/json',
@@ -267,6 +272,10 @@ def sync_ledger_now(sync_url, kind, slug, *, storage_tier='hot', owner=None):
         rec_id = data.get('record_id') if isinstance(data.get('record_id'), str) and data['record_id'].strip() else None
         verified_at = data.get('verified_at') if isinstance(data.get('verified_at'), str) and data['verified_at'].strip() else None
         if data.get('ok') is True and data.get('state') == 'synced' and rec_id and verified_at:
+            if expected_version is not None and data.get('version') != expected_version:
+                return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'receipt_version_mismatch'}
+            if metadata_sha256 is not None and data.get('metadata_sha256') is not None and data.get('metadata_sha256') != metadata_sha256:
+                return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'receipt_digest_mismatch'}
             return {'state': 'synced', 'record_id': rec_id, 'verified_at': verified_at, 'error': None}
         err = data.get('error')
         safe_err = err if isinstance(err, str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', err) else 'sync_not_verified'
@@ -277,6 +286,14 @@ def sync_ledger_now(sync_url, kind, slug, *, storage_tier='hot', owner=None):
         return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'sync_endpoint_unreachable'}
     except (ValueError, TypeError):
         return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'invalid_sync_response'}
+
+
+def _read_signed_digest(target_dir, checker):
+    card = json.loads(checker.load_small(target_dir / 'sounex-asset.json', 32768), object_pairs_hook=_unique_pairs)
+    lsync = card.get('ledger_sync') if isinstance(card, dict) else None
+    if isinstance(lsync, dict) and isinstance(lsync.get('metadata_sha256'), str):
+        return lsync['metadata_sha256']
+    return None
 
 
 def verify_mcp_catalog(mcp_url, kind, slug, title, version, *, requested=False):
@@ -398,6 +415,7 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
     if target_dir == src_real or target_dir in src_real.parents or src_real in target_dir.parents:
         raise ValueError('source directory must not overlap target asset directory')
 
+    prev_manifest_text = None
     if update_version:
         if target_dir.is_symlink() or not target_dir.is_dir():
             raise FileNotFoundError('existing target directory required for --update-version: ' + str(target_dir))
@@ -405,14 +423,22 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
         if existing_meta_path.is_symlink():
             raise ValueError('existing sounex-asset.json must not be a symlink')
         if existing_meta_path.is_file():
-            existing_card = json.loads(checker.load_small(existing_meta_path, 32768), object_pairs_hook=_unique_pairs)
+            prev_manifest_text = checker.load_small(existing_meta_path, 32768)
+            existing_card = json.loads(prev_manifest_text, object_pairs_hook=_unique_pairs)
             if existing_card.get('kind') and existing_card['kind'] != kind:
                 raise ValueError('existing asset kind mismatch: ' + str(existing_card['kind']))
             if not card.get('owner') and existing_card.get('owner'):
                 preserved = checker._validated_owner(existing_card)
                 if preserved:
                     card['owner'] = preserved
-        if os.path.lexists(target_dir / 'releases' / version):
+        releases_parent = target_dir / 'releases'
+        if releases_parent.is_symlink():
+            raise ValueError('existing releases directory must not be a symlink: ' + str(releases_parent))
+        if releases_parent.exists() and not releases_parent.is_dir():
+            raise ValueError('existing releases path must be a real directory: ' + str(releases_parent))
+        if (target_dir / 'README.md').is_symlink():
+            raise ValueError('existing README.md must not be a symlink')
+        if os.path.lexists(releases_parent / version):
             raise FileExistsError('release version already exists; refusing to overwrite: ' + version)
     else:
         if os.path.lexists(target_dir):
@@ -502,23 +528,48 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
         if staged_check['issues']:
             raise ValueError('staged asset_check failed: ' + '; '.join(staged_check['issues']))
 
+        ledger_state = {'state': 'not_requested', 'record_id': None, 'verified_at': None, 'error': None}
+        signed_digest = None
         if update_version:
             releases_parent = target_dir / 'releases'
+            if releases_parent.is_symlink():
+                raise ValueError('existing releases directory must not be a symlink: ' + str(releases_parent))
             releases_parent.mkdir(mode=0o755, exist_ok=True)
+            if releases_parent.is_symlink() or releases_parent.resolve(strict=True).parent != target_dir.resolve(strict=True):
+                raise ValueError('releases directory must stay inside target asset directory')
             dst_release = releases_parent / version
             if os.path.lexists(dst_release):
                 raise FileExistsError('release version already exists: ' + version)
             readme_dst = target_dir / 'README.md'
-            prev_readme = readme_dst.read_text(encoding='utf-8') if readme_dst.is_file() and not readme_dst.is_symlink() else None
+            if readme_dst.is_symlink():
+                raise ValueError('existing README.md must not be a symlink')
+            prev_readme = readme_dst.read_text(encoding='utf-8') if readme_dst.is_file() else None
             readme_changed = False
+            manifest_changed = False
             os.rename(release_dir, dst_release)
             try:
                 if source_has_readme or not readme_dst.exists():
                     _atomic_write_text(readme_dst, (staging / 'README.md').read_text(encoding='utf-8'), mode=0o644)
                     readme_changed = True
                 _atomic_write_text(target_dir / 'sounex-asset.json', card_text, mode=0o644)
+                manifest_changed = True
+                final_check = checker.check(target_dir, kind, max_files=max_files)
+                if final_check['issues']:
+                    raise ValueError('post-publish asset_check failed: ' + '; '.join(final_check['issues']))
+                if should_sign:
+                    req = checker.request_ledger(target_dir, kind, final_check, share_root=share_real, storage_tier=storage_tier)
+                    ledger_state = {'state': req['state'], 'record_id': None, 'verified_at': None, 'error': None}
+                    signed_digest = _read_signed_digest(target_dir, checker)
             except BaseException:
                 shutil.rmtree(dst_release, ignore_errors=True)
+                if manifest_changed:
+                    if prev_manifest_text is not None:
+                        try:
+                            _atomic_write_text(target_dir / 'sounex-asset.json', prev_manifest_text, mode=0o644)
+                        except OSError:
+                            pass
+                    else:
+                        (target_dir / 'sounex-asset.json').unlink(missing_ok=True)
                 if readme_changed:
                     if prev_readme is not None:
                         try:
@@ -532,26 +583,25 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
             if os.path.lexists(target_dir):
                 raise FileExistsError('target appeared concurrently; refusing to overwrite: ' + str(target_dir))
             os.rename(staging, target_dir)
+            try:
+                final_check = checker.check(target_dir, kind, max_files=max_files)
+                if final_check['issues']:
+                    raise ValueError('post-publish asset_check failed: ' + '; '.join(final_check['issues']))
+                if should_sign:
+                    req = checker.request_ledger(target_dir, kind, final_check, share_root=share_real, storage_tier=storage_tier)
+                    ledger_state = {'state': req['state'], 'record_id': None, 'verified_at': None, 'error': None}
+                    signed_digest = _read_signed_digest(target_dir, checker)
+            except BaseException:
+                shutil.rmtree(target_dir, ignore_errors=True)
+                raise
     finally:
         if staging.exists() or staging.is_symlink():
             shutil.rmtree(staging, ignore_errors=True)
 
-    final_check = checker.check(target_dir, kind, max_files=max_files)
-    if final_check['issues']:
-        raise ValueError('post-publish asset_check failed: ' + '; '.join(final_check['issues']))
-
-    ledger_state = {'state': 'not_requested', 'record_id': None, 'verified_at': None, 'error': None}
-    if should_sign:
-        req = checker.request_ledger(target_dir, kind, final_check, share_root=share_real, storage_tier=storage_tier)
-        ledger_state = {
-            'state': req['state'],
-            'record_id': None,
-            'verified_at': None,
-            'error': None,
-        }
     if sync_ledger_url:
         ledger_state = sync_ledger_now(
             sync_ledger_url, kind, slug, storage_tier=storage_tier, owner=card.get('owner'),
+            expected_version=version, metadata_sha256=signed_digest,
         )
 
     index_state = {'state': 'not_checked', 'catalog_id': catalog_id}
@@ -585,9 +635,26 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
     }
 
 
+def _hash_file(path):
+    st = path.lstat()
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        raise ValueError('cold copy contains symlink or non-regular file: ' + str(path.name))
+    digest = hashlib.sha256()
+    total = 0
+    with path.open('rb') as reader:
+        while True:
+            chunk = reader.read(CHUNK_BYTES)
+            if not chunk:
+                break
+            digest.update(chunk)
+            total += len(chunk)
+    return total, digest.hexdigest()
+
+
 def _copy_tree_safe(src_dir, dst_dir, max_files=100000):
     src_real = Path(src_dir).resolve(strict=True)
     count = 0
+    copied = {}
 
     def onerror(exc):
         raise exc
@@ -610,7 +677,46 @@ def _copy_tree_safe(src_dir, dst_dir, max_files=100000):
             st = fpath.lstat()
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                 raise ValueError('asset contains symlink or non-regular file: ' + fname)
-            _copy_with_sha256(fpath, target_sub / fname)
+            rel_posix = fpath.relative_to(src_real).as_posix()
+            nbytes, sha256 = _copy_with_sha256(fpath, target_sub / fname)
+            copied[rel_posix] = (nbytes, sha256)
+    return copied
+
+
+def _verify_cold_copy_digests(dst_dir, copied_digests, checker):
+    """Re-read every copied file from cold storage and verify SHA-256 against source and release manifests."""
+    verified = {}
+    for rel, (expected_bytes, expected_sha256) in copied_digests.items():
+        if rel in ('sounex-asset.json', 'README.md'):
+            continue
+        target = dst_dir / rel
+        if not target.exists():
+            raise ValueError('cold copy missing file: ' + rel)
+        actual_bytes, actual_sha256 = _hash_file(target)
+        if actual_bytes != expected_bytes or actual_sha256 != expected_sha256:
+            raise ValueError('cold payload SHA-256 verification failed: ' + rel)
+        verified[rel] = actual_sha256
+    releases_root = dst_dir / 'releases'
+    if releases_root.is_dir() and not releases_root.is_symlink():
+        for rel_dir in sorted(releases_root.iterdir()):
+            if rel_dir.is_symlink() or not rel_dir.is_dir():
+                continue
+            mpath = rel_dir / 'manifest.jsonl'
+            if not mpath.is_file() or mpath.is_symlink():
+                continue
+            raw_manifest = checker.load_small(mpath, 64 * 1024 * 1024)
+            for line in raw_manifest.splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line, object_pairs_hook=_unique_pairs)
+                wanted_sha = row.get('sha256')
+                if isinstance(wanted_sha, str):
+                    payload_rel = f'releases/{rel_dir.name}/payload/{row["path"]}'
+                    actual_sha = verified.get(payload_rel)
+                    if actual_sha is None:
+                        _, actual_sha = _hash_file(dst_dir / payload_rel)
+                    if actual_sha != wanted_sha:
+                        raise ValueError('cold release manifest SHA-256 mismatch: ' + payload_rel)
 
 
 def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('/data/share_cold'),
@@ -686,7 +792,7 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
     staging = dst_lib / f'.moving-{slug}-{uuid.uuid4().hex[:12]}'
     staging.mkdir(mode=0o755)
     try:
-        _copy_tree_safe(src_dir, staging, max_files=max_files)
+        copied_digests = _copy_tree_safe(src_dir, staging, max_files=max_files)
         card_text = json.dumps(new_card, ensure_ascii=False, indent=2) + '\n'
         if len(card_text.encode('utf-8')) > 32768:
             raise ValueError('metadata exceeds 32 KiB size limit')
@@ -712,13 +818,16 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
     src_backup = src_lib / f'.migrating-src-{slug}-{uuid.uuid4().hex[:12]}'
     src_moved = False
     ledger_state = {'state': 'not_requested', 'record_id': None, 'verified_at': None, 'error': None}
+    signed_digest = None
     try:
         final_check = checker.check(dst_dir, kind, max_files=max_files)
         if final_check['issues']:
             raise ValueError('post-move asset_check failed: ' + '; '.join(final_check['issues']))
+        _verify_cold_copy_digests(dst_dir, copied_digests, checker)
         if should_sign:
             req = checker.request_ledger(dst_dir, kind, final_check, share_root=cold_real, storage_tier='cold')
             ledger_state = {'state': req['state'], 'record_id': None, 'verified_at': None, 'error': None}
+            signed_digest = _read_signed_digest(dst_dir, checker)
         os.rename(src_dir, src_backup)
         src_moved = True
     except BaseException:
@@ -734,6 +843,7 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
     if sync_ledger_url:
         ledger_state = sync_ledger_now(
             sync_ledger_url, kind, slug, storage_tier='cold', owner=new_card.get('owner'),
+            expected_version=version, metadata_sha256=signed_digest,
         )
     index_state = {'state': 'not_checked', 'catalog_id': catalog_id}
     if verify_mcp:
@@ -843,8 +953,11 @@ def update_meta(kind, slug, *, meta_path=None, share_root=Path('/data/share'),
     if len(card_text.encode('utf-8')) > 32768:
         raise ValueError('metadata exceeds 32 KiB size limit')
     readme_dst = target_dir / 'README.md'
-    prev_readme = readme_dst.read_text(encoding='utf-8') if readme_dst.is_file() and not readme_dst.is_symlink() else None
+    if readme_dst.is_symlink():
+        raise ValueError('existing README.md must not be a symlink')
+    prev_readme = readme_dst.read_text(encoding='utf-8') if readme_dst.is_file() else None
     readme_changed = False
+    signed_digest = None
     try:
         _atomic_write_text(meta_file, card_text, mode=0o644)
         if prev_readme is None:
@@ -860,6 +973,7 @@ def update_meta(kind, slug, *, meta_path=None, share_root=Path('/data/share'),
         if should_sign:
             req = checker.request_ledger(target_dir, kind, final_check, share_root=base_real, storage_tier=storage_tier)
             ledger_state = {'state': req['state'], 'record_id': None, 'verified_at': None, 'error': None}
+            signed_digest = _read_signed_digest(target_dir, checker)
     except BaseException:
         try:
             _atomic_write_text(meta_file, prev_card_text, mode=0o644)
@@ -878,6 +992,7 @@ def update_meta(kind, slug, *, meta_path=None, share_root=Path('/data/share'),
     if sync_ledger_url:
         ledger_state = sync_ledger_now(
             sync_ledger_url, kind, slug, storage_tier=storage_tier, owner=new_card.get('owner'),
+            expected_version=version, metadata_sha256=signed_digest,
         )
     index_state = {'state': 'not_checked', 'catalog_id': catalog_id}
     if verify_mcp:

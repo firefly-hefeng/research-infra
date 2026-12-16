@@ -221,6 +221,8 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
                                                 break
                                         if has_payload:
                                             archive_flag = all_archives
+                                    elif row.get('status') == 'complete':
+                                        readme_flag = False
                                 add(kind, str(PurePosixPath(root['path']) / rel), root['node'],
                                     head.get('observed_at'), has_readme=readme_flag, archive_only=archive_flag)
                     elif root.get('category') in {'member', 'member_shared'}:
@@ -333,7 +335,8 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
         item['evidence_sha256'] = value_digest(evidence)
         findings.append(item)
     cards = (library or {}).get('items', [])
-    checked_assets, matched_records, evaluated_records = set(), set(), set()
+    checked_assets, readme_checked_assets, archive_checked_assets = set(), set(), set()
+    matched_records, evaluated_records = set(), set()
     unverified = []
     for kind, records in rows.items():
         matched = set()
@@ -342,6 +345,10 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
             if asset['kind'] != kind or not status[kind]['ready'] or not fresh(asset.get('observed_at'), as_of, max_age_hours):
                 continue
             checked_assets.add((kind, asset['key']))
+            if asset.get('has_readme') is not None:
+                readme_checked_assets.add((kind, asset['key']))
+            if asset.get('archive_only') is not None:
+                archive_checked_assets.add((kind, asset['key']))
             for other_kind, other_records in rows.items():
                 if other_kind != kind:
                     for other in other_records:
@@ -457,7 +464,12 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
     for item in old.values():
         if item.get('asset'):
             akey = item['asset'].get('key')
-            is_checked = (item['kind'], akey) in checked_assets
+            if item['code'] == 'missing_readme':
+                is_checked = (item['kind'], akey) in readme_checked_assets
+            elif item['code'] == 'archive_only':
+                is_checked = (item['kind'], akey) in archive_checked_assets
+            else:
+                is_checked = (item['kind'], akey) in checked_assets
             if not is_checked and akey:
                 scope = covered(akey, inventory['coverage'])
                 if scope and indexed_presence(akey, scope) is False:

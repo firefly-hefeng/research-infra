@@ -377,9 +377,14 @@ class CatalogHandler(BaseHTTPRequestHandler):
 
     def _valid_host(self) -> bool:
         try:
-            value = self.headers.get("Host", "")
+            hosts = self.headers.get_all("Host", [])
+            if len(hosts) != 1:
+                return False
+            value = hosts[0]
+            if not value or value.endswith(":") or any(ch.isspace() for ch in value):
+                return False
             parsed = urlsplit("//" + value)
-            if not value or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+            if parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
                 return False
             loopback_host(parsed.hostname or "")
             # SSH forwarding may use a different port on the user's machine.
@@ -802,19 +807,18 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return self._error(403, "loopback_only", "Internal ledger sync accepts direct loopback connections only.")
         if not self._valid_host():
             return self._error(403, "invalid_host", "Only a loopback Host header is allowed.")
-        forbidden_headers = (
-            "X-Forwarded-For", "X-Real-IP", "Forwarded", "Via",
-            "X-Forwarded-Host", "X-Forwarded-Proto", "Origin", "Referer",
-            "Sec-Fetch-Site", "Sec-Fetch-Mode",
-        )
-        if any(self.headers.get(name) is not None for name in forbidden_headers):
+        forbidden_exact = frozenset({
+            "x-forwarded-for", "x-real-ip", "forwarded", "via",
+            "x-forwarded-host", "x-forwarded-proto", "origin", "referer",
+        })
+        if any(name.lower() in forbidden_exact or name.lower().startswith("sec-fetch-") for name in self.headers.keys()):
             return self._error(403, "proxy_or_browser_forbidden", "Direct local CLI loopback requests only.")
-        if self.headers.get("X-Requested-With") != "SounexAssetCLI":
+        if self.headers.get_all("X-Requested-With", []) != ["SounexAssetCLI"]:
             return self._error(403, "missing_cli_header", "X-Requested-With: SounexAssetCLI header is required.")
         parsed = urlsplit(self.path)
         if parsed.query:
             return self._error(400, "invalid_query", "Internal ledger sync does not accept query parameters.")
-        if not self.server.asset_ledger_config or not self.server.asset_ledger_state_dir:
+        if not self.server.asset_ledger_config or not self.server.asset_ledger_state_dir or not self.server.asset_ledger_config.is_file():
             return self._error(503, "ledger_sync_not_configured", "Internal asset ledger sync is not configured.")
         try:
             lengths = self.headers.get_all("Content-Length", [])
@@ -844,13 +848,15 @@ class CatalogHandler(BaseHTTPRequestHandler):
             body = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=_unique_obj, parse_constant=_reject_nonfinite)
             if not isinstance(body, dict):
                 return self._error(400, "invalid_request", "JSON body must be an object.")
-            allowed_keys = {"kind", "slug", "storage_tier", "owner"}
+            allowed_keys = {"kind", "slug", "storage_tier", "owner", "expected_version", "metadata_sha256"}
             if set(body) - allowed_keys or not {"kind", "slug"} <= set(body):
-                return self._error(400, "invalid_request", "Only kind, slug, optional storage_tier and owner are allowed.")
+                return self._error(400, "invalid_request", "Only kind, slug, optional storage_tier, owner, expected_version and metadata_sha256 are allowed.")
             kind = body["kind"]
             slug = body["slug"]
             storage_tier = body.get("storage_tier", "hot")
             owner = body.get("owner")
+            expected_version = body.get("expected_version")
+            metadata_sha256 = body.get("metadata_sha256")
             if not isinstance(kind, str) or kind not in ASSET_ROOTS:
                 return self._error(400, "invalid_kind", "kind must be dataset, model or bench.")
             if not isinstance(slug, str) or not ASSET_SLUG_RE.fullmatch(slug):
@@ -859,6 +865,15 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 return self._error(400, "invalid_storage_tier", "storage_tier must be hot or cold.")
             if owner is not None:
                 validate_asset_owner({"owner": owner})
+            if expected_version is not None and (
+                not isinstance(expected_version, str) or not expected_version.strip()
+                or len(expected_version) > 160 or any(ord(c) < 32 for c in expected_version)
+            ):
+                return self._error(400, "invalid_expected_version", "Invalid expected_version.")
+            if metadata_sha256 is not None and (
+                not isinstance(metadata_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", metadata_sha256)
+            ):
+                return self._error(400, "invalid_metadata_sha256", "Invalid metadata_sha256.")
         except (ValueError, UnicodeError):
             return self._error(400, "invalid_request", "Invalid internal ledger sync request.")
         try:
@@ -872,6 +887,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 storage_tier=storage_tier,
                 cold_share=self.server.cold_share_root,
                 owner=owner,
+                expected_version=expected_version.strip() if expected_version is not None else None,
+                metadata_sha256=metadata_sha256,
                 api_base=self.server.asset_ledger_api_base,
             )
             if result["ok"]:
@@ -885,6 +902,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "record_already_bound_to_other_asset",
                 "record_owned_by_another_asset",
                 "binding_change_requires_review",
+                "manifest_version_mismatch",
+                "manifest_digest_mismatch",
             }
             status = 409 if result.get("error") in conflict_codes else 502
             return self._json(result, status)
@@ -893,7 +912,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         except ValueError:
             return self._error(400, "invalid_asset_manifest", "On-disk asset manifest failed signature or metadata verification.")
         except asset_ledger.LedgerError as exc:
-            status = 409 if exc.code == "worker_already_running" else 502
+            conflict_exc = {"worker_already_running", "manifest_version_mismatch", "manifest_digest_mismatch"}
+            status = 409 if exc.code in conflict_exc else 502
             return self._json({"ok": False, "state": "sync_failed", "error": exc.code}, status)
         except OSError:
             return self._error(503, "ledger_sync_unavailable", "Internal asset ledger sync is temporarily unavailable.")

@@ -17,7 +17,7 @@ import time
 import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 import uuid
 
 from shared_assets import (
@@ -38,11 +38,14 @@ PATH_FIELDS = (
 )
 VERSION_FIELDS = ("固定版本", "版本号", "版本", "version")
 NODE_FIELDS = ("服务器节点", "节点", "node")
-_PATH_TOKEN = r"[^\s\u3000-\u303f\uff00-\uffef\u4e00-\u9fff;,)\]}\"'<>`\\]+"
+_PATH_TOKEN = r"[^\s\u3000-\u303f\uff00-\uffef;,)\]}\"'<>`\\]+"
+_EMBED_NON_PUNCT = r"[^\s\u3000-\u303f\uff00-\uffef;,:()\[\]{}\"'<>`\\]+"
+_EMBED_SEG = _EMBED_NON_PUNCT + r"(?:[ ]+" + _EMBED_NON_PUNCT + r")*"
+_LITERAL_PATH_FORBIDDEN = re.compile(r"[\r\n\t\u3000-\u303f\uff00-\uffef;,:)\]}\"'<>`\\]|https?://")
 _PATH_LEFT = r"(?:^|[\s：:（(\[【,;，；、])"
-_SHARE_PATH_RE = re.compile(_PATH_LEFT + r"(?P<path>/data/share(?:/" + _PATH_TOKEN + r")?)(?![A-Za-z0-9._/-])")
+_SHARE_PATH_RE = re.compile(_PATH_LEFT + r"(?P<path>/data/share(?:/" + _EMBED_SEG + r")?)(?![A-Za-z0-9._/\u4e00-\u9fff-])")
 _SHARE_COLD_PATH_RE = re.compile(
-    _PATH_LEFT + r"(?P<path>/data/share_cold(?:/(?:datasets|models|bench)(?:/" + _PATH_TOKEN + r")?)?)(?![A-Za-z0-9._/-])"
+    _PATH_LEFT + r"(?P<path>/data/share_cold(?:/(?:datasets|models|bench)(?:/" + _EMBED_SEG + r")?)?)(?![A-Za-z0-9._/\u4e00-\u9fff-])"
 )
 _NODE_PATH_RE = re.compile(
     _PATH_LEFT
@@ -219,6 +222,7 @@ class Feishu:
     def __init__(self, config, *, api_base=None):
         self.base = config["base_token"]
         self.api_base = validate_api_base(api_base or config.get("api_base") or API)
+        self._is_loopback = urlsplit(self.api_base).hostname in ("127.0.0.1", "localhost", "::1")
         app_id = os.environ.get("RMP_FEISHU_APP_ID", "")
         secret = os.environ.get("RMP_FEISHU_APP_SECRET", "")
         if not app_id or not secret:
@@ -236,8 +240,9 @@ class Feishu:
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
         req = Request(self.api_base + path, None if body is None else canonical(body).encode(), headers, method=method)
+        opener = build_opener(ProxyHandler({}), NoRedirect()) if self._is_loopback else build_opener(NoRedirect())
         try:
-            with build_opener(NoRedirect()).open(req, timeout=20) as response:
+            with opener.open(req, timeout=20) as response:
                 raw = response.read(4_000_001)
             if len(raw) > 4_000_000:
                 raise LedgerError("response_too_large", uncertain=True)
@@ -760,16 +765,30 @@ def _parse_snapshot_path(raw_path, explicit_node=None, *, node_hosts=None):
     node = _strip_invisibles(explicit_node).strip() if isinstance(explicit_node, str) and explicit_node.strip() else None
     if not text:
         return None, node
-    # 1. Exact/single-line absolute path (including traversal check)
-    if "\n" not in text and text.startswith("/") and not any(ch.isspace() for ch in text):
-        if "\\" not in text and ".." not in PurePosixPath(text).parts and not any(ord(c) < 32 for c in text):
-            if not re.search(r"[\u3000-\u303f\uff00-\uffef\u4e00-\u9fff;,)\]}\"'<>`]", text):
-                norm = str(PurePosixPath(text))
-                if _is_share_path(norm):
-                    return norm, "share"
-                return norm, node
+    # 1. Exact/single-line absolute path (allowing Chinese/spaces, rejecting prose punctuation & traversal)
+    if "\n" not in text and "\r" not in text and "\t" not in text and text.startswith("/"):
         if ".." in PurePosixPath(text).parts:
             return text, node
+        if not any(ord(c) < 32 for c in text) and not _LITERAL_PATH_FORBIDDEN.search(text):
+            norm = str(PurePosixPath(text))
+            if _is_share_path(norm):
+                return norm, "share"
+            return norm, node
+    # 1b. Exact/single-line node-prefixed absolute path (share:/..., 101:/..., 47:/...)
+    if "\n" not in text and "\r" not in text and "\t" not in text:
+        lit_node = re.fullmatch(r"(share|101|47)\s*:\s*(/.*)", text)
+        if lit_node:
+            prefix_node, body = lit_node.group(1), lit_node.group(2).strip()
+            if ".." in PurePosixPath(body).parts:
+                return text, node
+            if not any(ord(c) < 32 for c in body) and not _LITERAL_PATH_FORBIDDEN.search(body):
+                norm = str(PurePosixPath(body))
+                if _is_share_path(norm):
+                    return norm, "share"
+                if prefix_node in ("101", "47"):
+                    if node and node != prefix_node:
+                        return text, node
+                    return norm, prefix_node
     # 2. Embedded /data/share/... path inside multiline or Chinese prose (prefer hot /data/share/... first)
     share_candidates = []
     for match in _SHARE_PATH_RE.finditer(text):
@@ -942,7 +961,8 @@ def publish_ledger_snapshot(snap, output_path, configured_kinds):
     return dict(written=False, retained_previous=False, complete_tables=complete_count)
 
 
-def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", cold_share=None, owner=None):
+def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", cold_share=None, owner=None,
+                              expected_version=None, metadata_sha256=None):
     if kind not in ROOTS:
         raise ValueError("Invalid asset kind")
     if not isinstance(slug, str) or not ID.fullmatch(slug):
@@ -950,6 +970,15 @@ def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", col
     if storage_tier not in ("hot", "cold"):
         raise ValueError("Invalid storage_tier")
     caller_owner = validated_owner({"owner": owner}) if owner is not None else None
+    if expected_version is not None and (
+        not isinstance(expected_version, str) or not expected_version.strip()
+        or len(expected_version) > 160 or any(ord(c) < 32 for c in expected_version)
+    ):
+        raise ValueError("Invalid expected_version")
+    if metadata_sha256 is not None and (
+        not isinstance(metadata_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", metadata_sha256)
+    ):
+        raise ValueError("Invalid metadata_sha256")
     if storage_tier == "cold":
         if cold_share is None:
             raise ValueError("Cold share root is not configured")
@@ -986,7 +1015,12 @@ def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", col
                 raise ValueError("Asset path must be a real directory, not a symlink") from None
             raise
         try:
-            raw = read_manifest(fd)
+            try:
+                raw = read_manifest(fd)
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise ValueError("sounex-asset.json must be a regular file, not a symlink") from None
+                raise
         finally:
             os.close(fd)
     finally:
@@ -1009,6 +1043,10 @@ def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", col
         "metadata_sha256": expected_digest,
     }):
         raise ValueError("Disk manifest is not signed for ledger sync")
+    if expected_version is not None and data.get("version") != expected_version.strip():
+        raise LedgerError("manifest_version_mismatch")
+    if metadata_sha256 is not None and expected_digest != metadata_sha256:
+        raise LedgerError("manifest_digest_mismatch")
     location = f"{base_prefix}/{ROOTS[kind]}/{slug}"
     item = dict(
         id=f"shared-{kind}-" + hashlib.sha256(slug.encode()).hexdigest()[:24],
@@ -1023,15 +1061,17 @@ def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", col
         item["aliases"] = aliases
     if disk_owner:
         item["owner"] = disk_owner
-    return item, disk_owner
+    return item, disk_owner, expected_digest
 
 
-def sync_asset(config, state_dir, share_root, *, kind, slug, storage_tier="hot", cold_share=None, owner=None, api_base=None):
+def sync_asset(config, state_dir, share_root, *, kind, slug, storage_tier="hot", cold_share=None, owner=None,
+               expected_version=None, metadata_sha256=None, api_base=None):
     """Verify a signed on-disk asset and synchronously push/claim/update its Feishu ledger row."""
     if kind not in config["tables"]:
         raise LedgerError("table_not_configured:" + str(kind))
-    item, disk_owner = _load_verified_disk_asset(
-        share_root, kind=kind, slug=slug, storage_tier=storage_tier, cold_share=cold_share, owner=owner,
+    item, disk_owner, manifest_digest = _load_verified_disk_asset(
+        share_root, kind=kind, slug=slug, storage_tier=storage_tier, cold_share=cold_share,
+        owner=owner, expected_version=expected_version, metadata_sha256=metadata_sha256,
     )
     asset = f"sounex:{kind}:{slug}"
     snap = dict(
@@ -1077,6 +1117,7 @@ def sync_asset(config, state_dir, share_root, *, kind, slug, storage_tier="hot",
         "storage_tier": storage_tier,
         "owner": disk_owner,
         "version": item["fields"]["version"],
+        "metadata_sha256": manifest_digest,
         "record_id": entry.get("record_id"),
         "verified_at": entry.get("verified_at") if ok else None,
         "error": None if ok else err,
@@ -1256,6 +1297,8 @@ def write_audit_issues(client, config, reconcile_report, *, dry_run=False):
 
 def sync_all(config, state_dir, share, *, cold_share=None, snapshot_out=None, shared_out=None, reconcile_config=None, api_base=None):
     """Deterministic single-lock pipeline: collect -> push Feishu -> pull 3-table snapshot -> optional reconcile."""
+    if Path(share).is_symlink() or (cold_share is not None and Path(cold_share).is_symlink()):
+        raise ValueError("Share root must not be a symlink")
     configured = set(config["tables"])
     snap_path = Path(snapshot_out) if snapshot_out is not None else (Path(state_dir) / "snapshot.json")
     with locked(Path(state_dir)):
@@ -1419,6 +1462,8 @@ def main():
                     print(canonical(result))
                     return 0
                 if args.command == "run":
+                    if Path(args.share).is_symlink() or (args.cold_share is not None and Path(args.cold_share).is_symlink()):
+                        raise ValueError("Share root must not be a symlink")
                     snapshot = collect(args.share, cold_share=args.cold_share)
                     queue.enqueue(snapshot)
                     active = {'sounex:' + row['kind'] + ':' + row['location'].rsplit('/', 1)[-1]

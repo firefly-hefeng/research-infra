@@ -661,6 +661,8 @@ class PlatformMcpHttpInternalSyncTest(unittest.TestCase):
                 {"Referer": "http://127.0.0.1:8772/"},
                 {"Sec-Fetch-Site": "same-origin"},
                 {"Sec-Fetch-Mode": "cors"},
+                {"Sec-Fetch-Dest": "document"},
+                {"Sec-Fetch-User": "?1"},
             ):
                 r = client.post(
                     "/internal/asset-ledger/sync",
@@ -669,7 +671,7 @@ class PlatformMcpHttpInternalSyncTest(unittest.TestCase):
                 )
                 self.assertEqual(r.status_code, 403, forbidden)
 
-            # 4) Missing / wrong X-Requested-With -> 403
+            # 4) Missing / wrong / duplicate X-Requested-With -> 403
             r_no_cli = client.post(
                 "/internal/asset-ledger/sync",
                 json={"kind": "dataset", "slug": "demo"},
@@ -677,14 +679,29 @@ class PlatformMcpHttpInternalSyncTest(unittest.TestCase):
             )
             self.assertEqual(r_no_cli.status_code, 403)
             self.assertEqual(r_no_cli.json()["error"]["code"], "missing_cli_header")
-
-            # 5) Non-loopback Host -> 400 (LoopbackBoundary)
-            r_host = client.post(
+            r_dup_cli = client.post(
                 "/internal/asset-ledger/sync",
                 json={"kind": "dataset", "slug": "demo"},
-                headers={**cli_headers, "Host": "evil.example:8772"},
+                headers=[
+                    ("Host", "127.0.0.1:8772"),
+                    ("Content-Type", "application/json"),
+                    ("X-Requested-With", "SounexAssetCLI"),
+                    ("X-Requested-With", "invalid"),
+                ],
             )
-            self.assertEqual(r_host.status_code, 400)
+            self.assertEqual(r_dup_cli.status_code, 403)
+            self.assertEqual(r_dup_cli.json()["error"]["code"], "missing_cli_header")
+
+            # 5) Non-loopback Host or port 0 -> 400 (LoopbackBoundary)
+            for bad_host in ("evil.example:8772", "127.0.0.1:0", "127.0.0.1:"):
+                r_host = client.post(
+                    "/internal/asset-ledger/sync",
+                    json={"kind": "dataset", "slug": "demo"},
+                    headers={**cli_headers, "Host": bad_host},
+                )
+                self.assertEqual(r_host.status_code, 400, bad_host)
+            from tools.platform_mcp_http import _valid_origin
+            self.assertFalse(_valid_origin("http://127.0.0.1:0"))
 
             # 6) Wrong Content-Type -> 415; oversize body > 8192 -> 413; GET -> 405
             r_ct = client.post(

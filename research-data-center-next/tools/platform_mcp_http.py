@@ -23,11 +23,10 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SYNC_MAX_BODY = 8192
 SYNC_MAX_RESPONSE = 1_048_576
 SYNC_TIMEOUT = 30
-FORBIDDEN_SYNC_HEADERS = (
+FORBIDDEN_SYNC_HEADERS = frozenset({
     "x-forwarded-for", "x-real-ip", "forwarded", "via",
     "x-forwarded-host", "x-forwarded-proto", "origin", "referer",
-    "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest",
-)
+})
 
 
 def _valid_host(value):
@@ -36,9 +35,10 @@ def _valid_host(value):
         return False
     try:
         parsed = urlsplit("//" + value)
-        # Accessing port also rejects malformed and out-of-range values.
-        parsed.port
-        return (parsed.hostname in LOOPBACK_HOSTS and parsed.username is None
+        port = parsed.port
+        return (parsed.hostname in LOOPBACK_HOSTS
+                and (port is None or 1 <= port <= 65535)
+                and parsed.username is None
                 and parsed.password is None and parsed.path == "" and not parsed.query
                 and not parsed.fragment)
     except ValueError:
@@ -50,9 +50,9 @@ def _valid_origin(value):
         return False
     try:
         parsed = urlsplit(value)
-        # Accessing port also rejects malformed and out-of-range values.
-        parsed.port
+        port = parsed.port
         return (parsed.scheme == "http" and parsed.hostname in LOOPBACK_HOSTS
+                and (port is None or 1 <= port <= 65535)
                 and parsed.username is None and parsed.password is None and parsed.path == ""
                 and not parsed.query and not parsed.fragment)
     except ValueError:
@@ -130,12 +130,13 @@ def _make_ledger_sync_endpoint(portal_origin):
                     {"error": {"code": "loopback_only", "message": "Direct loopback connections only."}},
                     status_code=403,
                 )
-        if any(name in request.headers for name in FORBIDDEN_SYNC_HEADERS):
+        if any(name.lower() in FORBIDDEN_SYNC_HEADERS or name.lower().startswith("sec-fetch-")
+               for name in request.headers.keys()):
             return JSONResponse(
                 {"error": {"code": "proxy_or_browser_forbidden", "message": "Direct local CLI loopback requests only."}},
                 status_code=403,
             )
-        if request.headers.get("x-requested-with") != "SounexAssetCLI":
+        if request.headers.getlist("x-requested-with") != ["SounexAssetCLI"]:
             return JSONResponse(
                 {"error": {"code": "missing_cli_header", "message": "X-Requested-With: SounexAssetCLI header is required."}},
                 status_code=403,

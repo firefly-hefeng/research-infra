@@ -1922,6 +1922,126 @@ class PlanASyncOwnerColdAndAuditTests(unittest.TestCase):
             asset_ledger.sync_asset(cfg, self.root / 'dup-state', self.share,
                                     kind='dataset', slug='dup-tier', storage_tier='hot', cold_share=self.cold)
 
+    def test_round5_hardening_sha256_cold_verify_symlink_releases_signing_rollback_and_version_binding(self):
+        # 1) D3-02: Chinese/space literal and embedded paths must NOT truncate into container roots or false duplicates
+        cases = [
+            ('/data/share/datasets/中文 目录/sub dir', '/data/share/datasets/中文 目录/sub dir'),
+            ('冷盘：/data/share_cold/datasets/中文 目录（备注）', '/data/share_cold/datasets/中文 目录'),
+            ('/data/share/datasets/set one', '/data/share/datasets/set one'),
+            ('/data/share/datasets/set two', '/data/share/datasets/set two'),
+            ('/data/share/datasets/abc中文', '/data/share/datasets/abc中文'),
+        ]
+        parsed_records = []
+        for idx, (raw, expected) in enumerate(cases):
+            got_path, got_node = asset_ledger._parse_snapshot_path(raw)
+            self.assertEqual((got_path, got_node), (expected, 'share'), raw)
+            parsed_records.append({'record_id': f'reczh{idx}', 'path': got_path, 'node': got_node})
+        snap = {
+            'schema': 'sounex.ledger-snapshot.v1',
+            'tables': [
+                {'kind': 'dataset', 'table_id': 'tblds', 'status': 'complete',
+                 'observed_at': '2026-12-16T12:00:00+00:00', 'records': parsed_records},
+                {'kind': 'model', 'table_id': 'tblmd', 'status': 'complete',
+                 'observed_at': '2026-12-16T12:00:00+00:00', 'records': []},
+                {'kind': 'bench', 'table_id': 'tblbn', 'status': 'complete',
+                 'observed_at': '2026-12-16T12:00:00+00:00', 'records': []},
+            ],
+        }
+        rep = reconcile({'assets': [], 'coverage': [], 'gaps': [], 'member_candidates': []},
+                        snap, as_of='2026-12-16T12:00:00+00:00', max_age_hours=36)
+        self.assertEqual(rep['findings'], [])
+
+        # 2) D2-07: EIO during request_ledger signing rolls back new publish AND restores signed v1 on --update-version
+        orig_replace = os.replace
+        def fail_manifest_sign(src_p, dst_p):
+            if Path(dst_p) == self.share / 'datasets' / 'sign-fail' / 'sounex-asset.json' and Path(src_p).parent == Path(dst_p).parent:
+                raise OSError(5, 'Input/output error')
+            return orig_replace(src_p, dst_p)
+        with patch('os.replace', side_effect=fail_manifest_sign), self.assertRaises(OSError):
+            self.pub.publish('dataset', 'sign-fail', self.src, self.meta_path,
+                             share_root=self.share, request_ledger_sync=True)
+        self.assertFalse((self.share / 'datasets' / 'sign-fail').exists())
+
+        self.pub.publish('dataset', 'sign-up', self.src, self.meta_path,
+                         share_root=self.share, request_ledger_sync=True)
+        orig_v1_manifest = (self.share / 'datasets' / 'sign-up' / 'sounex-asset.json').read_text(encoding='utf-8')
+        meta_v2 = self.root / 'meta-v2.json'
+        meta_v2.write_text(json.dumps({**self.meta, 'version': '2.0.0'}), encoding='utf-8')
+        replace_hits = {'n': 0}
+        def fail_second_target_manifest(src_p, dst_p):
+            if Path(dst_p) == self.share / 'datasets' / 'sign-up' / 'sounex-asset.json':
+                replace_hits['n'] += 1
+                if replace_hits['n'] == 2:
+                    raise OSError(5, 'Input/output error')
+            return orig_replace(src_p, dst_p)
+        with patch('os.replace', side_effect=fail_second_target_manifest), self.assertRaises(OSError):
+            self.pub.publish('dataset', 'sign-up', self.src, meta_v2,
+                             share_root=self.share, update_version=True, request_ledger_sync=True)
+        self.assertFalse((self.share / 'datasets' / 'sign-up' / 'releases' / '2.0.0').exists())
+        self.assertEqual((self.share / 'datasets' / 'sign-up' / 'sounex-asset.json').read_text(encoding='utf-8'), orig_v1_manifest)
+
+        # 3) D3-09: symlinked releases/ dir on --update-version rejected BEFORE external write or manifest change
+        ext_rel = self.root / 'ext-releases'
+        (self.share / 'datasets' / 'sign-up' / 'releases').rename(ext_rel)
+        (self.share / 'datasets' / 'sign-up' / 'releases').symlink_to(ext_rel)
+        with self.assertRaisesRegex(ValueError, 'releases directory must not be a symlink'):
+            self.pub.publish('dataset', 'sign-up', self.src, meta_v2,
+                             share_root=self.share, update_version=True, request_ledger_sync=True)
+        self.assertFalse((ext_rel / '2.0.0').exists())
+        self.assertEqual((self.share / 'datasets' / 'sign-up' / 'sounex-asset.json').read_text(encoding='utf-8'), orig_v1_manifest)
+        (self.share / 'datasets' / 'sign-up' / 'releases').unlink()
+        ext_rel.rename(self.share / 'datasets' / 'sign-up' / 'releases')
+
+        # 4) D2-08: same-size silent payload corruption on cold copy aborts migration and preserves hot original
+        real_copy = self.pub._copy_with_sha256
+        def silent_corrupt_copy(src_f, dst_f):
+            res = real_copy(src_f, dst_f)
+            if src_f.name == 'clip.wav':
+                dst_f.write_bytes(b'CORRUPTd')  # exact same 8-byte length as b'RIFFdemo'
+            return res
+        with patch.object(self.pub, '_copy_with_sha256', side_effect=silent_corrupt_copy), \
+             self.assertRaisesRegex(ValueError, 'SHA-256'):
+            self.pub.move_to_cold('dataset', 'sign-up', share_root=self.share, cold_root=self.cold)
+        self.assertTrue((self.share / 'datasets' / 'sign-up' / 'releases' / '1.0.0' / 'payload' / 'clip.wav').read_bytes() == b'RIFFdemo')
+        self.assertFalse((self.cold / 'datasets' / 'sign-up').exists())
+
+        # 5) D4-06 + D1-01/02/03 on Portal: divergent disk version returns 409 manifest_version_mismatch (never false synced),
+        #    and duplicate Host/X-Requested-With & Sec-Fetch-Dest/User are rejected with 403.
+        feishu_api, _ = self._start_mock_feishu()
+        cfg = {
+            'base_token': 'basetest',
+            'tables': {'dataset': {'table_id': 'tblds', 'name_field': '数据名称'}},
+            'bindings': {},
+        }
+        cfg_path = self.root / 'r5-ledger.json'
+        cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+        portal_url = self._start_portal(cfg_path, self.root / 'r5-state', feishu_api)
+        sync_url = portal_url + '/internal/asset-ledger/sync'
+        local_share = self.root / 'divergent-47-share'
+        (local_share / 'datasets').mkdir(parents=True)
+        with patch.dict(os.environ, RMP_FEISHU_APP_ID='app', RMP_FEISHU_APP_SECRET='sec'):
+            # Server share has v1.0.0 signed
+            self.pub.publish('dataset', 'div-ds', self.src, self.meta_path,
+                             share_root=self.share, owner='研发甲', request_ledger_sync=True)
+            # Local divergent disk publishes v2.0.0 and tries to sync against server seeing v1.0.0 -> MUST fail with 409!
+            div_res = self.pub.publish('dataset', 'div-ds', self.src, meta_v2,
+                                       share_root=local_share, owner='研发甲', sync_ledger_url=sync_url)
+            self.assertEqual(div_res['status'], 'partial')
+            self.assertEqual(div_res['ledger']['state'], 'sync_failed')
+            self.assertEqual(div_res['ledger']['error'], 'manifest_version_mismatch')
+
+            # Portal rejects Sec-Fetch-Dest / Sec-Fetch-User with 403
+            for hdr in ({'Sec-Fetch-Dest': 'document'}, {'Sec-Fetch-User': '?1'}):
+                code, resp = self._post_sync(portal_url, {'kind': 'dataset', 'slug': 'div-ds'}, headers=hdr)
+                self.assertEqual(code, 403, hdr)
+                self.assertEqual(resp['error']['code'], 'proxy_or_browser_forbidden')
+
+            # Portal with non-existent config file returns 503 ledger_sync_not_configured (not 404)
+            portal_missing_cfg = self._start_portal(self.root / 'absent-ledger.json', self.root / 'r5-state-2', feishu_api)
+            code, resp = self._post_sync(portal_missing_cfg, {'kind': 'dataset', 'slug': 'div-ds'})
+            self.assertEqual(code, 503)
+            self.assertEqual(resp['error']['code'], 'ledger_sync_not_configured')
+
 
 if __name__ == '__main__':
     unittest.main()
