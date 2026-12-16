@@ -10,19 +10,41 @@ from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import tempfile
+import unicodedata
 
 from card_provenance import timestamp, value_digest
 
 KINDS = {'dataset': 'datasets', 'model': 'models', 'bench': 'bench'}
+ARCHIVE_SUFFIXES = ('.zip', '.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tbz2', '.tar.xz', '.txz', '.rar', '.7z')
+METADATA_FILENAMES = frozenset({'readme.md', 'sounex-asset.json', 'manifest.jsonl', 'license', 'license.txt', 'license.md'})
+INVISIBLE_CHARS = re.compile(r'[\u200b-\u200d\u2060\ufeff]')
 CONTAINER_ROOT_PATHS = frozenset({
     '/', '/data', '/data/share',
     '/data/share/datasets', '/data/share/models', '/data/share/bench',
+    '/data/share_cold',
+    '/data/share_cold/datasets', '/data/share_cold/models', '/data/share_cold/bench',
     '/data/users', '/data/datasets', '/data/models',
 })
 LABELS = {'unregistered': '服务器资源尚未关联台账', 'unmapped_ledger': '台账条目尚未关联服务器位置',
           'storage_unconfirmed': '台账位置在本次完整快照中未找到', 'path_mismatch': '同一资源的位置不一致',
           'version_mismatch': '同一资源的固定版本不一致', 'ambiguous': '资源对应多条台账，需核对关系',
-          'kind_mismatch': '服务器目录与台账的资源类型不一致'}
+          'kind_mismatch': '服务器目录与台账的资源类型不一致',
+          'missing_readme': '共享资源目录缺少 README.md 说明文件',
+          'archive_only': '目录仅含未解压压缩包，需解压整理',
+          'duplicate_ledger': '台账存在重复路径或同名记录，需核对去重'}
+
+
+def is_archive_path(path):
+    if not isinstance(path, str):
+        return False
+    low = path.strip().casefold()
+    return any(low.endswith(ext) for ext in ARCHIVE_SUFFIXES)
+
+
+def _normalize_title(value):
+    if not isinstance(value, str):
+        return ''
+    return ' '.join(INVISIBLE_CHARS.sub('', unicodedata.normalize('NFC', value)).split())
 
 
 def now():
@@ -69,11 +91,15 @@ def fresh(value, as_of, hours):
         return False
 
 
+def _is_shared_path(path):
+    return path in ('/data/share', '/data/share_cold') or path.startswith(('/data/share/', '/data/share_cold/'))
+
+
 def location(path, node='share'):
     if not isinstance(path, str) or not path.startswith('/') or '..' in PurePosixPath(path).parts or '\\' in path or any(ord(c) < 32 for c in path):
         raise ValueError('位置必须是规范化绝对路径')
     path = str(PurePosixPath(path))
-    shared = path.startswith('/data/share/') or path == '/data/share'
+    shared = _is_shared_path(path)
     if not shared and node not in {'101', '47'}:
         raise ValueError('非共享路径必须明确所在节点 101 或 47')
     return ('share' if shared else node) + ':' + path
@@ -90,7 +116,7 @@ def parse_location(path, node=None):
     match = re.fullmatch(r'(share|101|47)\s*:\s*(/.*)', raw)
     if match:
         prefix_node, body = match.group(1), match.group(2).strip()
-        if parsed_node and parsed_node != prefix_node and not (body.startswith('/data/share/') or body == '/data/share'):
+        if parsed_node and parsed_node != prefix_node and not _is_shared_path(body):
             raise ValueError('台账路径前缀节点与节点字段冲突')
         parsed_node = prefix_node
         raw = body
@@ -111,21 +137,35 @@ def within(child, parent):
 def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
     """Read immutable SQLite indexes; only top-level public dirs / explicit manifests are candidates."""
     assets, coverage, gaps, members = {}, [], [], []
-    def add(kind, path, node, when, version=None, asset_id=None):
+    def add(kind, path, node, when, version=None, asset_id=None, has_readme=None, archive_only=None):
         key = location(path, node)
         prev = assets.get(key, {})
         observed = when
+        newer = True
         if prev.get('observed_at') and when:
             try:
                 if timestamp(prev['observed_at']) > timestamp(when):
                     observed = prev['observed_at']
+                    newer = False
             except (ValueError, TypeError):
                 pass
         elif prev.get('observed_at') and not when:
             observed = prev['observed_at']
-        assets[key] = dict(prev, key=key, kind=kind, path=path, node=node,
-                           observed_at=observed, version=version or prev.get('version'),
-                           asset_id=asset_id or prev.get('asset_id'))
+            newer = False
+        readme_val = prev.get('has_readme')
+        if has_readme is not None and (readme_val is None or newer):
+            readme_val = bool(has_readme)
+        archive_val = prev.get('archive_only')
+        if archive_only is not None and (archive_val is None or newer):
+            archive_val = bool(archive_only)
+        entry = dict(prev, key=key, kind=kind, path=path, node=node,
+                     observed_at=observed, version=version or prev.get('version'),
+                     asset_id=asset_id or prev.get('asset_id'))
+        if readme_val is not None:
+            entry['has_readme'] = readme_val
+        if archive_val is not None:
+            entry['archive_only'] = archive_val
+        assets[key] = entry
     if storage_state:
         state = Path(storage_state)
         settings = read(state / 'settings.json', {})
@@ -144,13 +184,45 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
                 with sqlite3.connect(database.resolve().as_uri() + '?mode=ro&immutable=1', uri=True) as db:
                     if valid:
                         coverage.append(dict(key=key, observed_at=head['observed_at'], database=str(database), source='full_scan'))
-                    kind = next((k for k, folder in KINDS.items() if root['path'] == '/data/share/' + folder), None)
+                    kind = next((k for k, folder in KINDS.items()
+                                 if root['path'] in ('/data/share/' + folder, '/data/share_cold/' + folder)), None)
                     if kind:
-                        for (raw,) in db.execute('SELECT data FROM entries WHERE parent=? AND kind IN (?,?)',
-                                                 (json.dumps(''), 'directory', 'link')):
+                        for entry_kind, raw in db.execute('SELECT kind, data FROM entries WHERE parent=? AND kind IN (?,?)',
+                                                          (json.dumps(''), 'directory', 'link')):
                             row = json.loads(raw)
-                            if row.get('relative') and not row['relative'].startswith('.'):
-                                add(kind, str(PurePosixPath(root['path']) / row['relative']), root['node'], head.get('observed_at'))
+                            rel = row.get('relative')
+                            if rel and not rel.startswith('.'):
+                                readme_flag = None
+                                archive_flag = None
+                                if valid and entry_kind == 'directory':
+                                    rel_json = json.dumps(rel, ensure_ascii=True)
+                                    has_any_child = db.execute(
+                                        'SELECT 1 FROM entries WHERE parent=? LIMIT 1',
+                                        (rel_json,),
+                                    ).fetchone() is not None
+                                    if has_any_child:
+                                        readme_flag = db.execute(
+                                            "SELECT 1 FROM entries WHERE parent=? AND kind='file' AND name='readme.md' LIMIT 1",
+                                            (rel_json,),
+                                        ).fetchone() is not None
+                                        prefix_lo = json.dumps(rel + '/', ensure_ascii=True)[:-1]
+                                        prefix_hi = rel_json[:-1] + '0'
+                                        has_payload = False
+                                        all_archives = True
+                                        for (fname,) in db.execute(
+                                            "SELECT name FROM entries WHERE kind='file' AND key>=? AND key<?",
+                                            (prefix_lo, prefix_hi),
+                                        ):
+                                            if not fname or fname.startswith('.') or fname in METADATA_FILENAMES:
+                                                continue
+                                            has_payload = True
+                                            if not is_archive_path(fname):
+                                                all_archives = False
+                                                break
+                                        if has_payload:
+                                            archive_flag = all_archives
+                                add(kind, str(PurePosixPath(root['path']) / rel), root['node'],
+                                    head.get('observed_at'), has_readme=readme_flag, archive_only=archive_flag)
                     elif root.get('category') in {'member', 'member_shared'}:
                         # File names alone cannot reliably identify a dataset/model. Keep candidates private.
                         for (raw,) in db.execute("SELECT data FROM entries WHERE kind='file' AND name='sounex-asset.json'"):
@@ -166,11 +238,12 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
         when = shared.get('observed_at')
         for row in shared.get('items', []):
             kind, path = row['kind'], row['location']
-            if kind not in KINDS or not within(path, '/data/share/' + KINDS[kind]):
+            if kind not in KINDS or not (within(path, '/data/share/' + KINDS[kind]) or within(path, '/data/share_cold/' + KINDS[kind])):
                 raise ValueError('共享目录快照类型或位置无效')
             fields = row.get('fields', {})
             slug = PurePosixPath(path).name
-            add(kind, path, 'share', when, fields.get('version'), 'sounex:' + kind + ':' + slug)
+            readme_flag = row.get('has_readme') if isinstance(row.get('has_readme'), bool) else None
+            add(kind, path, 'share', when, fields.get('version'), 'sounex:' + kind + ':' + slug, has_readme=readme_flag)
         # The shallow collector filters undeclared dirs. It can prove presence, never total absence.
         if not fresh(when, as_of, max_age_hours) or any(shared.get('rejected', {}).values()):
             gaps.append(dict(scope='shared', reason='浅层快照过期或存在无法读取的声明'))
@@ -264,6 +337,7 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
     unverified = []
     for kind, records in rows.items():
         matched = set()
+        archive_flagged_records = set()
         for asset in inventory['assets']:
             if asset['kind'] != kind or not status[kind]['ready'] or not fresh(asset.get('observed_at'), as_of, max_age_hours):
                 continue
@@ -291,6 +365,16 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
                 finding('ambiguous', kind, asset, related=[r['record_id'] for r in exact_ids])
             if not linked:
                 finding('unregistered', kind, asset)
+            if asset.get('has_readme') is False:
+                finding('missing_readme', kind, asset,
+                        record=linked[0] if len(linked) == 1 else None,
+                        related=[r['record_id'] for r in linked] if len(linked) > 1 else ())
+            if asset.get('archive_only') is True:
+                finding('archive_only', kind, asset,
+                        record=linked[0] if len(linked) == 1 else None,
+                        related=[r['record_id'] for r in linked] if len(linked) > 1 else (),
+                        detail='目录载荷仅包含未解压压缩包')
+                archive_flagged_records.update(r['record_id'] for r in linked)
             for record in linked:
                 matched.add(record['record_id'])
                 matched_records.add((kind, record['record_id']))
@@ -302,6 +386,43 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
                 # Subset/version cards can legitimately differ from their parent ledger row.
                 if record in exact_ids and record.get('version') and asset.get('version') and record['version'] != asset['version']:
                     finding('version_mismatch', kind, asset, record)
+        # Flag ledger rows whose valid server path directly points to an unextracted archive file.
+        for record in records:
+            rid = record['record_id']
+            if rid in archive_flagged_records:
+                continue
+            r_key, _ = record_keys[kind][rid]
+            if r_key is not None and is_archive_path(r_key.split(':', 1)[1]):
+                finding('archive_only', kind, record=record, detail='台账路径直接指向压缩包文件')
+                evaluated_records.add((kind, rid))
+        # Detect duplicate canonical storage paths or duplicate normalized primary titles within the same table.
+        if status[kind]['ready']:
+            def _distinct_versions(group):
+                versions = [r['version'].strip() for r in group if isinstance(r.get('version'), str) and r['version'].strip()]
+                return len(versions) == len(group) and len(set(versions)) == len(group)
+
+            dup_clusters = {}
+            by_path = {}
+            by_title = {}
+            for record in records:
+                r_key, r_err = record_keys[kind][record['record_id']]
+                if r_key is not None and r_err is None:
+                    by_path.setdefault(r_key, []).append(record)
+                norm_title = _normalize_title(record.get('title'))
+                if norm_title:
+                    by_title.setdefault(norm_title, []).append(record)
+            for r_key, group in by_path.items():
+                if len(group) <= 1 or _distinct_versions(group):
+                    continue
+                rids = tuple(sorted(r['record_id'] for r in group))
+                dup_clusters.setdefault(rids, []).append('重复路径：' + r_key.split(':', 1)[1])
+            for norm_title, group in by_title.items():
+                if len(group) <= 1 or _distinct_versions(group):
+                    continue
+                rids = tuple(sorted(r['record_id'] for r in group))
+                dup_clusters.setdefault(rids, []).append('重复名称：' + norm_title)
+            for rids, reasons in sorted(dup_clusters.items()):
+                finding('duplicate_ledger', kind, related=rids, detail='；'.join(reasons))
         for record in records:
             if record['record_id'] in matched:
                 continue
@@ -343,7 +464,7 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
                     is_checked = True
         else:
             rec_id = (item.get('record') or {}).get('record_id')
-            if item['code'] == 'unmapped_ledger':
+            if item['code'] in ('unmapped_ledger', 'duplicate_ledger', 'archive_only'):
                 is_checked = status[item['kind']]['ready']
             else:
                 is_checked = (
@@ -374,7 +495,11 @@ def markdown(report):
         lines.append('| ' + ' | '.join(map(clean, (kind, '可核对' if source['ready'] else source['reason'], source['observed_at']))) + ' |')
     lines += ['', '## 需要管理员处理', '', '| 问题 ID | 问题 | 服务器位置 / 台账记录 | 处理状态 | 本轮状态 |', '| --- | --- | --- | --- | --- |']
     for item in report['findings']:
-        reference = (item.get('asset') or {}).get('path') or (item.get('record') or {}).get('record_id')
+        reference = (
+            (item.get('asset') or {}).get('path')
+            or (item.get('record') or {}).get('record_id')
+            or ', '.join(item.get('related_records') or [])
+        )
         label = item['title'] + ('（' + item['detail'] + '）' if item.get('detail') else '')
         lines += ['| ' + ' | '.join(map(clean, (item['id'], label, reference, states[item['status']], observations[item['observation']]))) + ' |']
     if not report['findings']:

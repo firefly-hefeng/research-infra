@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import errno
 import fcntl
 import hashlib
 import json
@@ -19,10 +20,14 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import uuid
 
-from shared_assets import ID, ROOTS, SCHEMA, collect, validated, validated_aliases
+from shared_assets import (
+    ID, ROOTS, SCHEMA, collect, publication_digest, read_manifest,
+    validated, validated_aliases, validated_owner, validated_storage_tier,
+)
 
 API = "https://open.feishu.cn/open-apis"
 KEY_FIELD, INFO_FIELD = "平台资产ID", "平台入库信息"
+OWNER_FALLBACK_FIELDS = ("负责人", "跟进人", "申请或提供人")
 RECORD = re.compile(r"rec[A-Za-z0-9]+\Z")
 INVISIBLE_CHARS = re.compile(r"[\u200b-\u200d\u2060\ufeff]")
 RECORD_NOT_FOUND_CODES = frozenset({"1254043", "1254004", "http_404", "record_not_found"})
@@ -35,13 +40,19 @@ VERSION_FIELDS = ("固定版本", "版本号", "版本", "version")
 NODE_FIELDS = ("服务器节点", "节点", "node")
 _PATH_TOKEN = r"[^\s\u3000-\u303f\uff00-\uffef\u4e00-\u9fff;,)\]}\"'<>`\\]+"
 _PATH_LEFT = r"(?:^|[\s：:（(\[【,;，；、])"
-_SHARE_PATH_RE = re.compile(_PATH_LEFT + r"(?P<path>/data/share(?:/" + _PATH_TOKEN + r")?)")
+_SHARE_PATH_RE = re.compile(_PATH_LEFT + r"(?P<path>/data/share(?:/" + _PATH_TOKEN + r")?)(?![A-Za-z0-9._/-])")
+_SHARE_COLD_PATH_RE = re.compile(
+    _PATH_LEFT + r"(?P<path>/data/share_cold(?:/(?:datasets|models|bench)(?:/" + _PATH_TOKEN + r")?)?)(?![A-Za-z0-9._/-])"
+)
 _NODE_PATH_RE = re.compile(
     _PATH_LEFT
     + r"(?:\[(?P<md_host>[^\]\s]+)\]\(https?://[^)\s]+\)|(?P<raw_host>[A-Za-z0-9._-]+))"
     + r"\s*:\s*(?P<path>/" + _PATH_TOKEN + r")"
 )
-_SHARE_CONTAINER_ROOTS = frozenset({"/data/share", "/data/share/datasets", "/data/share/models", "/data/share/bench"})
+_SHARE_CONTAINER_ROOTS = frozenset({
+    "/data/share", "/data/share/datasets", "/data/share/models", "/data/share/bench",
+    "/data/share_cold", "/data/share_cold/datasets", "/data/share_cold/models", "/data/share_cold/bench",
+})
 FIELD_OWNERSHIP = {
     "disk_authoritative": [KEY_FIELD, INFO_FIELD, "location", "version"],
     "feishu_human_authoritative": "all_non_machine_columns_including_human_edited_title",
@@ -113,12 +124,32 @@ def candidate_titles(payload):
     return titles
 
 
+def _is_share_path(norm):
+    return norm in ("/data/share", "/data/share_cold") or norm.startswith(("/data/share/", "/data/share_cold/"))
+
+
+def _extract_shared_slug(kind, location):
+    if not isinstance(location, str) or kind not in ROOTS:
+        return None, None
+    for tier, base in (("hot", "/data/share/"), ("cold", "/data/share_cold/")):
+        prefix = base + ROOTS[kind] + "/"
+        if location.startswith(prefix):
+            slug = location[len(prefix):]
+            if ID.fullmatch(slug):
+                return slug, tier
+    return None, None
+
+
 def entry_info(payload):
     fields = payload['fields']
     labels = {'title': '名称', 'version': '版本', 'quantity': '规模', 'summary': '简介',
               'source': '来源', 'license': '许可', 'usage': '使用说明',
               'task': '评测任务', 'split': '数据划分', 'metric': '指标'}
     lines = ['共享目录：' + payload['location']]
+    if payload.get('storage_tier') == 'cold':
+        lines.append('存储层级：冷盘')
+    if payload.get('owner'):
+        lines.append('负责人：' + payload['owner'])
     for key, label in labels.items():
         if key in fields:
             lines.append(label + '：' + fields[key])
@@ -127,7 +158,7 @@ def entry_info(payload):
 
 
 def parse_entry_info(text):
-    path, version = None, None
+    path, version, owner = None, None, None
     for line in plain(text).splitlines():
         stripped = line.strip()
         if path is None:
@@ -144,7 +175,14 @@ def parse_entry_info(text):
                     if value:
                         version = value
                     break
-    return {"path": path, "version": version}
+        if owner is None:
+            for prefix in ("负责人：", "负责人:"):
+                if stripped.startswith(prefix):
+                    value = stripped[len(prefix):].strip()
+                    if value:
+                        owner = value
+                    break
+    return {"path": path, "version": version, "owner": owner}
 
 
 def validate_api_base(url):
@@ -285,7 +323,7 @@ def load_config(path):
     for table in tables.values():
         if not isinstance(table, dict) or not re.fullmatch(r"tbl[A-Za-z0-9]+", table.get("table_id", "")) or not isinstance(table.get("name_field"), str) or not table["name_field"].strip():
             raise ValueError("Invalid table configuration")
-        for opt in ("path_field", "version_field", "node_field"):
+        for opt in ("path_field", "version_field", "node_field", "owner_field", "audit_field"):
             if table.get(opt) is not None and (not isinstance(table[opt], str) or not table[opt].strip()):
                 raise ValueError("Invalid table configuration: " + opt)
     bindings = config.get("bindings", {})
@@ -305,19 +343,25 @@ def load_config(path):
     return config
 
 
+def check_table_access(client, kind, table):
+    fields = {row["field_name"]: row for row in client.fields(table["table_id"])
+              if isinstance(row, dict) and isinstance(row.get("field_name"), str)}
+    needed = (table["name_field"], KEY_FIELD, INFO_FIELD)
+    missing = [name for name in needed if name not in fields or fields[name].get("type") != 1]
+    if missing:
+        raise LedgerError("text_columns_missing:" + kind + ":" + ",".join(missing))
+    if not fields[table["name_field"]].get("is_primary"):
+        raise LedgerError("configured_name_not_primary:" + kind)
+    client.find(table["table_id"], KEY_FIELD, "sounex:permission-probe:no-record")
+    return "schema_and_read_verified_write_not_yet_verified", fields
+
+
 def check_access(client, config):
     """This proves read/schema access only; real writes still require a canary."""
     checks = {}
     for kind, table in config["tables"].items():
-        fields = {row["field_name"]: row for row in client.fields(table["table_id"])}
-        needed = (table["name_field"], KEY_FIELD, INFO_FIELD)
-        missing = [name for name in needed if name not in fields or fields[name].get("type") != 1]
-        if missing:
-            raise LedgerError("text_columns_missing:" + kind + ":" + ",".join(missing))
-        if not fields[table["name_field"]].get("is_primary"):
-            raise LedgerError("configured_name_not_primary:" + kind)
-        client.find(table["table_id"], KEY_FIELD, "sounex:permission-probe:no-record")
-        checks[kind] = "schema_and_read_verified_write_not_yet_verified"
+        status, _ = check_table_access(client, kind, table)
+        checks[kind] = status
     return checks
 
 
@@ -361,22 +405,40 @@ class Queue:
 
     def enqueue(self, snapshot):
         count = 0
+        # Detect same (kind, slug) appearing multiple times across hot/cold tiers and fail closed for that asset.
+        asset_counts = {}
         for row in snapshot["items"]:
-            if not row.get("declared") or row.get("ledger_requested") is not True:
+            kind = row.get("kind")
+            slug, _ = _extract_shared_slug(kind, row.get("location"))
+            if slug is not None:
+                asset_id = "sounex:" + kind + ":" + slug
+                asset_counts[asset_id] = asset_counts.get(asset_id, 0) + 1
+        conflicted_assets = {aid for aid, n in asset_counts.items() if n > 1}
+        for row in snapshot["items"]:
+            if not row.get("declared") or row.get("ledger_requested") is not True or row.get("tier_conflict"):
                 continue
             kind = row["kind"]
             if kind not in self.config["tables"]:
                 raise LedgerError("table_not_configured:" + kind)
-            prefix = "/data/share/" + ROOTS[kind] + "/"
-            slug = row["location"].removeprefix(prefix)
-            if not row["location"].startswith(prefix) or not ID.fullmatch(slug):
+            slug, storage_tier = _extract_shared_slug(kind, row["location"])
+            if slug is None:
                 raise ValueError("Invalid public asset path")
+            row_tier = validated_storage_tier(row, default=storage_tier)
+            if row_tier != storage_tier:
+                raise ValueError("Storage tier does not match public asset path")
             fields = validated({**row["fields"], "schema": SCHEMA, "kind": kind, "visibility": "lab"}, kind)
             aliases = validated_aliases(row) if row.get("aliases") else []
+            owner = validated_owner(row)
             asset = "sounex:" + kind + ":" + slug
+            if asset in conflicted_assets:
+                continue
             payload_data = dict(kind=kind, location=row["location"], fields=fields)
             if aliases:
                 payload_data["aliases"] = aliases
+            if owner:
+                payload_data["owner"] = owner
+            if storage_tier != "hot":
+                payload_data["storage_tier"] = storage_tier
             payload = canonical(payload_data)
             digest = hashlib.sha256(payload.encode()).hexdigest()
             latest = self.db.execute(
@@ -477,11 +539,40 @@ class Queue:
             raise LedgerError("invalid_response", uncertain=True)
         return record
 
-    def sync_one(self, job, client):
+    def _resolve_owner_column(self, client, table_id, table_cfg, schema_cache):
+        if schema_cache is None:
+            schema_cache = {}
+        if table_id not in schema_cache:
+            if not hasattr(client, "fields"):
+                schema_cache[table_id] = {}
+            else:
+                schema_cache[table_id] = {
+                    row["field_name"]: row
+                    for row in client.fields(table_id)
+                    if isinstance(row, dict) and isinstance(row.get("field_name"), str)
+                }
+        fields_map = schema_cache[table_id]
+        reserved = {table_cfg["name_field"], KEY_FIELD, INFO_FIELD}
+        configured = table_cfg.get("owner_field")
+        if configured:
+            col = fields_map.get(configured)
+            if col and col.get("type") == 1 and configured not in reserved:
+                return configured
+            return None
+        for cand in OWNER_FALLBACK_FIELDS:
+            col = fields_map.get(cand)
+            if col and col.get("type") == 1 and cand not in reserved:
+                return cand
+        return None
+
+    def sync_one(self, job, client, *, schema_cache=None):
         payload = json.loads(job["payload"])
         table = self.config["tables"][payload["kind"]]
         table_id, asset = table["table_id"], job["asset"]
         owned = {KEY_FIELD: asset, INFO_FIELD: entry_info(payload)}
+        owner = payload.get("owner")
+        owner_col = self._resolve_owner_column(client, table_id, table, schema_cache) if owner else None
+        expected_readback = dict(owned)
         binding = self.db.execute("SELECT record_id FROM bindings WHERE asset=?", (asset,)).fetchone()
         configured = self.config.get("bindings", {}).get(asset)
         if binding and configured and binding[0] != configured:
@@ -523,9 +614,14 @@ class Queue:
             if existing_key and existing_key != asset:
                 raise LedgerError("record_owned_by_another_asset")
             self.bind(asset, table_id, record_id)
-            if any(plain(fields.get(key)) != value for key, value in owned.items()):
+            write_fields = dict(owned)
+            # Only backfill owner into an empty human column; never overwrite human-filled values.
+            if owner and owner_col and not plain(fields.get(owner_col)).strip():
+                write_fields[owner_col] = owner
+                expected_readback[owner_col] = owner
+            if any(plain(fields.get(key)) != value for key, value in write_fields.items()):
                 try:
-                    client.update(table_id, record_id, owned)
+                    client.update(table_id, record_id, write_fields)
                 except LedgerError as exc:
                     if _is_record_not_found(exc):
                         raise LedgerError("bound_record_deleted") from None
@@ -533,8 +629,12 @@ class Queue:
         else:
             self.db.execute("UPDATE jobs SET state='creating' WHERE id=?", (job["id"],))
             self.db.commit()
+            create_fields = {table["name_field"]: payload["fields"]["title"], **owned}
+            if owner and owner_col:
+                create_fields[owner_col] = owner
+                expected_readback[owner_col] = owner
             try:
-                record = client.create(table_id, {table["name_field"]: payload["fields"]["title"], **owned}, job["client_token"])
+                record = client.create(table_id, create_fields, job["client_token"])
                 record_id = record["record_id"]
                 self.bind(asset, table_id, record_id)
             except LedgerError as exc:
@@ -547,11 +647,11 @@ class Queue:
                 return
         record = self._get_bound_record(client, table_id, record_id)
         fields = record.get("fields") or {}
-        if any(plain(fields.get(key)) != value for key, value in owned.items()):
+        if any(plain(fields.get(key)) != value for key, value in expected_readback.items()):
             raise LedgerError("readback_mismatch")
         self.mark(job, "synced", verified=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
-    def run(self, client, limit=50, active_assets=None):
+    def run(self, client, limit=50, active_assets=None, *, only_assets=None, schema_cache=None):
         configured_bindings = self.config.get("bindings", {})
         if configured_bindings:
             for asset in configured_bindings:
@@ -560,12 +660,26 @@ class Queue:
                     (asset,),
                 )
             self.db.commit()
+        cache = {} if schema_cache is None else schema_cache
+        only_list = sorted(only_assets) if only_assets is not None else None
         attempted = set()
         for _ in range(limit):
             now_ts = time.time()
-            candidates = self.db.execute("""SELECT * FROM jobs j WHERE state!='synced' AND retry_at<=?
-                AND NOT EXISTS (SELECT 1 FROM jobs old WHERE old.asset=j.asset AND old.id<j.id AND old.state!='synced')
-                ORDER BY id LIMIT ?""", (now_ts, limit)).fetchall()
+            if only_list is not None:
+                if not only_list:
+                    break
+                placeholders = ",".join("?" for _ in only_list)
+                candidates = self.db.execute(
+                    f"""SELECT * FROM jobs j WHERE state!='synced' AND retry_at<=?
+                        AND j.asset IN ({placeholders})
+                        AND NOT EXISTS (SELECT 1 FROM jobs old WHERE old.asset=j.asset AND old.id<j.id AND old.state!='synced')
+                        ORDER BY id LIMIT ?""",
+                    (now_ts, *only_list, limit),
+                ).fetchall()
+            else:
+                candidates = self.db.execute("""SELECT * FROM jobs j WHERE state!='synced' AND retry_at<=?
+                    AND NOT EXISTS (SELECT 1 FROM jobs old WHERE old.asset=j.asset AND old.id<j.id AND old.state!='synced')
+                    ORDER BY id LIMIT ?""", (now_ts, limit)).fetchall()
             job = next((row for row in candidates if row["id"] not in attempted), None)
             if job is None:
                 break
@@ -575,7 +689,7 @@ class Queue:
                 self.mark(job, state, 'publication_not_currently_shared')
                 continue
             try:
-                self.sync_one(job, client)
+                self.sync_one(job, client, schema_cache=cache)
             except LedgerError as exc:
                 state = "uncertain" if job["state"] in ("creating", "uncertain") else "retry"
                 self.mark(job, state, exc.code)
@@ -593,10 +707,15 @@ class Queue:
             data = json.loads(row["payload"])
             previous = self.db.execute("SELECT error,state FROM jobs WHERE asset=? AND id<? AND state!='synced' ORDER BY id LIMIT 1",
                                        (row["asset"], row["id"])).fetchone()
-            items.append(dict(asset=row["asset"], kind=data["kind"], location=data["location"],
-                              version=data["fields"]["version"], digest=row["digest"], state="blocked_by_previous" if previous else row["state"],
-                              error=previous["error"] if previous else row["error"], record_id=row["record_id"],
-                              verified_at=row["verified_at"], attempts=row["attempts"]))
+            item = dict(asset=row["asset"], kind=data["kind"], location=data["location"],
+                        storage_tier=data.get("storage_tier", "hot"),
+                        version=data["fields"]["version"], digest=row["digest"],
+                        state="blocked_by_previous" if previous else row["state"],
+                        error=previous["error"] if previous else row["error"], record_id=row["record_id"],
+                        verified_at=row["verified_at"], attempts=row["attempts"])
+            if data.get("owner"):
+                item["owner"] = data["owner"]
+            items.append(item)
         return {"schema": "sounex.ledger-status.v1", "observed_at": datetime.now(timezone.utc).isoformat(), "items": items}
 
 
@@ -646,12 +765,12 @@ def _parse_snapshot_path(raw_path, explicit_node=None, *, node_hosts=None):
         if "\\" not in text and ".." not in PurePosixPath(text).parts and not any(ord(c) < 32 for c in text):
             if not re.search(r"[\u3000-\u303f\uff00-\uffef\u4e00-\u9fff;,)\]}\"'<>`]", text):
                 norm = str(PurePosixPath(text))
-                if norm == "/data/share" or norm.startswith("/data/share/"):
+                if _is_share_path(norm):
                     return norm, "share"
                 return norm, node
         if ".." in PurePosixPath(text).parts:
             return text, node
-    # 2. Embedded /data/share/... path inside multiline or Chinese prose (prefer specific asset over container root)
+    # 2. Embedded /data/share/... path inside multiline or Chinese prose (prefer hot /data/share/... first)
     share_candidates = []
     for match in _SHARE_PATH_RE.finditer(text):
         raw_cand = match.group("path")
@@ -663,6 +782,18 @@ def _parse_snapshot_path(raw_path, explicit_node=None, *, node_hosts=None):
     if share_candidates:
         specific = next((p for p in share_candidates if p not in _SHARE_CONTAINER_ROOTS), None)
         return (specific or share_candidates[0]), "share"
+    # 2b. Embedded /data/share_cold/(datasets|models|bench)/... path when no hot /data/share/... path is present
+    cold_candidates = []
+    for match in _SHARE_COLD_PATH_RE.finditer(text):
+        raw_cand = match.group("path")
+        if ".." in PurePosixPath(raw_cand).parts:
+            return text, node
+        norm = _clean_extracted_path(raw_cand)
+        if norm and (norm == "/data/share_cold" or norm.startswith("/data/share_cold/")):
+            cold_candidates.append(norm)
+    if cold_candidates:
+        specific = next((p for p in cold_candidates if p not in _SHARE_CONTAINER_ROOTS), None)
+        return (specific or cold_candidates[0]), "share"
     # 3. Node / IP / Markdown-link prefixed paths (share:, 101:, 47:, 101.x.x.x:, 47.x.x.x:, [47.x.x.x](http://...):, or node_hosts)
     for match in _NODE_PATH_RE.finditer(text):
         host = match.group("md_host") or match.group("raw_host")
@@ -675,7 +806,7 @@ def _parse_snapshot_path(raw_path, explicit_node=None, *, node_hosts=None):
         norm = _clean_extracted_path(raw_cand)
         if not norm:
             continue
-        if norm == "/data/share" or norm.startswith("/data/share/"):
+        if _is_share_path(norm):
             return norm, "share"
         if resolved in ("101", "47"):
             if node and node != resolved:
@@ -811,14 +942,326 @@ def publish_ledger_snapshot(snap, output_path, configured_kinds):
     return dict(written=False, retained_previous=False, complete_tables=complete_count)
 
 
-def sync_all(config, state_dir, share, *, snapshot_out=None, shared_out=None, reconcile_config=None, api_base=None):
+def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", cold_share=None, owner=None):
+    if kind not in ROOTS:
+        raise ValueError("Invalid asset kind")
+    if not isinstance(slug, str) or not ID.fullmatch(slug):
+        raise ValueError("Invalid asset slug")
+    if storage_tier not in ("hot", "cold"):
+        raise ValueError("Invalid storage_tier")
+    caller_owner = validated_owner({"owner": owner}) if owner is not None else None
+    if storage_tier == "cold":
+        if cold_share is None:
+            raise ValueError("Cold share root is not configured")
+        base_dir = Path(cold_share)
+        base_prefix = "/data/share_cold"
+        opposite_dir = Path(share_root) if share_root is not None else None
+    else:
+        base_dir = Path(share_root)
+        base_prefix = "/data/share"
+        opposite_dir = Path(cold_share) if cold_share is not None else None
+    if opposite_dir is not None and not opposite_dir.is_symlink():
+        opp_lib = opposite_dir / ROOTS[kind]
+        if opp_lib.is_dir() and not opp_lib.is_symlink() and os.path.lexists(opp_lib / slug):
+            raise ValueError("Duplicate asset slug exists in both hot and cold tiers")
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    root_dir = base_dir / ROOTS[kind]
+    if base_dir.is_symlink():
+        raise ValueError("Share root must not be a symlink")
+    try:
+        rootfd = os.open(root_dir, flags)
+    except FileNotFoundError:
+        raise FileNotFoundError("Library root directory not found on disk") from None
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise ValueError("Library root must be a real directory, not a symlink") from None
+        raise
+    try:
+        try:
+            fd = os.open(slug, flags, dir_fd=rootfd)
+        except FileNotFoundError:
+            raise FileNotFoundError("Asset directory not found on disk") from None
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise ValueError("Asset path must be a real directory, not a symlink") from None
+            raise
+        try:
+            raw = read_manifest(fd)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(rootfd)
+    if raw is None:
+        raise FileNotFoundError("sounex-asset.json not found on disk")
+    data = validated(raw, kind)
+    aliases = validated_aliases(raw)
+    disk_owner = validated_owner(raw)
+    declared_tier = validated_storage_tier(raw, default="hot")
+    if declared_tier != storage_tier:
+        raise ValueError("Manifest storage_tier does not match requested storage_tier")
+    if caller_owner is not None and caller_owner != disk_owner:
+        raise ValueError("Owner does not match signed disk manifest")
+    request = raw.get("ledger_sync") if isinstance(raw, dict) else None
+    expected_digest = publication_digest(kind, data, aliases or None, disk_owner, storage_tier)
+    if not (isinstance(request, dict) and request == {
+        "ready": True,
+        "version": data.get("version"),
+        "metadata_sha256": expected_digest,
+    }):
+        raise ValueError("Disk manifest is not signed for ledger sync")
+    location = f"{base_prefix}/{ROOTS[kind]}/{slug}"
+    item = dict(
+        id=f"shared-{kind}-" + hashlib.sha256(slug.encode()).hexdigest()[:24],
+        kind=kind,
+        location=location,
+        storage_tier=storage_tier,
+        declared=True,
+        ledger_requested=True,
+        fields=data,
+    )
+    if aliases:
+        item["aliases"] = aliases
+    if disk_owner:
+        item["owner"] = disk_owner
+    return item, disk_owner
+
+
+def sync_asset(config, state_dir, share_root, *, kind, slug, storage_tier="hot", cold_share=None, owner=None, api_base=None):
+    """Verify a signed on-disk asset and synchronously push/claim/update its Feishu ledger row."""
+    if kind not in config["tables"]:
+        raise LedgerError("table_not_configured:" + str(kind))
+    item, disk_owner = _load_verified_disk_asset(
+        share_root, kind=kind, slug=slug, storage_tier=storage_tier, cold_share=cold_share, owner=owner,
+    )
+    asset = f"sounex:{kind}:{slug}"
+    snap = dict(
+        schema_version=1,
+        observed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        rejected={k: 0 for k in ROOTS},
+        items=[item],
+    )
+    with locked(Path(state_dir)):
+        queue = Queue(Path(state_dir) / "outbox.sqlite3", config)
+        try:
+            queue.enqueue(snap)
+            queue.db.execute(
+                "UPDATE jobs SET retry_at=0 WHERE asset=? AND state!='synced'",
+                (asset,),
+            )
+            queue.db.commit()
+            worker_error = None
+            try:
+                client = Feishu(config, api_base=api_base)
+                _, fields_map = check_table_access(client, kind, config["tables"][kind])
+                schema_cache = {config["tables"][kind]["table_id"]: fields_map}
+                queue.run(client, limit=20, active_assets={asset}, only_assets={asset}, schema_cache=schema_cache)
+            except LedgerError as exc:
+                worker_error = exc.code
+            receipts = queue.receipts()
+            if worker_error is not None:
+                receipts["worker_error"] = worker_error
+            write_json(Path(state_dir) / "status.json", receipts)
+        finally:
+            queue.db.close()
+    entry = next((r for r in receipts["items"] if r["asset"] == asset), None) or {}
+    state = entry.get("state") or "retry"
+    err = worker_error or entry.get("error")
+    ok = worker_error is None and state == "synced" and bool(entry.get("record_id")) and bool(entry.get("verified_at"))
+    return {
+        "ok": ok,
+        "state": state if worker_error is None else "sync_failed",
+        "asset": asset,
+        "kind": kind,
+        "slug": slug,
+        "location": item["location"],
+        "storage_tier": storage_tier,
+        "owner": disk_owner,
+        "version": item["fields"]["version"],
+        "record_id": entry.get("record_id"),
+        "verified_at": entry.get("verified_at") if ok else None,
+        "error": None if ok else err,
+    }
+
+
+def write_audit_issues(client, config, reconcile_report, *, dry_run=False):
+    """Optionally write concise audit summaries into a dedicated text audit_field on existing records only."""
+    if not isinstance(reconcile_report, dict) or reconcile_report.get("schema") != "sounex.resource-reconciliation.v1":
+        raise ValueError("Invalid reconcile report")
+    findings = reconcile_report.get("findings")
+    if not isinstance(findings, list):
+        raise ValueError("Invalid reconcile report findings")
+    when = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    issues_by_record = {}
+    unrechecked_records = set()
+    for item in findings:
+        if not isinstance(item, dict):
+            continue
+        if item.get("status") not in ("open", "in_progress"):
+            continue
+        kind = item.get("kind")
+        if kind not in ROOTS:
+            continue
+        rec_ids = set()
+        rec = item.get("record")
+        if isinstance(rec, dict) and isinstance(rec.get("record_id"), str) and RECORD.fullmatch(rec["record_id"]):
+            rec_ids.add(rec["record_id"])
+        for rel in item.get("related_records") or []:
+            if isinstance(rel, str) and RECORD.fullmatch(rel):
+                rec_ids.add(rel)
+        if not rec_ids:
+            continue
+        if item.get("observation") != "present":
+            for rid in rec_ids:
+                unrechecked_records.add((kind, rid))
+            continue
+        label = item.get("title") or item.get("code") or "存在差异"
+        detail = item.get("detail")
+        note = f"{label}（{detail}）" if isinstance(detail, str) and detail.strip() else str(label)
+        for rid in rec_ids:
+            bucket = issues_by_record.setdefault((kind, rid), [])
+            if note not in bucket:
+                bucket.append(note)
+
+    report_complete = reconcile_report.get("status") == "complete" and not (reconcile_report.get("gaps") or [])
+    ledger_meta = reconcile_report.get("ledger") if isinstance(reconcile_report.get("ledger"), dict) else {}
+    table_results = {}
+    configured_active = 0
+    had_error = False
+    for kind, table_cfg in config["tables"].items():
+        table_id = table_cfg["table_id"]
+        audit_field = table_cfg.get("audit_field")
+        preview_rows = [
+            {"record_id": rid, "proposed": ("[巡检] " + "；".join(notes))[:480]}
+            for (k, rid), notes in sorted(issues_by_record.items()) if k == kind
+        ]
+        if not audit_field:
+            entry = {
+                "table_id": table_id,
+                "status": "audit_column_not_configured",
+                "audit_field": None,
+                "updated": 0,
+                "cleared": 0,
+            }
+            if dry_run:
+                entry.update(dry_run=True, would_update=0, would_clear=0, planned=[], preview=preview_rows)
+            table_results[kind] = entry
+            continue
+        reserved = {table_cfg["name_field"], KEY_FIELD, INFO_FIELD}
+        if audit_field in reserved:
+            entry = {
+                "table_id": table_id,
+                "status": "audit_column_not_configured",
+                "audit_field": audit_field,
+                "reason": "reserved_column",
+                "updated": 0,
+                "cleared": 0,
+            }
+            if dry_run:
+                entry.update(dry_run=True, would_update=0, would_clear=0, planned=[], preview=preview_rows)
+            table_results[kind] = entry
+            continue
+        try:
+            fields_map = {
+                row["field_name"]: row
+                for row in client.fields(table_id)
+                if isinstance(row, dict) and isinstance(row.get("field_name"), str)
+            }
+            col = fields_map.get(audit_field)
+            if not col or col.get("type") != 1:
+                entry = {
+                    "table_id": table_id,
+                    "status": "audit_column_not_configured",
+                    "audit_field": audit_field,
+                    "reason": "column_missing_or_not_text",
+                    "updated": 0,
+                    "cleared": 0,
+                }
+                if dry_run:
+                    entry.update(dry_run=True, would_update=0, would_clear=0, planned=[], preview=preview_rows)
+                table_results[kind] = entry
+                continue
+            configured_active += 1
+            existing = client.list_records(table_id)
+            kind_ready = bool((ledger_meta.get(kind) or {}).get("ready"))
+            updated, cleared = 0, 0
+            would_update, would_clear = 0, 0
+            planned = []
+            for rec in existing:
+                if not isinstance(rec, dict):
+                    continue
+                rid = rec.get("record_id")
+                if not isinstance(rid, str) or not RECORD.fullmatch(rid):
+                    continue
+                cur = plain((rec.get("fields") or {}).get(audit_field)).strip()
+                notes = issues_by_record.get((kind, rid))
+                if notes:
+                    desired = ("[巡检] " + "；".join(notes))[:480]
+                    if cur != desired:
+                        if dry_run:
+                            would_update += 1
+                            planned.append({
+                                "record_id": rid, "action": "update", "field": audit_field,
+                                "current": cur, "proposed": desired,
+                            })
+                        else:
+                            client.update(table_id, rid, {audit_field: desired})
+                            updated += 1
+                elif report_complete and kind_ready and (kind, rid) not in unrechecked_records and cur.startswith("[巡检]"):
+                    if dry_run:
+                        would_clear += 1
+                        planned.append({
+                            "record_id": rid, "action": "clear", "field": audit_field,
+                            "current": cur, "proposed": "正常",
+                        })
+                    else:
+                        client.update(table_id, rid, {audit_field: "正常"})
+                        cleared += 1
+            entry = {
+                "table_id": table_id,
+                "status": "ok",
+                "audit_field": audit_field,
+                "updated": updated,
+                "cleared": cleared,
+            }
+            if dry_run:
+                entry.update(dry_run=True, would_update=would_update, would_clear=would_clear, planned=planned)
+            table_results[kind] = entry
+        except LedgerError as exc:
+            had_error = True
+            entry = {
+                "table_id": table_id,
+                "status": "error",
+                "audit_field": audit_field,
+                "error": exc.code,
+                "updated": 0,
+                "cleared": 0,
+            }
+            if dry_run:
+                entry.update(dry_run=True, would_update=0, would_clear=0, planned=[])
+            table_results[kind] = entry
+    if configured_active == 0 and not had_error:
+        overall = "audit_column_not_configured"
+    elif had_error:
+        overall = "partial"
+    else:
+        overall = "ok"
+    return {
+        "schema": "sounex.ledger-audit-report.v1",
+        "observed_at": when,
+        "dry_run": bool(dry_run),
+        "status": overall,
+        "tables": table_results,
+    }
+
+
+def sync_all(config, state_dir, share, *, cold_share=None, snapshot_out=None, shared_out=None, reconcile_config=None, api_base=None):
     """Deterministic single-lock pipeline: collect -> push Feishu -> pull 3-table snapshot -> optional reconcile."""
     configured = set(config["tables"])
     snap_path = Path(snapshot_out) if snapshot_out is not None else (Path(state_dir) / "snapshot.json")
     with locked(Path(state_dir)):
         queue = Queue(Path(state_dir) / "outbox.sqlite3", config)
         try:
-            shared_snap = collect(Path(share))
+            shared_snap = collect(Path(share), cold_share=Path(cold_share) if cold_share is not None else None)
             if shared_out is not None:
                 write_json(Path(shared_out), shared_snap)
             enqueued = queue.enqueue(shared_snap)
@@ -891,14 +1334,21 @@ def sync_all(config, state_dir, share, *, snapshot_out=None, shared_out=None, re
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "run", "status", "snapshot", "unbind", "sync-all"))
+    parser.add_argument("command", choices=("check", "run", "status", "snapshot", "unbind", "sync-all", "sync-asset", "audit-report"))
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, default=Path("/var/lib/research-data-center/state/asset-ledger"))
     parser.add_argument("--share", type=Path, default=Path("/data/share"))
+    parser.add_argument("--cold-share", type=Path, default=None)
     parser.add_argument("--out", "--output", dest="out", type=Path)
     parser.add_argument("--snapshot-out", type=Path)
     parser.add_argument("--shared-out", type=Path)
     parser.add_argument("--reconcile-config", type=Path)
+    parser.add_argument("--reconcile-report", type=Path)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--kind", choices=("dataset", "model", "bench"))
+    parser.add_argument("--slug")
+    parser.add_argument("--storage-tier", choices=("hot", "cold"), default="hot")
+    parser.add_argument("--owner")
     parser.add_argument("--asset")
     parser.add_argument("--record-id")
     parser.add_argument("--api-base")
@@ -926,6 +1376,7 @@ def main():
                 config,
                 args.state_dir,
                 args.share,
+                cold_share=args.cold_share,
                 snapshot_out=args.snapshot_out or args.out,
                 shared_out=args.shared_out,
                 reconcile_config=args.reconcile_config,
@@ -933,6 +1384,30 @@ def main():
             )
             print(canonical(summary))
             return code
+        if args.command == "sync-asset":
+            if not args.kind or not args.slug:
+                raise ValueError("Specify --kind and --slug for sync-asset")
+            result = sync_asset(
+                config,
+                args.state_dir,
+                args.share,
+                kind=args.kind,
+                slug=args.slug,
+                storage_tier=args.storage_tier,
+                cold_share=args.cold_share,
+                owner=args.owner,
+                api_base=api_base,
+            )
+            print(canonical(result))
+            return 0 if result["ok"] else 2
+        if args.command == "audit-report":
+            if not args.reconcile_report:
+                raise ValueError("Specify --reconcile-report for audit-report")
+            report_data = json.loads(args.reconcile_report.read_text(encoding="utf-8"))
+            client = Feishu(config, api_base=api_base)
+            result = write_audit_issues(client, config, report_data, dry_run=args.dry_run)
+            print(canonical(result))
+            return 0 if result["status"] in ("ok", "audit_column_not_configured") else 2
         with locked(args.state_dir):
             queue = Queue(args.state_dir / "outbox.sqlite3", config)
             try:
@@ -944,7 +1419,7 @@ def main():
                     print(canonical(result))
                     return 0
                 if args.command == "run":
-                    snapshot = collect(args.share)
+                    snapshot = collect(args.share, cold_share=args.cold_share)
                     queue.enqueue(snapshot)
                     active = {'sounex:' + row['kind'] + ':' + row['location'].rsplit('/', 1)[-1]
                               for row in snapshot['items'] if row.get('ledger_requested')}

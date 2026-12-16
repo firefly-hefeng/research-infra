@@ -48,6 +48,26 @@ def _validated_aliases(card):
     return result
 
 
+def _validated_owner(card):
+    if 'owner' not in card or card['owner'] is None:
+        return None
+    owner = card['owner']
+    if (not isinstance(owner, str) or not owner.strip()
+            or owner.strip().lower() in {'todo', 'unknown', '待填写', '未知', '待确认'}
+            or '<' in owner or len(owner) > 120 or any(ord(c) < 32 for c in owner)):
+        raise ValueError('invalid owner')
+    return owner.strip()
+
+
+def _validated_storage_tier(card, default='hot'):
+    if 'storage_tier' not in card or card['storage_tier'] is None:
+        return default
+    tier = card['storage_tier']
+    if not isinstance(tier, str) or tier not in ('hot', 'cold'):
+        raise ValueError('invalid storage_tier')
+    return tier
+
+
 def check(root, kind, max_files=100000):
     root = Path(root).absolute()
     issues = []
@@ -73,6 +93,14 @@ def check(root, kind, max_files=100000):
         _validated_aliases(card)
     except ValueError:
         issues.append('invalid aliases')
+    try:
+        _validated_owner(card)
+    except ValueError:
+        issues.append('invalid owner')
+    try:
+        _validated_storage_tier(card)
+    except ValueError:
+        issues.append('invalid storage_tier')
     version = card.get('version', '')
     if not isinstance(version, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', version):
         raise ValueError('invalid version path')
@@ -132,12 +160,14 @@ def check(root, kind, max_files=100000):
                               'stable_upload_completion', 'other_member_access', 'catalog_index'])
 
 
-def request_ledger(root, kind, result, share_root=None):
+def request_ledger(root, kind, result, share_root=None, storage_tier='hot'):
     """Mark a completed publication; never write credentials or an arbitrary record ID."""
+    if storage_tier not in ('hot', 'cold'):
+        raise ValueError('invalid storage_tier: ' + str(storage_tier))
     root = Path(root).absolute()
     expected = {'dataset': 'datasets', 'model': 'models', 'bench': 'bench'}[kind]
     if share_root is None:
-        base = Path('/data/share')
+        base = Path('/data/share_cold' if storage_tier == 'cold' else '/data/share')
     else:
         if Path(share_root).is_symlink():
             raise ValueError('share root must not be a symlink')
@@ -150,13 +180,21 @@ def request_ledger(root, kind, result, share_root=None):
     card = json.loads(raw, object_pairs_hook=unique)
     if card.get('version') != result['version'] or hashlib.sha256(raw.encode()).hexdigest() != result['metadata_sha256']:
         raise ValueError('metadata changed during check; rerun after upload finishes')
+    declared_tier = _validated_storage_tier(card, default='hot')
+    if declared_tier != storage_tier:
+        raise ValueError('manifest storage_tier does not match target storage tier')
     keys = ['title', 'version', 'summary', 'source', 'license', 'usage', 'quantity']
     if kind == 'bench':
         keys += ['task', 'split', 'metric']
     aliases = _validated_aliases(card)
+    owner = _validated_owner(card)
     payload_obj = dict(kind=kind, fields={key: card[key].strip() for key in keys})
     if aliases:
         payload_obj['aliases'] = aliases
+    if owner:
+        payload_obj['owner'] = owner
+    if storage_tier != 'hot':
+        payload_obj['storage_tier'] = storage_tier
     declaration = json.dumps(payload_obj, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     card['ledger_sync'] = {'ready': True, 'version': result['version'],
                            'metadata_sha256': hashlib.sha256(declaration.encode()).hexdigest()}
@@ -191,14 +229,18 @@ def main():
     p.add_argument('--request-ledger-sync', action='store_true',
                    help='发布、许可及传输核验完成后请求平台更新飞书台账；仅接受正式公库路径')
     p.add_argument('--share-root', type=Path, default=None,
-                   help='可选共享库根目录（默认 /data/share，供本地隔离沙盒验证）')
+                   help='可选共享库根目录（默认按 --storage-tier 选择 /data/share 或 /data/share_cold）')
+    p.add_argument('--storage-tier', choices=['hot', 'cold'], default='hot',
+                   help='共享盘存储层级：hot（/data/share）或 cold（/data/share_cold）')
     a = p.parse_args()
     if a.max_files <= 0:
         p.error('--max-files must be positive')
     try:
         result = check(a.root, a.kind, a.max_files)
         if a.request_ledger_sync:
-            result['ledger_sync'] = request_ledger(a.root, a.kind, result, share_root=a.share_root)
+            result['ledger_sync'] = request_ledger(
+                a.root, a.kind, result, share_root=a.share_root, storage_tier=a.storage_tier,
+            )
     except (OSError, ValueError, TypeError) as exc:
         p.exit(2, str(exc)+'\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))

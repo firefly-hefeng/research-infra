@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic, atomic, rollback-safe publisher for Sounex shared-library assets."""
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -51,8 +52,10 @@ def _no_nonfinite(value):
     raise ValueError('non-finite JSON constant: ' + value)
 
 
-def load_meta(path, kind, checker):
+def load_meta(path, kind, checker, *, owner=None, storage_tier='hot'):
     _reject_user_symlinks(path)
+    if storage_tier not in ('hot', 'cold'):
+        raise ValueError('invalid storage_tier: ' + str(storage_tier))
     p = Path(path)
     if not p.is_file() or p.stat().st_size > 32768:
         raise ValueError('meta file missing or exceeds 32 KiB: ' + str(path))
@@ -86,6 +89,11 @@ def load_meta(path, kind, checker):
     aliases = checker._validated_aliases(raw)
     if aliases:
         card['aliases'] = aliases
+    effective_owner = checker._validated_owner({'owner': owner}) if owner is not None else checker._validated_owner(raw)
+    if effective_owner:
+        card['owner'] = effective_owner
+    if storage_tier == 'cold':
+        card['storage_tier'] = 'cold'
     return card
 
 
@@ -145,6 +153,10 @@ def _render_readme(card):
         '- 许可与访问限制：' + card['license'],
         '- 使用说明：' + card['usage'],
     ]
+    if card.get('owner'):
+        lines.append('- 负责人：' + card['owner'])
+    if card.get('storage_tier') == 'cold':
+        lines.append('- 存储层级：冷盘（/data/share_cold）')
     if card['kind'] == 'bench':
         lines.extend([
             '- 评测任务：' + card['task'],
@@ -203,6 +215,68 @@ def _validate_loopback_mcp(url):
             or not parsed.port or parsed.username or parsed.password or parsed.fragment):
         raise ValueError('--verify-mcp only allows loopback http://127.0.0.1|localhost:<port>/mcp URLs')
     return cleaned
+
+
+def _validate_loopback_sync_url(url):
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError('invalid --sync-ledger-url')
+    cleaned = url.strip()
+    parsed = urlsplit(cleaned)
+    if (parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', 'localhost', '::1')
+            or not parsed.port or parsed.username or parsed.password
+            or parsed.query or parsed.fragment or parsed.path != '/internal/asset-ledger/sync'):
+        raise ValueError('--sync-ledger-url only allows loopback http://127.0.0.1|localhost:<port>/internal/asset-ledger/sync')
+    return cleaned
+
+
+def _extract_safe_http_error(exc):
+    try:
+        raw = exc.read(65536)
+        data = json.loads(raw.decode('utf-8')) if raw else None
+        if isinstance(data, dict):
+            err = data.get('error')
+            if isinstance(err, str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', err):
+                return err
+            if isinstance(err, dict):
+                code = err.get('code')
+                if isinstance(code, str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', code):
+                    return code
+    except (OSError, ValueError, TypeError):
+        pass
+    return f'http_{exc.code}'
+
+
+def sync_ledger_now(sync_url, kind, slug, *, storage_tier='hot', owner=None):
+    url = _validate_loopback_sync_url(sync_url)
+    payload = {'kind': kind, 'slug': slug, 'storage_tier': storage_tier}
+    if owner:
+        payload['owner'] = owner
+    body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    req = Request(url, data=body, headers={
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'SounexAssetCLI',
+    }, method='POST')
+    try:
+        with build_opener(_NoRedirect()).open(req, timeout=30) as resp:
+            raw = resp.read(1_048_577)
+        if len(raw) > 1_048_576:
+            return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'response_too_large'}
+        data = json.loads(raw.decode('utf-8'))
+        if not isinstance(data, dict):
+            return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'invalid_sync_response'}
+        rec_id = data.get('record_id') if isinstance(data.get('record_id'), str) and data['record_id'].strip() else None
+        verified_at = data.get('verified_at') if isinstance(data.get('verified_at'), str) and data['verified_at'].strip() else None
+        if data.get('ok') is True and data.get('state') == 'synced' and rec_id and verified_at:
+            return {'state': 'synced', 'record_id': rec_id, 'verified_at': verified_at, 'error': None}
+        err = data.get('error')
+        safe_err = err if isinstance(err, str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', err) else 'sync_not_verified'
+        return {'state': 'sync_failed', 'record_id': rec_id, 'verified_at': None, 'error': safe_err}
+    except HTTPError as exc:
+        return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': _extract_safe_http_error(exc)}
+    except (URLError, TimeoutError, OSError):
+        return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'sync_endpoint_unreachable'}
+    except (ValueError, TypeError):
+        return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'invalid_sync_response'}
 
 
 def verify_mcp_catalog(mcp_url, kind, slug, title, version, *, requested=False):
@@ -279,28 +353,40 @@ def verify_mcp_catalog(mcp_url, kind, slug, title, version, *, requested=False):
     return {'index': idx, 'ledger': ledger_obs}
 
 
+def _resolve_base_root(share_root, cold_root, storage_tier):
+    if storage_tier not in ('hot', 'cold'):
+        raise ValueError('storage_tier must be hot or cold')
+    chosen = cold_root if storage_tier == 'cold' else share_root
+    _reject_user_symlinks(chosen)
+    chosen_path = Path(chosen)
+    if not chosen_path.is_dir():
+        raise ValueError(('cold' if storage_tier == 'cold' else 'share') + ' root directory does not exist: ' + str(chosen))
+    return chosen_path.resolve(strict=True)
+
+
 def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share'),
-            update_version=False, request_ledger_sync=False, verify_mcp=None,
-            dry_run=False, max_files=100000):
+            cold_root=Path('/data/share_cold'), storage_tier='hot', owner=None,
+            update_version=False, request_ledger_sync=False, sync_ledger_url=None,
+            verify_mcp=None, dry_run=False, max_files=100000):
     if kind not in ROOTS:
         raise ValueError('kind must be dataset, model or bench')
     if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
         raise ValueError('invalid asset slug: ' + str(slug))
+    if storage_tier not in ('hot', 'cold'):
+        raise ValueError('storage_tier must be hot or cold')
     if max_files <= 0:
         raise ValueError('--max-files must be positive')
     if verify_mcp is not None:
         _validate_loopback_mcp(verify_mcp)
+    if sync_ledger_url is not None:
+        _validate_loopback_sync_url(sync_ledger_url)
 
     checker = _load_asset_check()
-    card = load_meta(meta_path, kind, checker)
+    card = load_meta(meta_path, kind, checker, owner=owner, storage_tier=storage_tier)
     version = card['version']
     src_real, src_files = collect_source_files(source_dir, max_files=max_files)
 
-    _reject_user_symlinks(share_root)
-    share_path = Path(share_root)
-    if not share_path.is_dir():
-        raise ValueError('share root directory does not exist: ' + str(share_root))
-    share_real = share_path.resolve(strict=True)
+    share_real = _resolve_base_root(share_root, cold_root, storage_tier)
     lib_dir = share_real / ROOTS[kind]
     if lib_dir.is_symlink():
         raise ValueError('library root must not be a symlink: ' + str(lib_dir))
@@ -322,15 +408,32 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
             existing_card = json.loads(checker.load_small(existing_meta_path, 32768), object_pairs_hook=_unique_pairs)
             if existing_card.get('kind') and existing_card['kind'] != kind:
                 raise ValueError('existing asset kind mismatch: ' + str(existing_card['kind']))
+            if not card.get('owner') and existing_card.get('owner'):
+                preserved = checker._validated_owner(existing_card)
+                if preserved:
+                    card['owner'] = preserved
         if os.path.lexists(target_dir / 'releases' / version):
             raise FileExistsError('release version already exists; refusing to overwrite: ' + version)
     else:
         if os.path.lexists(target_dir):
             raise FileExistsError('target already exists; refusing to overwrite (use --update-version for a new release): ' + str(target_dir))
+        opposite_root = cold_root if storage_tier == 'hot' else share_root
+        if opposite_root is not None:
+            opp_path = Path(opposite_root)
+            if opp_path.is_dir() and not opp_path.is_symlink():
+                opp_lib = opp_path.resolve() / ROOTS[kind]
+                if opp_lib.is_dir() and not opp_lib.is_symlink() and os.path.lexists(opp_lib / slug):
+                    hint = ('use --move-to-cold to migrate the existing hot asset'
+                            if storage_tier == 'cold'
+                            else 'manage the existing cold asset instead of creating a cross-tier duplicate')
+                    raise FileExistsError(f'same slug already exists in opposite storage tier ({opp_lib / slug}); {hint}')
+    if sync_ledger_url is not None and not card.get('owner'):
+        raise ValueError('--owner (or owner in meta JSON) is required when using --sync-ledger-url')
 
     total_bytes = sum(size for _, _, size in src_files)
     asset_id = f'sounex:{kind}:{slug}'
     catalog_id = f'shared-{kind}-' + hashlib.sha256(slug.encode('utf-8')).hexdigest()[:24]
+    should_sign = bool(request_ledger_sync or sync_ledger_url)
 
     if dry_run:
         return {
@@ -341,11 +444,13 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
             'kind': kind,
             'slug': slug,
             'version': version,
+            'storage_tier': storage_tier,
+            'owner': card.get('owner'),
             'target': str(target_dir),
             'update_version': update_version,
             'files': {'state': 'dry_run', 'count': len(src_files), 'logical_bytes': total_bytes},
             'index': {'state': 'not_checked'},
-            'ledger': {'state': 'would_request' if request_ledger_sync else 'not_requested'},
+            'ledger': {'state': 'would_sync' if sync_ledger_url else ('would_request' if should_sign else 'not_requested')},
         }
 
     staging = lib_dir / f'.staging-{slug}-{uuid.uuid4().hex[:12]}'
@@ -436,30 +541,37 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
         raise ValueError('post-publish asset_check failed: ' + '; '.join(final_check['issues']))
 
     ledger_state = {'state': 'not_requested', 'record_id': None, 'verified_at': None, 'error': None}
-    if request_ledger_sync:
-        req = checker.request_ledger(target_dir, kind, final_check, share_root=share_real)
+    if should_sign:
+        req = checker.request_ledger(target_dir, kind, final_check, share_root=share_real, storage_tier=storage_tier)
         ledger_state = {
             'state': req['state'],
             'record_id': None,
             'verified_at': None,
             'error': None,
         }
+    if sync_ledger_url:
+        ledger_state = sync_ledger_now(
+            sync_ledger_url, kind, slug, storage_tier=storage_tier, owner=card.get('owner'),
+        )
 
     index_state = {'state': 'not_checked', 'catalog_id': catalog_id}
     if verify_mcp:
-        obs = verify_mcp_catalog(verify_mcp, kind, slug, card['title'], version, requested=request_ledger_sync)
+        obs = verify_mcp_catalog(verify_mcp, kind, slug, card['title'], version, requested=should_sign)
         index_state = obs['index']
-        if obs['ledger'] is not None:
+        if obs['ledger'] is not None and not sync_ledger_url:
             ledger_state = obs['ledger']
 
+    overall_status = 'partial' if (sync_ledger_url and ledger_state.get('state') != 'synced') else 'published'
     return {
         'schema': 'sounex.asset-publish.v1',
-        'status': 'published',
+        'status': overall_status,
         'asset_id': asset_id,
         'catalog_id': catalog_id,
         'kind': kind,
         'slug': slug,
         'version': version,
+        'storage_tier': storage_tier,
+        'owner': card.get('owner'),
         'target': str(target_dir),
         'update_version': update_version,
         'files': {
@@ -473,41 +585,487 @@ def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share')
     }
 
 
+def _copy_tree_safe(src_dir, dst_dir, max_files=100000):
+    src_real = Path(src_dir).resolve(strict=True)
+    count = 0
+
+    def onerror(exc):
+        raise exc
+
+    for dirpath, dirnames, filenames in os.walk(str(src_real), followlinks=False, onerror=onerror):
+        dirnames.sort()
+        filenames.sort()
+        cur = Path(dirpath)
+        rel_dir = cur.relative_to(src_real)
+        target_sub = dst_dir / rel_dir
+        target_sub.mkdir(mode=0o755, parents=True, exist_ok=True)
+        for dname in dirnames:
+            if (cur / dname).is_symlink():
+                raise ValueError('asset contains symlink directory: ' + dname)
+        for fname in filenames:
+            count += 1
+            if count > max_files:
+                raise ValueError('asset exceeds --max-files budget')
+            fpath = cur / fname
+            st = fpath.lstat()
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                raise ValueError('asset contains symlink or non-regular file: ' + fname)
+            _copy_with_sha256(fpath, target_sub / fname)
+
+
+def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('/data/share_cold'),
+                 owner=None, request_ledger_sync=False, sync_ledger_url=None,
+                 verify_mcp=None, dry_run=False, max_files=100000):
+    if kind not in ROOTS:
+        raise ValueError('kind must be dataset, model or bench')
+    if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
+        raise ValueError('invalid asset slug: ' + str(slug))
+    if max_files <= 0:
+        raise ValueError('--max-files must be positive')
+    if verify_mcp is not None:
+        _validate_loopback_mcp(verify_mcp)
+    if sync_ledger_url is not None:
+        _validate_loopback_sync_url(sync_ledger_url)
+
+    checker = _load_asset_check()
+    hot_real = _resolve_base_root(share_root, cold_root, 'hot')
+    cold_real = _resolve_base_root(share_root, cold_root, 'cold')
+    if hot_real == cold_real:
+        raise ValueError('cold root must be distinct from hot share root')
+    src_lib = hot_real / ROOTS[kind]
+    dst_lib = cold_real / ROOTS[kind]
+    for d in (src_lib, dst_lib):
+        if d.is_symlink() or not d.is_dir():
+            raise ValueError('library root must be a real existing directory: ' + str(d))
+    src_dir = src_lib / slug
+    dst_dir = dst_lib / slug
+    if src_dir.is_symlink() or not src_dir.is_dir():
+        raise FileNotFoundError('published hot asset directory not found: ' + str(src_dir))
+    if os.path.lexists(dst_dir):
+        raise FileExistsError('cold target already exists; refusing to overwrite: ' + str(dst_dir))
+
+    src_check = checker.check(src_dir, kind, max_files=max_files)
+    if src_check['issues']:
+        raise ValueError('hot asset failed check before migration: ' + '; '.join(src_check['issues']))
+    raw_card = json.loads(checker.load_small(src_dir / 'sounex-asset.json', 32768), object_pairs_hook=_unique_pairs)
+    new_card = {k: v for k, v in raw_card.items() if k != 'ledger_sync'}
+    if owner is not None:
+        new_card['owner'] = checker._validated_owner({'owner': owner})
+    else:
+        existing_owner = checker._validated_owner(raw_card)
+        if existing_owner:
+            new_card['owner'] = existing_owner
+    new_card['storage_tier'] = 'cold'
+    if sync_ledger_url is not None and not new_card.get('owner'):
+        raise ValueError('--owner (or existing owner in sounex-asset.json) is required when using --sync-ledger-url')
+
+    version = new_card['version']
+    asset_id = f'sounex:{kind}:{slug}'
+    catalog_id = f'shared-{kind}-' + hashlib.sha256(slug.encode('utf-8')).hexdigest()[:24]
+    should_sign = bool(request_ledger_sync or sync_ledger_url or raw_card.get('ledger_sync'))
+
+    if dry_run:
+        return {
+            'schema': 'sounex.asset-publish.v1',
+            'status': 'dry_run',
+            'action': 'move_to_cold',
+            'asset_id': asset_id,
+            'catalog_id': catalog_id,
+            'kind': kind,
+            'slug': slug,
+            'version': version,
+            'storage_tier': 'cold',
+            'owner': new_card.get('owner'),
+            'source': str(src_dir),
+            'target': str(dst_dir),
+            'files': {'state': 'dry_run', 'count': src_check['files'], 'logical_bytes': src_check['logical_bytes']},
+            'index': {'state': 'not_checked'},
+            'ledger': {'state': 'would_sync' if sync_ledger_url else ('would_request' if should_sign else 'not_requested')},
+        }
+
+    staging = dst_lib / f'.moving-{slug}-{uuid.uuid4().hex[:12]}'
+    staging.mkdir(mode=0o755)
+    try:
+        _copy_tree_safe(src_dir, staging, max_files=max_files)
+        card_text = json.dumps(new_card, ensure_ascii=False, indent=2) + '\n'
+        if len(card_text.encode('utf-8')) > 32768:
+            raise ValueError('metadata exceeds 32 KiB size limit')
+        _atomic_write_text(staging / 'sounex-asset.json', card_text, mode=0o644)
+        readme_path = staging / 'README.md'
+        prev_readme = readme_path.read_text(encoding='utf-8') if readme_path.is_file() else _render_readme(new_card)
+        stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        note = f'- 迁移记录：{stamp} 由热盘（/data/share/{ROOTS[kind]}/{slug}）迁至冷盘（/data/share_cold/{ROOTS[kind]}/{slug}）'
+        updated_readme = prev_readme.rstrip('\n') + '\n' + note + '\n'
+        if new_card.get('owner') and ('负责人：' not in updated_readme):
+            updated_readme = updated_readme + f"- 负责人：{new_card['owner']}\n"
+        _atomic_write_text(readme_path, updated_readme, mode=0o644)
+        staged_check = checker.check(staging, kind, max_files=max_files)
+        if staged_check['issues']:
+            raise ValueError('staged cold asset_check failed: ' + '; '.join(staged_check['issues']))
+        if os.path.lexists(dst_dir):
+            raise FileExistsError('cold target appeared concurrently; refusing to overwrite: ' + str(dst_dir))
+        os.rename(staging, dst_dir)
+    finally:
+        if staging.exists() or staging.is_symlink():
+            shutil.rmtree(staging, ignore_errors=True)
+
+    src_backup = src_lib / f'.migrating-src-{slug}-{uuid.uuid4().hex[:12]}'
+    src_moved = False
+    ledger_state = {'state': 'not_requested', 'record_id': None, 'verified_at': None, 'error': None}
+    try:
+        final_check = checker.check(dst_dir, kind, max_files=max_files)
+        if final_check['issues']:
+            raise ValueError('post-move asset_check failed: ' + '; '.join(final_check['issues']))
+        if should_sign:
+            req = checker.request_ledger(dst_dir, kind, final_check, share_root=cold_real, storage_tier='cold')
+            ledger_state = {'state': req['state'], 'record_id': None, 'verified_at': None, 'error': None}
+        os.rename(src_dir, src_backup)
+        src_moved = True
+    except BaseException:
+        if src_moved and src_backup.exists() and not src_dir.exists():
+            try:
+                os.rename(src_backup, src_dir)
+            except OSError:
+                pass
+        shutil.rmtree(dst_dir, ignore_errors=True)
+        raise
+    shutil.rmtree(src_backup, ignore_errors=True)
+
+    if sync_ledger_url:
+        ledger_state = sync_ledger_now(
+            sync_ledger_url, kind, slug, storage_tier='cold', owner=new_card.get('owner'),
+        )
+    index_state = {'state': 'not_checked', 'catalog_id': catalog_id}
+    if verify_mcp:
+        obs = verify_mcp_catalog(verify_mcp, kind, slug, new_card['title'], version, requested=should_sign)
+        index_state = obs['index']
+        if obs['ledger'] is not None and not sync_ledger_url:
+            ledger_state = obs['ledger']
+
+    overall_status = 'partial' if (sync_ledger_url and ledger_state.get('state') != 'synced') else 'published'
+    return {
+        'schema': 'sounex.asset-publish.v1',
+        'status': overall_status,
+        'action': 'move_to_cold',
+        'asset_id': asset_id,
+        'catalog_id': catalog_id,
+        'kind': kind,
+        'slug': slug,
+        'version': version,
+        'storage_tier': 'cold',
+        'owner': new_card.get('owner'),
+        'source': str(src_dir),
+        'target': str(dst_dir),
+        'files': {
+            'state': 'published',
+            'count': final_check['files'],
+            'logical_bytes': final_check['logical_bytes'],
+            'manifest': str(dst_dir / 'releases' / version / 'manifest.jsonl'),
+        },
+        'index': index_state,
+        'ledger': ledger_state,
+    }
+
+
+def update_meta(kind, slug, *, meta_path=None, share_root=Path('/data/share'),
+                cold_root=Path('/data/share_cold'), storage_tier='hot', owner=None,
+                request_ledger_sync=False, sync_ledger_url=None, verify_mcp=None,
+                dry_run=False, max_files=100000):
+    if kind not in ROOTS:
+        raise ValueError('kind must be dataset, model or bench')
+    if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
+        raise ValueError('invalid asset slug: ' + str(slug))
+    if storage_tier not in ('hot', 'cold'):
+        raise ValueError('storage_tier must be hot or cold')
+    if meta_path is None and owner is None:
+        raise ValueError('--update-meta requires --meta and/or --owner')
+    if verify_mcp is not None:
+        _validate_loopback_mcp(verify_mcp)
+    if sync_ledger_url is not None:
+        _validate_loopback_sync_url(sync_ledger_url)
+
+    checker = _load_asset_check()
+    base_real = _resolve_base_root(share_root, cold_root, storage_tier)
+    lib_dir = base_real / ROOTS[kind]
+    if lib_dir.is_symlink() or not lib_dir.is_dir():
+        raise ValueError('library root must be a real existing directory: ' + str(lib_dir))
+    target_dir = lib_dir / slug
+    if target_dir.is_symlink() or not target_dir.is_dir():
+        raise FileNotFoundError('published asset directory not found: ' + str(target_dir))
+    meta_file = target_dir / 'sounex-asset.json'
+    if meta_file.is_symlink() or not meta_file.is_file():
+        raise FileNotFoundError('sounex-asset.json not found: ' + str(meta_file))
+
+    prev_card_text = checker.load_small(meta_file, 32768)
+    existing_card = json.loads(prev_card_text, object_pairs_hook=_unique_pairs)
+    if existing_card.get('kind') != kind:
+        raise ValueError('existing asset kind mismatch')
+    if meta_path is not None:
+        new_card = load_meta(meta_path, kind, checker, owner=owner, storage_tier=storage_tier)
+        if new_card['version'] != existing_card.get('version'):
+            raise ValueError('--update-meta cannot change version; use --update-version for a new release')
+        if not new_card.get('owner') and existing_card.get('owner'):
+            preserved = checker._validated_owner(existing_card)
+            if preserved:
+                new_card['owner'] = preserved
+    else:
+        new_card = {k: v for k, v in existing_card.items() if k != 'ledger_sync'}
+        new_card['owner'] = checker._validated_owner({'owner': owner})
+        if storage_tier == 'cold':
+            new_card['storage_tier'] = 'cold'
+    if sync_ledger_url is not None and not new_card.get('owner'):
+        raise ValueError('--owner (or owner in meta JSON) is required when using --sync-ledger-url')
+
+    version = new_card['version']
+    asset_id = f'sounex:{kind}:{slug}'
+    catalog_id = f'shared-{kind}-' + hashlib.sha256(slug.encode('utf-8')).hexdigest()[:24]
+    should_sign = bool(request_ledger_sync or sync_ledger_url or existing_card.get('ledger_sync'))
+
+    if dry_run:
+        return {
+            'schema': 'sounex.asset-publish.v1',
+            'status': 'dry_run',
+            'action': 'update_meta',
+            'asset_id': asset_id,
+            'catalog_id': catalog_id,
+            'kind': kind,
+            'slug': slug,
+            'version': version,
+            'storage_tier': storage_tier,
+            'owner': new_card.get('owner'),
+            'target': str(target_dir),
+            'files': {'state': 'dry_run'},
+            'index': {'state': 'not_checked'},
+            'ledger': {'state': 'would_sync' if sync_ledger_url else ('would_request' if should_sign else 'not_requested')},
+        }
+
+    card_text = json.dumps(new_card, ensure_ascii=False, indent=2) + '\n'
+    if len(card_text.encode('utf-8')) > 32768:
+        raise ValueError('metadata exceeds 32 KiB size limit')
+    readme_dst = target_dir / 'README.md'
+    prev_readme = readme_dst.read_text(encoding='utf-8') if readme_dst.is_file() and not readme_dst.is_symlink() else None
+    readme_changed = False
+    try:
+        _atomic_write_text(meta_file, card_text, mode=0o644)
+        if prev_readme is None:
+            _atomic_write_text(readme_dst, _render_readme(new_card), mode=0o644)
+            readme_changed = True
+        elif new_card.get('owner') and new_card['owner'] not in prev_readme:
+            _atomic_write_text(readme_dst, prev_readme.rstrip('\n') + f"\n- 负责人：{new_card['owner']}\n", mode=0o644)
+            readme_changed = True
+        final_check = checker.check(target_dir, kind, max_files=max_files)
+        if final_check['issues']:
+            raise ValueError('updated metadata failed asset_check: ' + '; '.join(final_check['issues']))
+        ledger_state = {'state': 'not_requested', 'record_id': None, 'verified_at': None, 'error': None}
+        if should_sign:
+            req = checker.request_ledger(target_dir, kind, final_check, share_root=base_real, storage_tier=storage_tier)
+            ledger_state = {'state': req['state'], 'record_id': None, 'verified_at': None, 'error': None}
+    except BaseException:
+        try:
+            _atomic_write_text(meta_file, prev_card_text, mode=0o644)
+        except OSError:
+            pass
+        if readme_changed:
+            if prev_readme is not None:
+                try:
+                    _atomic_write_text(readme_dst, prev_readme, mode=0o644)
+                except OSError:
+                    pass
+            else:
+                readme_dst.unlink(missing_ok=True)
+        raise
+
+    if sync_ledger_url:
+        ledger_state = sync_ledger_now(
+            sync_ledger_url, kind, slug, storage_tier=storage_tier, owner=new_card.get('owner'),
+        )
+    index_state = {'state': 'not_checked', 'catalog_id': catalog_id}
+    if verify_mcp:
+        obs = verify_mcp_catalog(verify_mcp, kind, slug, new_card['title'], version, requested=should_sign)
+        index_state = obs['index']
+        if obs['ledger'] is not None and not sync_ledger_url:
+            ledger_state = obs['ledger']
+
+    overall_status = 'partial' if (sync_ledger_url and ledger_state.get('state') != 'synced') else 'published'
+    return {
+        'schema': 'sounex.asset-publish.v1',
+        'status': overall_status,
+        'action': 'update_meta',
+        'asset_id': asset_id,
+        'catalog_id': catalog_id,
+        'kind': kind,
+        'slug': slug,
+        'version': version,
+        'storage_tier': storage_tier,
+        'owner': new_card.get('owner'),
+        'target': str(target_dir),
+        'files': {
+            'state': 'published',
+            'count': final_check['files'],
+            'logical_bytes': final_check['logical_bytes'],
+            'manifest': str(target_dir / 'releases' / version / 'manifest.jsonl'),
+        },
+        'index': index_state,
+        'ledger': ledger_state,
+    }
+
+
+def _root_readme_template():
+    ref = Path(__file__).resolve().parent.parent / 'references' / 'share-root-readme.md'
+    if ref.is_file() and not ref.is_symlink():
+        return ref.read_text(encoding='utf-8')
+    return (
+        '# Sounex 共享资源库目录规范\n\n'
+        '请通过 asset_publish.py 原子发布资源并维护 sounex-asset.json、README.md 与 releases/<version>/manifest.jsonl；\n'
+        '禁止覆写历史版本或手工裸迁至冷盘。\n'
+    )
+
+
+def ensure_root_readme(*, share_root=Path('/data/share'), cold_root=None,
+                       kinds=None, force=False, dry_run=False):
+    selected = list(kinds) if kinds else list(ROOTS.keys())
+    for k in selected:
+        if k not in ROOTS:
+            raise ValueError('invalid kind: ' + str(k))
+    content = _root_readme_template()
+    bases = [('hot', Path(share_root))]
+    if cold_root is not None and Path(cold_root).exists():
+        bases.append(('cold', Path(cold_root)))
+    written, skipped = [], []
+    for tier, base in bases:
+        _reject_user_symlinks(base)
+        if not base.is_dir():
+            raise ValueError('root directory does not exist: ' + str(base))
+        base_real = base.resolve(strict=True)
+        for kind in selected:
+            lib_dir = base_real / ROOTS[kind]
+            if lib_dir.is_symlink():
+                raise ValueError('library root must not be a symlink: ' + str(lib_dir))
+            if not lib_dir.is_dir():
+                if tier == 'cold':
+                    continue
+                raise ValueError('library root directory does not exist: ' + str(lib_dir))
+            target = lib_dir / 'README.md'
+            if target.is_symlink():
+                raise ValueError('README.md must not be a symlink: ' + str(target))
+            if target.is_file() and target.stat().st_size > 0 and not force:
+                skipped.append(str(target))
+                continue
+            if not dry_run:
+                _atomic_write_text(target, content, mode=0o644)
+            written.append(str(target))
+    return {
+        'schema': 'sounex.asset-publish.v1',
+        'status': 'dry_run' if dry_run else 'ok',
+        'action': 'ensure_root_readme',
+        'written': written,
+        'skipped': skipped,
+    }
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--kind', choices=('dataset', 'model', 'bench'), required=True)
-    p.add_argument('--slug', required=True)
-    p.add_argument('--source-dir', type=Path, required=True)
-    p.add_argument('--meta', type=Path, required=True)
+    p.add_argument('--kind', choices=('dataset', 'model', 'bench'))
+    p.add_argument('--slug')
+    p.add_argument('--source-dir', type=Path)
+    p.add_argument('--meta', type=Path)
+    p.add_argument('--owner', default=None,
+                   help='资源负责人（写入 sounex-asset.json 与 README.md；使用 --sync-ledger-url 时必填）')
+    p.add_argument('--storage-tier', choices=('hot', 'cold'), default='hot',
+                   help='发布或更新目标层级：hot（--share-root）或 cold（--cold-root）')
     p.add_argument('--share-root', type=Path, default=Path('/data/share'))
+    p.add_argument('--cold-root', type=Path, default=Path('/data/share_cold'))
     p.add_argument('--update-version', action='store_true',
                    help='向已有资源目录新增 releases/<version>，不覆写历史版本')
+    p.add_argument('--move-to-cold', action='store_true',
+                   help='将已发布热盘资源安全迁至冷盘，更新 storage_tier/README 并重签同步')
+    p.add_argument('--update-meta', action='store_true',
+                   help='在不改动 releases/ 的前提下原子更新 sounex-asset.json / 负责人并同步')
+    p.add_argument('--ensure-root-readme', action='store_true',
+                   help='向 datasets/models/bench 根目录写入统一规范 README.md（已有非空文件默认跳过）')
+    p.add_argument('--force-root-readme', action='store_true',
+                   help='与 --ensure-root-readme 配合，强制覆盖已有根目录 README.md')
     p.add_argument('--request-ledger-sync', action='store_true',
                    help='发布并核验通过后签发 ledger_sync 请求标记，由内置 Agent 回写飞书')
+    p.add_argument('--sync-ledger-url', default=None,
+                   help='本机回环同步地址（如 http://127.0.0.1:8765/internal/asset-ledger/sync），发布/变更后立即同步飞书台账')
     p.add_argument('--verify-mcp', default=None,
                    help='可选回环 MCP 地址（如 http://127.0.0.1:8772/mcp）查询目录索引与台账三态回执')
     p.add_argument('--dry-run', action='store_true',
                    help='仅执行全量校验与计划统计，不创建暂存目录或写入任何文件')
     p.add_argument('--max-files', type=int, default=100000)
     args = p.parse_args(argv)
+    modes = sum(bool(flag) for flag in (args.update_version, args.move_to_cold, args.update_meta, args.ensure_root_readme))
+    if modes > 1:
+        print(json.dumps({'schema': 'sounex.asset-publish.v1', 'status': 'error',
+                          'error': 'choose at most one of --update-version, --move-to-cold, --update-meta, --ensure-root-readme'},
+                         ensure_ascii=False))
+        return 2
     try:
-        result = publish(
-            args.kind,
-            args.slug,
-            args.source_dir,
-            args.meta,
-            share_root=args.share_root,
-            update_version=args.update_version,
-            request_ledger_sync=args.request_ledger_sync,
-            verify_mcp=args.verify_mcp,
-            dry_run=args.dry_run,
-            max_files=args.max_files,
-        )
+        if args.ensure_root_readme:
+            result = ensure_root_readme(
+                share_root=args.share_root,
+                cold_root=args.cold_root,
+                kinds=[args.kind] if args.kind else None,
+                force=args.force_root_readme,
+                dry_run=args.dry_run,
+            )
+        elif args.move_to_cold:
+            if not args.kind or not args.slug:
+                raise ValueError('--move-to-cold requires --kind and --slug')
+            result = move_to_cold(
+                args.kind,
+                args.slug,
+                share_root=args.share_root,
+                cold_root=args.cold_root,
+                owner=args.owner,
+                request_ledger_sync=args.request_ledger_sync,
+                sync_ledger_url=args.sync_ledger_url,
+                verify_mcp=args.verify_mcp,
+                dry_run=args.dry_run,
+                max_files=args.max_files,
+            )
+        elif args.update_meta:
+            if not args.kind or not args.slug:
+                raise ValueError('--update-meta requires --kind and --slug')
+            result = update_meta(
+                args.kind,
+                args.slug,
+                meta_path=args.meta,
+                share_root=args.share_root,
+                cold_root=args.cold_root,
+                storage_tier=args.storage_tier,
+                owner=args.owner,
+                request_ledger_sync=args.request_ledger_sync,
+                sync_ledger_url=args.sync_ledger_url,
+                verify_mcp=args.verify_mcp,
+                dry_run=args.dry_run,
+                max_files=args.max_files,
+            )
+        else:
+            if not args.kind or not args.slug or not args.source_dir or not args.meta:
+                raise ValueError('publish requires --kind, --slug, --source-dir and --meta')
+            result = publish(
+                args.kind,
+                args.slug,
+                args.source_dir,
+                args.meta,
+                share_root=args.share_root,
+                cold_root=args.cold_root,
+                storage_tier=args.storage_tier,
+                owner=args.owner,
+                update_version=args.update_version,
+                request_ledger_sync=args.request_ledger_sync,
+                sync_ledger_url=args.sync_ledger_url,
+                verify_mcp=args.verify_mcp,
+                dry_run=args.dry_run,
+                max_files=args.max_files,
+            )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(json.dumps({'schema': 'sounex.asset-publish.v1', 'status': 'error', 'error': str(exc)}, ensure_ascii=False))
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0
+    return 2 if result.get('status') == 'partial' else 0
 
 
 if __name__ == '__main__':

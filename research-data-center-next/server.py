@@ -21,6 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import asset_ledger
+from shared_assets import ID as ASSET_SLUG_RE, ROOTS as ASSET_ROOTS, validated_owner as validate_asset_owner
 from progress_proxy import proxy_progress
 import sounex_assistant
 from tools.platform_mcp import TOOL_NAMES
@@ -749,6 +751,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if urlsplit(self.path).path == "/internal/asset-ledger/sync":
+            return self._internal_asset_ledger_sync()
         if self.path == '/api/sounex-assistant':
             return sounex_assistant.handle(self)
 
@@ -789,6 +793,111 @@ class CatalogHandler(BaseHTTPRequestHandler):
                     "authenticated": self.server.auth_token is None}, extra_headers={
             "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
 
+    def _internal_asset_ledger_sync(self):
+        peer = self.client_address[0] if self.client_address else ""
+        try:
+            if not ipaddress.ip_address(peer).is_loopback:
+                return self._error(403, "loopback_only", "Internal ledger sync accepts direct loopback connections only.")
+        except ValueError:
+            return self._error(403, "loopback_only", "Internal ledger sync accepts direct loopback connections only.")
+        if not self._valid_host():
+            return self._error(403, "invalid_host", "Only a loopback Host header is allowed.")
+        forbidden_headers = (
+            "X-Forwarded-For", "X-Real-IP", "Forwarded", "Via",
+            "X-Forwarded-Host", "X-Forwarded-Proto", "Origin", "Referer",
+            "Sec-Fetch-Site", "Sec-Fetch-Mode",
+        )
+        if any(self.headers.get(name) is not None for name in forbidden_headers):
+            return self._error(403, "proxy_or_browser_forbidden", "Direct local CLI loopback requests only.")
+        if self.headers.get("X-Requested-With") != "SounexAssetCLI":
+            return self._error(403, "missing_cli_header", "X-Requested-With: SounexAssetCLI header is required.")
+        parsed = urlsplit(self.path)
+        if parsed.query:
+            return self._error(400, "invalid_query", "Internal ledger sync does not accept query parameters.")
+        if not self.server.asset_ledger_config or not self.server.asset_ledger_state_dir:
+            return self._error(503, "ledger_sync_not_configured", "Internal asset ledger sync is not configured.")
+        try:
+            lengths = self.headers.get_all("Content-Length", [])
+            if len(lengths) != 1 or self.headers.get("Transfer-Encoding"):
+                return self._error(411, "length_required", "A single Content-Length header is required.")
+            length = int(lengths[0])
+            if not 1 <= length <= 8192:
+                return self._error(413, "body_too_large", "Request body must be between 1 and 8192 bytes.")
+            if self.headers.get_content_type() != "application/json":
+                return self._error(415, "invalid_content_type", "Use application/json.")
+            self.connection.settimeout(10)
+            raw_bytes = self.rfile.read(length)
+            if len(raw_bytes) != length:
+                return self._error(400, "invalid_request", "Incomplete request body.")
+
+            def _unique_obj(pairs):
+                out = {}
+                for k, v in pairs:
+                    if k in out:
+                        raise ValueError("duplicate_json_key")
+                    out[k] = v
+                return out
+
+            def _reject_nonfinite(_val):
+                raise ValueError("nonfinite_json")
+
+            body = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=_unique_obj, parse_constant=_reject_nonfinite)
+            if not isinstance(body, dict):
+                return self._error(400, "invalid_request", "JSON body must be an object.")
+            allowed_keys = {"kind", "slug", "storage_tier", "owner"}
+            if set(body) - allowed_keys or not {"kind", "slug"} <= set(body):
+                return self._error(400, "invalid_request", "Only kind, slug, optional storage_tier and owner are allowed.")
+            kind = body["kind"]
+            slug = body["slug"]
+            storage_tier = body.get("storage_tier", "hot")
+            owner = body.get("owner")
+            if not isinstance(kind, str) or kind not in ASSET_ROOTS:
+                return self._error(400, "invalid_kind", "kind must be dataset, model or bench.")
+            if not isinstance(slug, str) or not ASSET_SLUG_RE.fullmatch(slug):
+                return self._error(400, "invalid_slug", "Invalid asset slug.")
+            if not isinstance(storage_tier, str) or storage_tier not in ("hot", "cold"):
+                return self._error(400, "invalid_storage_tier", "storage_tier must be hot or cold.")
+            if owner is not None:
+                validate_asset_owner({"owner": owner})
+        except (ValueError, UnicodeError):
+            return self._error(400, "invalid_request", "Invalid internal ledger sync request.")
+        try:
+            cfg = asset_ledger.load_config(self.server.asset_ledger_config)
+            result = asset_ledger.sync_asset(
+                cfg,
+                self.server.asset_ledger_state_dir,
+                self.server.share_root,
+                kind=kind,
+                slug=slug,
+                storage_tier=storage_tier,
+                cold_share=self.server.cold_share_root,
+                owner=owner,
+                api_base=self.server.asset_ledger_api_base,
+            )
+            if result["ok"]:
+                return self._json(result, 200)
+            conflict_codes = {
+                "worker_already_running",
+                "existing_title_requires_admin_binding",
+                "existing_title_conflicting_asset_id",
+                "bound_record_deleted",
+                "multiple_or_conflicting_records",
+                "record_already_bound_to_other_asset",
+                "record_owned_by_another_asset",
+                "binding_change_requires_review",
+            }
+            status = 409 if result.get("error") in conflict_codes else 502
+            return self._json(result, status)
+        except FileNotFoundError:
+            return self._error(404, "asset_manifest_not_found", "Signed asset manifest not found on disk.")
+        except ValueError:
+            return self._error(400, "invalid_asset_manifest", "On-disk asset manifest failed signature or metadata verification.")
+        except asset_ledger.LedgerError as exc:
+            status = 409 if exc.code == "worker_already_running" else 502
+            return self._json({"ok": False, "state": "sync_failed", "error": exc.code}, status)
+        except OSError:
+            return self._error(503, "ledger_sync_unavailable", "Internal asset ledger sync is temporarily unavailable.")
+
     def _storage_scan(self):
         if not self._valid_host() or not self._same_origin() or self.headers.get('X-Storage-Request') != 'scan':
             return self._error(403, 'invalid_origin', 'Use a same-origin storage scan request.')
@@ -819,13 +928,19 @@ class CatalogHandler(BaseHTTPRequestHandler):
 def create_server(db_path: str | Path, host: str = "127.0.0.1", port: int = 8765, root: str | Path = ROOT,
                   token: str | None = None, state_dir: str | Path | None = None,
                   storage_state: str | Path | None = None,
-                  card_workflow_config: str | Path | None = None) -> ThreadingHTTPServer:
+                  card_workflow_config: str | Path | None = None,
+                  asset_ledger_config: str | Path | None = None,
+                  asset_ledger_state_dir: str | Path | None = None,
+                  share_root: str | Path | None = None,
+                  cold_share_root: str | Path | None = None,
+                  asset_ledger_api_base: str | None = None) -> ThreadingHTTPServer:
     cfg = resource_workflow.settings(card_workflow_config) if card_workflow_config else None
     review = resource_review.ReviewAccess(cfg) if cfg else None
     if cfg and (Path(cfg['data_root']).resolve() != (Path(root) / 'data').resolve()
                 or (Path(cfg['platform_state']).resolve() if cfg.get('platform_state') else None)
                 != (Path(state_dir).resolve() if state_dir else None)):
         raise ValueError('审核与门户必须使用同一 data_root 和 platform_state')
+    validated_api_base = asset_ledger.validate_api_base(asset_ledger_api_base) if asset_ledger_api_base else None
     host = loopback_host(host)
     server_type = ThreadingHTTPServer
     if ":" in host:
@@ -841,6 +956,11 @@ def create_server(db_path: str | Path, host: str = "127.0.0.1", port: int = 8765
     server.session_key = secrets.token_bytes(32)
     server.state_dir = Path(state_dir).expanduser().resolve() if state_dir else None
     server.storage_state = Path(storage_state).expanduser().resolve() if storage_state else None
+    server.asset_ledger_config = Path(asset_ledger_config).expanduser().resolve() if asset_ledger_config else None
+    server.asset_ledger_state_dir = Path(asset_ledger_state_dir).expanduser().resolve() if asset_ledger_state_dir else None
+    server.share_root = Path(share_root).expanduser().resolve() if share_root else Path("/data/share")
+    server.cold_share_root = Path(cold_share_root).expanduser().resolve() if cold_share_root else Path("/data/share_cold")
+    server.asset_ledger_api_base = validated_api_base
     return server
 
 
@@ -856,13 +976,32 @@ def main() -> int:
     parser.add_argument('--storage-state', type=Path, default=os.environ.get('RCA_STORAGE_STATE') or None,
                         help='Private storage snapshot/job directory; allows bounded scan requests only')
     parser.add_argument('--card-workflow-config', type=Path, help='Private Plan B configuration; enables separate administrator review only')
+    parser.add_argument('--asset-ledger-config', type=Path, default=os.environ.get('RCA_ASSET_LEDGER_CONFIG') or None,
+                        help='Optional Feishu asset ledger config enabling loopback-only POST /internal/asset-ledger/sync')
+    parser.add_argument('--asset-ledger-state-dir', type=Path, default=os.environ.get('RCA_ASSET_LEDGER_STATE_DIR') or None,
+                        help='Private single-writer state directory for internal asset ledger sync')
+    parser.add_argument('--share-root', type=Path, default=os.environ.get('RCA_SHARE_ROOT') or None,
+                        help='Hot shared library root (default /data/share)')
+    parser.add_argument('--cold-share-root', type=Path, default=os.environ.get('RCA_COLD_SHARE_ROOT') or None,
+                        help='Cold shared library root (default /data/share_cold)')
+    parser.add_argument('--asset-ledger-api-base', default=os.environ.get('RCA_ASSET_LEDGER_API_BASE') or None,
+                        help='Optional Feishu API base URL for local sandbox/mock verification')
     args = parser.parse_args()
     try:
         # Fail at startup rather than serving an empty or malformed database.
         with closing(open_catalog(args.db)) as connection:
             get_summary(connection)
         token = read_token_file(args.token_file) if args.token_file else None
-        server = create_server(args.db, args.host, args.port, root=args.root, token=token, state_dir=args.state_dir, storage_state=args.storage_state, card_workflow_config=args.card_workflow_config)
+        server = create_server(
+            args.db, args.host, args.port, root=args.root, token=token,
+            state_dir=args.state_dir, storage_state=args.storage_state,
+            card_workflow_config=args.card_workflow_config,
+            asset_ledger_config=args.asset_ledger_config,
+            asset_ledger_state_dir=args.asset_ledger_state_dir,
+            share_root=args.share_root,
+            cold_share_root=args.cold_share_root,
+            asset_ledger_api_base=args.asset_ledger_api_base,
+        )
     except (ValueError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f"Cannot start catalog server: {exc}\n")
     host_label = f"[{server.server_address[0]}]" if ":" in server.server_address[0] else server.server_address[0]

@@ -404,24 +404,44 @@ def recent_library(payload):
     return {"items": [row for _, row in dated[:2]]}
 
 
+def _shared_slug_and_tier(kind, location):
+    if not isinstance(location, str) or kind not in ROOTS:
+        return None, None
+    for tier, base in (("hot", "/data/share/"), ("cold", "/data/share_cold/")):
+        prefix = base + ROOTS[kind] + "/"
+        if location.startswith(prefix):
+            slug = location[len(prefix):]
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", slug):
+                return slug, tier
+    return None, None
+
+
 def add_shared_assets(payload, snapshot, ledger_status=None):
     """Merge a collector observation without conflating a directory and its releases."""
     if not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1 or not isinstance(snapshot.get("items"), list):
         raise ValueError("Invalid shared library observation")
     observed = snapshot["observed_at"]
     existing = {(i["kind"], i["card"].get("location")): i for i in payload["items"]}
+    used_ids = {i["id"] for i in payload["items"] if isinstance(i.get("id"), str)}
     initial_count = len(payload["items"])
     ledger_status = ledger_status if isinstance(ledger_status, dict) and isinstance(ledger_status.get("items"), list) else {}
     receipts = {(r["kind"], r["location"]): r for r in ledger_status.get("items", [])
                 if isinstance(r, dict) and isinstance(r.get("kind"), str) and isinstance(r.get("location"), str)}
     for row in snapshot["items"]:
         kind, location, fields = row["kind"], row["location"], row["fields"]
-        prefix = "/data/share/" + ROOTS[kind] + "/"
-        if not location.startswith(prefix) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", location[len(prefix):]):
+        slug, storage_tier = _shared_slug_and_tier(kind, location)
+        if slug is None:
             raise ValueError("Invalid shared location")
         item = existing.get((kind, location))
         if item is None:
-            item = {"id": row["id"], "kind": kind, "title": fields["title"], "source": "shared",
+            item_id = row["id"]
+            if item_id in used_ids:
+                candidate = f"{item_id}-{storage_tier}"
+                if candidate in used_ids:
+                    candidate = f"{item_id}-{hashlib.sha256(location.encode()).hexdigest()[:8]}"
+                item_id = candidate
+            used_ids.add(item_id)
+            item = {"id": item_id, "kind": kind, "title": fields["title"], "source": "shared",
                     "summary": fields["summary"], "role": TITLES[kind], "category_id": "unconfirmed",
                     "subcategory_id": "directory-only", "theme_id": "unconfirmed", "aliases": list(row.get("aliases") or []), "use_cases": [],
                     "status": "已入库" if row["declared"] else "目录已核实", "observed_at": observed,
@@ -432,11 +452,19 @@ def add_shared_assets(payload, snapshot, ledger_status=None):
                     "evidence": "共享盘已发布的资源说明" if row["declared"] else "已核对共享盘一级目录。"}}
             payload["items"].append(item)
         item["shared_location"] = location
+        item["storage_tier"] = storage_tier
+        item["card"]["storage_tier"] = storage_tier
+        if row.get("owner"):
+            item["owner"] = row["owner"]
         if row.get("ledger_requested"):
             receipt = receipts.get((kind, location), {})
             payload_obj = dict(kind=kind, location=location, fields=fields)
             if row.get("aliases"):
                 payload_obj["aliases"] = row["aliases"]
+            if row.get("owner"):
+                payload_obj["owner"] = row["owner"]
+            if storage_tier != "hot":
+                payload_obj["storage_tier"] = storage_tier
             encoded = json.dumps(payload_obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             digest = hashlib.sha256(encoded.encode()).hexdigest()
             if receipt.get("digest") == digest:
@@ -470,6 +498,8 @@ def add_shared_assets(payload, snapshot, ledger_status=None):
                 meta["tasks"] = [fields["task"]]
             if fields.get("metric") and not meta.get('metric'):
                 meta["metric"] = fields["metric"]
+            if row.get("owner") and (item["source"] == "shared" or not meta.get("maintainer")):
+                meta["maintainer"] = row["owner"]
     payload["sources"].append({"id": "shared", "label": "共享盘资源入口", "mode": "snapshot",
                                "observed_at": observed, "count": len(payload["items"]) - initial_count,
                                "observed_entry_count": len(snapshot["items"])})
@@ -526,11 +556,9 @@ def apply_ledger_snapshot(payload, ledger_snapshot):
                 break
         if matched is None:
             shared_loc = item.get("shared_location") or (item.get("card") or {}).get("location") or ""
-            prefix = "/data/share/" + ROOTS[kind] + "/"
-            if isinstance(shared_loc, str) and shared_loc.startswith(prefix):
-                slug = shared_loc[len(prefix):]
-                if "/" not in slug and slug:
-                    matched = by_asset.get((kind, f"sounex:{kind}:{slug}"))
+            slug, _ = _shared_slug_and_tier(kind, shared_loc)
+            if slug:
+                matched = by_asset.get((kind, f"sounex:{kind}:{slug}"))
         if matched is None:
             continue
         table_id, observed_at, rec = matched

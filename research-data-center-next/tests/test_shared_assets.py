@@ -4,8 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from shared_assets import ROOTS, collect, publication_digest, validated, validated_aliases
-from resource_library import add_shared_assets, apply_storage_review, library_payload, query_library
+from shared_assets import (
+    ROOTS, collect, publication_digest, validated,
+    validated_aliases, validated_owner, validated_storage_tier,
+)
+from resource_library import add_shared_assets, apply_ledger_snapshot, apply_storage_review, library_payload, query_library
 from dataset_cards import card_readme
 
 
@@ -125,3 +128,91 @@ class SharedAssetTests(unittest.TestCase):
                 validated_aliases({"aliases": "not-a-list"})
             with self.assertRaises(ValueError):
                 validated_aliases({"aliases": ["bad\nnewline"]})
+
+    @unittest.skipUnless(os.name == "posix", "Production collector uses Linux directory descriptors")
+    def test_owner_cold_tier_readme_detection_and_portal_projection(self):
+        with tempfile.TemporaryDirectory() as t:
+            base = Path(t) / "share"
+            cold = Path(t) / "share_cold"
+            for root in ROOTS.values():
+                (base / root).mkdir(parents=True)
+            (cold / "datasets").mkdir(parents=True)
+
+            # 1) Signed hot dataset with owner & README.md
+            hot_ds = base / "datasets" / "hot-ds"
+            hot_ds.mkdir()
+            (hot_ds / "README.md").write_text("# Hot Dataset\n", encoding="utf-8")
+            hot_raw = {
+                "schema": "sounex.asset.v1", "kind": "dataset", "visibility": "lab",
+                "title": "Hot Corpus", "version": "1.0.0", "summary": "Hot tier",
+                "source": "Lab", "license": "CC0", "usage": "Research", "quantity": "5 clips",
+                "owner": "研发甲",
+            }
+            hot_fields = validated(hot_raw, "dataset")
+            hot_digest = publication_digest("dataset", hot_fields, owner="研发甲", storage_tier="hot")
+            self.assertEqual(hot_digest, publication_digest("dataset", hot_fields, owner="研发甲"))
+            self.assertNotEqual(hot_digest, publication_digest("dataset", hot_fields))
+            hot_raw["ledger_sync"] = {"ready": True, "version": "1.0.0", "metadata_sha256": hot_digest}
+            (hot_ds / "sounex-asset.json").write_text(json.dumps(hot_raw), encoding="utf-8")
+
+            # 2) Signed cold dataset with owner & README.md
+            cold_ds = cold / "datasets" / "cold-ds"
+            cold_ds.mkdir()
+            (cold_ds / "README.md").write_text("# Cold Dataset\n", encoding="utf-8")
+            cold_raw = {**hot_raw, "title": "Cold Corpus", "storage_tier": "cold"}
+            cold_fields = validated(cold_raw, "dataset")
+            cold_digest = publication_digest("dataset", cold_fields, owner="研发甲", storage_tier="cold")
+            self.assertNotEqual(cold_digest, publication_digest("dataset", cold_fields, owner="研发甲", storage_tier="hot"))
+            cold_raw["ledger_sync"] = {"ready": True, "version": "1.0.0", "metadata_sha256": cold_digest}
+            (cold_ds / "sounex-asset.json").write_text(json.dumps(cold_raw), encoding="utf-8")
+
+            # 3) Unannounced hot-declared manifest dropped into cold without README.md
+            raw_moved = cold / "datasets" / "unannounced-mv"
+            raw_moved.mkdir()
+            (raw_moved / "sounex-asset.json").write_text(json.dumps(hot_raw), encoding="utf-8")
+
+            snap = collect(base, cold_share=cold)
+            by_loc = {r["location"]: r for r in snap["items"]}
+            self.assertEqual(set(by_loc), {
+                "/data/share/datasets/hot-ds",
+                "/data/share_cold/datasets/cold-ds",
+                "/data/share_cold/datasets/unannounced-mv",
+            })
+            self.assertTrue(by_loc["/data/share/datasets/hot-ds"]["ledger_requested"])
+            self.assertTrue(by_loc["/data/share/datasets/hot-ds"]["has_readme"])
+            self.assertEqual(by_loc["/data/share/datasets/hot-ds"]["owner"], "研发甲")
+            self.assertEqual(by_loc["/data/share/datasets/hot-ds"]["storage_tier"], "hot")
+
+            self.assertTrue(by_loc["/data/share_cold/datasets/cold-ds"]["ledger_requested"])
+            self.assertTrue(by_loc["/data/share_cold/datasets/cold-ds"]["has_readme"])
+            self.assertEqual(by_loc["/data/share_cold/datasets/cold-ds"]["storage_tier"], "cold")
+
+            # Unannounced move MUST NOT be ledger_requested and MUST report has_readme=False
+            self.assertFalse(by_loc["/data/share_cold/datasets/unannounced-mv"].get("ledger_requested"))
+            self.assertFalse(by_loc["/data/share_cold/datasets/unannounced-mv"]["has_readme"])
+
+            # Portal cards & ledger snapshot projection accept cold-tier assets and owner
+            payload = {"items": [], "sources": []}
+            add_shared_assets(payload, snap)
+            ledger_snap = {
+                "schema": "sounex.ledger-snapshot.v1",
+                "tables": [{
+                    "kind": "dataset", "table_id": "tblds", "status": "complete",
+                    "observed_at": snap["observed_at"],
+                    "records": [{
+                        "record_id": "reccold1", "asset_id": "sounex:dataset:cold-ds",
+                        "path": "/data/share_cold/datasets/cold-ds", "node": "share",
+                        "human_fields": {"负责人": "研发甲", "当前进度": "已归档冷盘"},
+                    }],
+                }],
+            }
+            apply_ledger_snapshot(payload, ledger_snap)
+            cold_card = next(i for i in payload["items"] if i["shared_location"] == "/data/share_cold/datasets/cold-ds")
+            self.assertEqual(cold_card["storage_tier"], "cold")
+            self.assertEqual(cold_card["card"]["metadata"]["maintainer"], "研发甲")
+            self.assertEqual(cold_card["ledger_entry"]["record_id"], "reccold1")
+
+            with self.assertRaises(ValueError):
+                validated_owner({"owner": "   "})
+            with self.assertRaises(ValueError):
+                validated_storage_tier({"storage_tier": "archive"})

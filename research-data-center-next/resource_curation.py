@@ -63,7 +63,7 @@ def _extract_physical_facts(item, root):
     facts = {}
     card = item.get('card') or {}
     loc = card.get('location')
-    if isinstance(loc, str) and loc.startswith('/data/share/'):
+    if isinstance(loc, str) and loc.startswith(('/data/share/', '/data/share_cold/')):
         facts['shared_location'] = loc
     if isinstance(card.get('size'), str) and card['size'].strip():
         facts['declared_size'] = card['size'].strip()

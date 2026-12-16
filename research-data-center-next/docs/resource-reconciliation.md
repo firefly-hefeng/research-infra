@@ -8,8 +8,8 @@
 
 | 输入 | 使用范围和限制 |
 | --- | --- |
-| 夜间存储扫描 `settings.json`、`heads/`、`snapshots/*.sqlite3` | 复用已有只读索引。读取 datasets/models 一级目录、个人目录中已有 `sounex-asset.json` 的目录线索，以及台账登记的精确路径；不遍历原数据。过期或部分扫描不能证明目录不存在 |
-| `shared-assets.json` | 补充三库已发布声明、固定版本与稳定资产 ID。浅层索引会过滤未声明目录，只能证明所见条目存在，不能据此证明其他目录不存在 |
+| 夜间存储扫描 `settings.json`、`heads/`、`snapshots/*.sqlite3` | 复用已有只读索引。读取热盘 `/data/share/{datasets,models,bench}` 与冷盘 `/data/share_cold/{datasets,models,bench}` 一级目录、检查共享目录是否存在 `README.md`、提取个人目录中已有 `sounex-asset.json` 的目录线索，以及台账登记的精确路径；不遍历原数据。过期或部分扫描不能证明目录不存在 |
+| `shared-assets.json` | 补充热盘与冷盘三库已发布声明、负责人、存储层级、`README.md` 存在性、固定版本与稳定资产 ID。浅层索引会过滤未声明目录，只能证明所见条目存在，不能据此证明其他目录不存在 |
 | 授权保存的三表台账快照 | dataset、model、bench 分别标明来源表、时间、完整性和行 ID。无权限、分页失败或过期，跳过该类核对 |
 | 授权保存的 library JSON | 提供人工确认的 `ledger_refs` 与卡片路径。允许一行台账关联多个子集、版本卡片，不按标题猜测关系 |
 
@@ -62,6 +62,7 @@ python3 /实际包目录/scripts/resource_maintenance.py reconcile run \
 | 台账位置在完整快照中未找到 | 原路径是否变化、挂载是否正常；不据此删除任何文件 |
 | 类型、路径或固定版本不一致 | 核对资产 ID、具体版本和实际使用范围；仅同名不自动绑定 |
 | 同一资产 ID 对应多行台账 | 由维护人确认记录关系；多张卡片对应一行台账本身不是问题 |
+| 共享资源目录缺少 README.md 说明文件 | 补齐资源根目录 `README.md`（来源、版本、负责人、许可与用法），再次巡检后自动归档为已解决 |
 
 管理员记录处理意见：
 
@@ -82,4 +83,4 @@ python3 /实际包目录/scripts/resource_maintenance.py reconcile decide \
 
 启用前核对：共享 Skill 已升级到包含本功能的版本；三个表的完整授权导出和 library 快照在运行目录持续刷新；配置与报告目录权限正确。然后安装配置至 `/etc/research-resource-reconcile.json`，由维护者创建私有运行目录，校验一次真实 run，再安装并启用 systemd 单元。模板不附带模型或飞书密钥。本轮因授权未通过，不执行这些启用操作。
 
-本对账调度只执行差异核对。卡片另走[自动起草、人工发布流程](resource-card-review.md)，其独立定时器只生成草稿，必须人工确认后发布。两条流程都不自动改台账。
+本对账调度默认只执行差异核对、输出只读报告，不移动或删除任何文件。若飞书表已配置专门的文本巡检列（如 `audit_field: "平台巡检状态"`），管理员可另行运行 `asset_ledger.py audit-report --config ... --reconcile-report latest.json` 仅向存在差异的已有记录写入简明巡检摘要（未配置该列时自动跳过并返回 `audit_column_not_configured`）。卡片另走[自动起草、人工发布流程](resource-card-review.md)，其独立定时器只生成草稿，必须人工确认后发布。

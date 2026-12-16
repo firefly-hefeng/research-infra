@@ -12,9 +12,9 @@ User=rmp
 Group=rmp
 UMask=0077
 EnvironmentFile=/etc/research-asset-ledger.env
-# Single deterministic pipeline: collect -> push Feishu -> atomic 3-table snapshot.
+# Single deterministic pipeline: collect (hot + cold) -> push Feishu -> atomic 3-table snapshot.
 # Append `--reconcile-config /etc/research-resource-reconcile.json` once reconcile is enabled.
-ExecStart=/data/services/miniforge3/bin/python /opt/sounex/shared-assets/asset_ledger.py sync-all --config /etc/research-asset-ledger.json --state-dir /var/lib/research-data-center/state/asset-ledger --snapshot-out /var/lib/research-data-center/state/asset-ledger/snapshot.json
+ExecStart=/data/services/miniforge3/bin/python /opt/sounex/shared-assets/asset_ledger.py sync-all --config /etc/research-asset-ledger.json --state-dir /var/lib/research-data-center/state/asset-ledger --share /data/share --cold-share /data/share_cold --snapshot-out /var/lib/research-data-center/state/asset-ledger/snapshot.json
 SuccessExitStatus=2
 TimeoutStartSec=15min
 NoNewPrivileges=true

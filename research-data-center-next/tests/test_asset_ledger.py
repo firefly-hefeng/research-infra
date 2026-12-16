@@ -7,9 +7,12 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import shutil
 import threading
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 import uuid
@@ -108,6 +111,7 @@ class LedgerFixture(unittest.TestCase):
                          ledger_sync=dict(ready=True, version='v1'))
         self.asset = self.share/'datasets'/'fixture'
         self.asset.mkdir()
+        (self.asset/'README.md').write_text('# Fixture\n', encoding='utf-8')
 
     def submit(self):
         if isinstance(self.card.get('ledger_sync'), dict):
@@ -441,6 +445,7 @@ class LedgerTests(LedgerFixture):
         # 2) Unregistered dataset on disk (no ledger_sync ready, not in Feishu)
         unreg = self.share / 'datasets' / 'disk-only'
         unreg.mkdir()
+        (unreg / 'README.md').write_text('# Disk Only\n', encoding='utf-8')
         (unreg / 'sounex-asset.json').write_text(json.dumps({
             **self.card, 'title': 'Disk Only', 'ledger_sync': None,
         }))
@@ -470,6 +475,7 @@ class LedgerTests(LedgerFixture):
         # 4) Synced model whose Feishu path column was later edited by human -> triggers path_mismatch!
         model_dir = self.share / 'models' / 'm-drift'
         model_dir.mkdir()
+        (model_dir / 'README.md').write_text('# Model Drift\n', encoding='utf-8')
         model_card = {
             **self.card, 'kind': 'model', 'title': 'Model Drift',
             'ledger_sync': {'ready': True, 'version': 'v1'},
@@ -1369,6 +1375,545 @@ class AssetPublishTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
             t.join(timeout=2)
+
+
+class PlanASyncOwnerColdAndAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.share = self.root / 'share'
+        self.cold = self.root / 'share_cold'
+        for name in ROOTS.values():
+            (self.share / name).mkdir(parents=True)
+            (self.cold / name).mkdir(parents=True)
+        self.src = self.root / 'src'
+        self.src.mkdir()
+        (self.src / 'clip.wav').write_bytes(b'RIFFdemo')
+        self.meta_path = self.root / 'meta.json'
+        self.meta = {
+            'title': 'Plan A Speech Corpus',
+            'version': '1.0.0',
+            'summary': 'Synthetic dataset for Plan A sync, owner and cold migration tests.',
+            'source': 'Synthetic Harness',
+            'license': 'CC0',
+            'quantity': '1 clip',
+            'usage': 'Test only.',
+        }
+        self.meta_path.write_text(json.dumps(self.meta), encoding='utf-8')
+        script = Path(__file__).resolve().parents[2] / 'skills/sounex-skill/scripts/asset_publish.py'
+        spec = importlib.util.spec_from_file_location('asset_publish_plan_a', script)
+        self.pub = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.pub)
+
+    def _start_mock_feishu(self, *, dataset_extra_fields=()):
+        state = {
+            'records': {'tblds': {}, 'tblmd': {}, 'tblbn': {}},
+            'next_id': 1,
+            'fields': {
+                'tblds': [
+                    {'field_name': '数据名称', 'type': 1, 'is_primary': True},
+                    {'field_name': KEY_FIELD, 'type': 1},
+                    {'field_name': INFO_FIELD, 'type': 1},
+                    {'field_name': '跟进人', 'type': 1},
+                    {'field_name': '备注', 'type': 1},
+                    *list(dataset_extra_fields),
+                ],
+                'tblmd': [
+                    {'field_name': '模型名称', 'type': 1, 'is_primary': True},
+                    {'field_name': KEY_FIELD, 'type': 1},
+                    {'field_name': INFO_FIELD, 'type': 1},
+                ],
+                'tblbn': [
+                    {'field_name': 'Bench 名称', 'type': 1, 'is_primary': True},
+                    {'field_name': KEY_FIELD, 'type': 1},
+                    {'field_name': INFO_FIELD, 'type': 1},
+                ],
+            },
+            'update_calls': [],
+            'create_calls': [],
+        }
+
+        class MockFeishuHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def _reply(self, payload, status=200):
+                raw = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+                self.send_response(status)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                path = self.path.split('?', 1)[0]
+                parts = path.strip('/').split('/')
+                if path.endswith('/fields'):
+                    tid = parts[-2]
+                    return self._reply({'code': 0, 'data': {'items': state['fields'][tid], 'has_more': False}})
+                if '/records/' in path:
+                    tid, rid = parts[-3], parts[-1]
+                    row = state['records'][tid].get(rid)
+                    if not row:
+                        return self._reply({'code': 1254043, 'msg': 'not found'}, 404)
+                    return self._reply({'code': 0, 'data': {'record': copy.deepcopy(row)}})
+                return self._reply({'code': 404}, 404)
+
+            def do_POST(self):
+                path = self.path.split('?', 1)[0]
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+                if path.endswith('/auth/v3/tenant_access_token/internal'):
+                    return self._reply({'code': 0, 'tenant_access_token': 'tok-mock-plan-a'})
+                parts = path.strip('/').split('/')
+                if path.endswith('/records/search'):
+                    tid = parts[-3]
+                    rows = list(state['records'][tid].values())
+                    conds = ((body.get('filter') or {}).get('conditions')) or []
+                    if conds:
+                        fname = conds[0]['field_name']
+                        want = conds[0]['value'][0]
+                        rows = [r for r in rows if plain(r['fields'].get(fname)) == want]
+                    return self._reply({'code': 0, 'data': {'items': copy.deepcopy(rows), 'has_more': False}})
+                if path.endswith('/records'):
+                    tid = parts[-2]
+                    rid = f"recpa{state['next_id']}"
+                    state['next_id'] += 1
+                    rec = {'record_id': rid, 'fields': copy.deepcopy(body['fields'])}
+                    state['records'][tid][rid] = rec
+                    state['create_calls'].append((tid, rid, copy.deepcopy(body['fields'])))
+                    return self._reply({'code': 0, 'data': {'record': copy.deepcopy(rec)}})
+                return self._reply({'code': 404}, 404)
+
+            def do_PUT(self):
+                path = self.path.split('?', 1)[0]
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+                parts = path.strip('/').split('/')
+                tid, rid = parts[-3], parts[-1]
+                row = state['records'][tid].get(rid)
+                if not row:
+                    return self._reply({'code': 1254043, 'msg': 'not found'}, 404)
+                row['fields'].update(body['fields'])
+                state['update_calls'].append((tid, rid, copy.deepcopy(body['fields'])))
+                return self._reply({'code': 0, 'data': {'record': copy.deepcopy(row)}})
+
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), MockFeishuHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(timeout=2)))
+        return f'http://127.0.0.1:{srv.server_port}', state
+
+    def _start_portal(self, ledger_cfg_path, ledger_state_dir, feishu_api):
+        import catalog
+        import server as portal_server
+        db_path = self.root / 'catalog.sqlite3'
+        catalog.import_catalog({
+            'schema_version': catalog.SCHEMA_VERSION,
+            'generated_at': '2026-12-16T00:00:00Z',
+            'sources': [],
+            'assets': [],
+        }, db_path)
+        srv = portal_server.create_server(
+            db_path, host='127.0.0.1', port=0,
+            asset_ledger_config=ledger_cfg_path,
+            asset_ledger_state_dir=ledger_state_dir,
+            share_root=self.share,
+            cold_share_root=self.cold,
+            asset_ledger_api_base=feishu_api,
+        )
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(timeout=2)))
+        return f'http://127.0.0.1:{srv.server_port}'
+
+    def _post_sync(self, portal_url, body_obj, headers=None):
+        hdrs = {'Content-Type': 'application/json', 'X-Requested-With': 'SounexAssetCLI'}
+        if headers:
+            hdrs.update(headers)
+        raw = json.dumps(body_obj, ensure_ascii=False).encode('utf-8')
+        req = urllib.request.Request(portal_url + '/internal/asset-ledger/sync', data=raw, headers=hdrs, method='POST')
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode('utf-8'))
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode('utf-8'))
+
+    def test_internal_sync_security_boundaries_and_full_lifecycle_with_cold_move(self):
+        feishu_api, fstate = self._start_mock_feishu()
+        cfg = {
+            'base_token': 'basetest',
+            'auto_claim_unique_title': True,
+            'tables': {
+                'dataset': {'table_id': 'tblds', 'name_field': '数据名称', 'owner_field': '跟进人'},
+                'model': {'table_id': 'tblmd', 'name_field': '模型名称'},
+                'bench': {'table_id': 'tblbn', 'name_field': 'Bench 名称'},
+            },
+            'bindings': {},
+        }
+        cfg_path = self.root / 'ledger.json'
+        cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+        state_dir = self.root / 'ledger-state'
+        portal_url = self._start_portal(cfg_path, state_dir, feishu_api)
+        sync_url = portal_url + '/internal/asset-ledger/sync'
+
+        with patch.dict(os.environ, RMP_FEISHU_APP_ID='app-secret-id', RMP_FEISHU_APP_SECRET='top-secret-key-999'):
+            # 1) Security checks: reject proxy/gateway/browser headers & missing CLI header & bad payloads
+            for bad_hdr in (
+                {'X-Forwarded-For': '203.0.113.5'},
+                {'X-Real-IP': '198.51.100.7'},
+                {'Forwarded': 'for=192.0.2.1'},
+                {'Via': '1.1 gateway'},
+                {'Origin': portal_url},
+                {'Referer': portal_url + '/'},
+            ):
+                code, resp = self._post_sync(portal_url, {'kind': 'dataset', 'slug': 'plan-a'}, headers=bad_hdr)
+                self.assertEqual(code, 403, bad_hdr)
+                self.assertEqual(resp['error']['code'], 'proxy_or_browser_forbidden')
+
+            req_no_cli = urllib.request.Request(
+                sync_url, data=b'{"kind":"dataset","slug":"plan-a"}',
+                headers={'Content-Type': 'application/json'}, method='POST',
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req_no_cli, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+
+            for bad_body in (
+                {'kind': 'dataset', 'slug': '../escape'},
+                {'kind': 'dataset', 'slug': 'plan-a', 'extra': 'forged'},
+                {'kind': 'dataset', 'slug': 'plan-a', 'storage_tier': 's3'},
+            ):
+                code, _ = self._post_sync(portal_url, bad_body)
+                self.assertEqual(code, 400, bad_body)
+
+            # Unsigned disk manifest MUST be rejected (HTTP 400)
+            unsigned_dir = self.share / 'datasets' / 'unsigned-ds'
+            unsigned_dir.mkdir()
+            (unsigned_dir / 'sounex-asset.json').write_text(json.dumps({
+                **self.meta, 'schema': 'sounex.asset.v1', 'kind': 'dataset', 'visibility': 'lab', 'owner': '研发甲',
+            }), encoding='utf-8')
+            code, resp = self._post_sync(portal_url, {'kind': 'dataset', 'slug': 'unsigned-ds', 'owner': '研发甲'})
+            self.assertEqual(code, 400)
+            self.assertEqual(resp['error']['code'], 'invalid_asset_manifest')
+
+            # Symlinked asset dir MUST be rejected (HTTP 400)
+            (self.share / 'datasets' / 'sym-ds').symlink_to(unsigned_dir)
+            code, resp = self._post_sync(portal_url, {'kind': 'dataset', 'slug': 'sym-ds'})
+            self.assertEqual(code, 400)
+
+            # 2) asset_publish --sync-ledger-url requires --owner and rejects non-loopback SSRF URL
+            with self.assertRaisesRegex(ValueError, '--owner'):
+                self.pub.publish('dataset', 'plan-a', self.src, self.meta_path,
+                                 share_root=self.share, sync_ledger_url=sync_url)
+            with self.assertRaisesRegex(ValueError, 'loopback'):
+                self.pub.publish('dataset', 'plan-a', self.src, self.meta_path,
+                                 share_root=self.share, owner='研发甲',
+                                 sync_ledger_url='http://example.com:8765/internal/asset-ledger/sync')
+
+            # 3) Full hot publish + immediate synchronous Feishu write + owner backfill
+            res = self.pub.publish(
+                'dataset', 'plan-a', self.src, self.meta_path,
+                share_root=self.share, owner='研发甲', sync_ledger_url=sync_url,
+            )
+            self.assertEqual(res['status'], 'published')
+            self.assertEqual(res['owner'], '研发甲')
+            self.assertEqual(res['storage_tier'], 'hot')
+            self.assertEqual(res['files']['state'], 'published')
+            self.assertEqual(res['ledger']['state'], 'synced')
+            rec_id = res['ledger']['record_id']
+            self.assertTrue(rec_id and res['ledger']['verified_at'])
+            self.assertNotIn('top-secret-key-999', json.dumps(res))
+            self.assertNotIn('top-secret-key-999', (state_dir / 'status.json').read_text(encoding='utf-8'))
+
+            # Verify Feishu row has owner in both 平台入库信息 and empty 跟进人 column
+            row = fstate['records']['tblds'][rec_id]['fields']
+            self.assertEqual(row['跟进人'], '研发甲')
+            self.assertIn('负责人：研发甲', row[INFO_FIELD])
+            self.assertIn('共享目录：/data/share/datasets/plan-a', row[INFO_FIELD])
+
+            # Caller forging different owner than signed disk manifest MUST be rejected
+            code, _ = self._post_sync(portal_url, {'kind': 'dataset', 'slug': 'plan-a', 'owner': '伪造人'})
+            self.assertEqual(code, 400)
+
+            # 4) Human modifies 跟进人 in Feishu; --update-meta with new owner updates 平台入库信息 WITHOUT overwriting human's 跟进人!
+            row['跟进人'] = '人类维护者'
+            row['备注'] = '重要伦理批件号-001'
+            upd = self.pub.update_meta(
+                'dataset', 'plan-a', share_root=self.share, owner='研发乙', sync_ledger_url=sync_url,
+            )
+            self.assertEqual(upd['status'], 'published')
+            self.assertEqual(upd['ledger']['state'], 'synced')
+            self.assertEqual(upd['ledger']['record_id'], rec_id)
+            row = fstate['records']['tblds'][rec_id]['fields']
+            self.assertEqual(row['跟进人'], '人类维护者')
+            self.assertEqual(row['备注'], '重要伦理批件号-001')
+            self.assertIn('负责人：研发乙', row[INFO_FIELD])
+
+            # 5) --move-to-cold migrates hot -> cold, updates SAME Feishu row to /data/share_cold, 0 duplicate rows!
+            moved = self.pub.move_to_cold(
+                'dataset', 'plan-a', share_root=self.share, cold_root=self.cold,
+                sync_ledger_url=sync_url,
+            )
+            self.assertEqual(moved['status'], 'published')
+            self.assertEqual(moved['storage_tier'], 'cold')
+            self.assertEqual(moved['ledger']['state'], 'synced')
+            self.assertEqual(moved['ledger']['record_id'], rec_id)
+            self.assertFalse((self.share / 'datasets' / 'plan-a').exists())
+            self.assertTrue((self.cold / 'datasets' / 'plan-a' / 'releases' / '1.0.0' / 'payload' / 'clip.wav').is_file())
+            self.assertIn('迁至冷盘', (self.cold / 'datasets' / 'plan-a' / 'README.md').read_text(encoding='utf-8'))
+            self.assertEqual(len(fstate['records']['tblds']), 1)
+            row = fstate['records']['tblds'][rec_id]['fields']
+            self.assertIn('共享目录：/data/share_cold/datasets/plan-a', row[INFO_FIELD])
+            self.assertIn('存储层级：冷盘', row[INFO_FIELD])
+            self.assertEqual(row['跟进人'], '人类维护者')
+
+            # Remove unrelated unsigned/symlink test dirs so reconcile sees only plan-a on cold -> 0 findings!
+            (self.share / 'datasets' / 'sym-ds').unlink()
+            shutil.rmtree(unsigned_dir)
+            shared_snap = collect(self.share, cold_share=self.cold)
+            client = Feishu(cfg, api_base=feishu_api)
+            ledger_snap = fetch_ledger_snapshot(client, cfg, observed_at=shared_snap['observed_at'])
+            inv = storage_inventory(shared=shared_snap, as_of=shared_snap['observed_at'], max_age_hours=36)
+            rep = reconcile(inv, ledger_snap, as_of=shared_snap['observed_at'], max_age_hours=36)
+            self.assertEqual(rep['findings'], [])
+
+    def test_move_to_cold_rollback_no_overwrite_root_readme_and_unreachable_sync(self):
+        # 1) Ensure root README across hot & cold without overwriting existing custom README
+        (self.share / 'models' / 'README.md').write_text('# Custom Models Root\n', encoding='utf-8')
+        rm_res = self.pub.ensure_root_readme(share_root=self.share, cold_root=self.cold)
+        self.assertEqual(rm_res['status'], 'ok')
+        self.assertEqual((self.share / 'models' / 'README.md').read_text(encoding='utf-8'), '# Custom Models Root\n')
+        self.assertTrue((self.share / 'datasets' / 'README.md').is_file())
+        self.assertTrue((self.cold / 'datasets' / 'README.md').is_file())
+
+        # 2) Publish hot asset with unreachable sync endpoint -> honest partial / sync_failed, exit code 2
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            exit_code = self.pub.main([
+                '--kind', 'dataset', '--slug', 'offline-ds',
+                '--source-dir', str(self.src), '--meta', str(self.meta_path),
+                '--share-root', str(self.share), '--owner', '研发丙',
+                '--sync-ledger-url', 'http://127.0.0.1:1/internal/asset-ledger/sync',
+            ])
+        self.assertEqual(exit_code, 2)
+        out = json.loads(buf.getvalue())
+        self.assertEqual(out['status'], 'partial')
+        self.assertEqual(out['files']['state'], 'published')
+        self.assertEqual(out['ledger']['state'], 'sync_failed')
+        self.assertEqual(out['ledger']['error'], 'sync_endpoint_unreachable')
+
+        # 3) --move-to-cold refuses overwrite if cold target already exists
+        (self.cold / 'datasets' / 'offline-ds').mkdir()
+        with self.assertRaises(FileExistsError):
+            self.pub.move_to_cold('dataset', 'offline-ds', share_root=self.share, cold_root=self.cold)
+        (self.cold / 'datasets' / 'offline-ds').rmdir()
+
+        # 4) Mid-migration failure rolls back cold target and preserves hot directory untouched
+        orig_rename = os.rename
+        def fail_hot_backup(src, dst):
+            if Path(src) == self.share / 'datasets' / 'offline-ds':
+                raise OSError('simulated cross-step failure')
+            return orig_rename(src, dst)
+
+        with patch('os.rename', side_effect=fail_hot_backup), self.assertRaises(OSError):
+            self.pub.move_to_cold('dataset', 'offline-ds', share_root=self.share, cold_root=self.cold)
+        self.assertTrue((self.share / 'datasets' / 'offline-ds' / 'releases' / '1.0.0' / 'payload' / 'clip.wav').is_file())
+        self.assertFalse((self.cold / 'datasets' / 'offline-ds').exists())
+
+    def test_optional_audit_column_writeback_and_graceful_skip(self):
+        # Case A: audit_field not configured -> audit_column_not_configured, 0 writes
+        feishu_api, fstate = self._start_mock_feishu(
+            dataset_extra_fields=({'field_name': '平台巡检状态', 'type': 1},),
+        )
+        fstate['records']['tblds']['recaud1'] = {
+            'record_id': 'recaud1',
+            'fields': {'数据名称': '语料A', '备注': '保留人工备注'},
+        }
+        fstate['records']['tblds']['recaud2'] = {
+            'record_id': 'recaud2',
+            'fields': {'数据名称': '语料B', '平台巡检状态': '[巡检] 旧差异'},
+        }
+        report = {
+            'schema': 'sounex.resource-reconciliation.v1',
+            'status': 'complete',
+            'gaps': [],
+            'generated_at': '2026-12-16T00:00:00+00:00',
+            'ledger': {'dataset': {'ready': True}, 'model': {'ready': True}, 'bench': {'ready': True}},
+            'findings': [{
+                'id': 'difference-abc', 'code': 'path_mismatch', 'kind': 'dataset',
+                'title': '同一资源的位置不一致', 'detail': '目录已移至冷盘',
+                'record': {'record_id': 'recaud1'}, 'related_records': [],
+                'status': 'open', 'observation': 'present',
+            }],
+        }
+        cfg_no_col = {
+            'base_token': 'basetest',
+            'tables': {'dataset': {'table_id': 'tblds', 'name_field': '数据名称'}},
+            'bindings': {},
+        }
+        with patch.dict(os.environ, RMP_FEISHU_APP_ID='app', RMP_FEISHU_APP_SECRET='sec'):
+            client = Feishu(cfg_no_col, api_base=feishu_api)
+            res_skip = asset_ledger.write_audit_issues(client, cfg_no_col, report)
+            self.assertEqual(res_skip['status'], 'audit_column_not_configured')
+            self.assertEqual(fstate['update_calls'], [])
+            self.assertEqual(fstate['create_calls'], [])
+
+            # Case B: audit_field configured -> writes ONLY audit_field on existing rows, clears resolved '[巡检]'
+            cfg_with_col = {
+                'base_token': 'basetest',
+                'tables': {
+                    'dataset': {'table_id': 'tblds', 'name_field': '数据名称', 'audit_field': '平台巡检状态'},
+                    'model': {'table_id': 'tblmd', 'name_field': '模型名称', 'audit_field': '平台巡检状态'},
+                },
+                'bindings': {},
+            }
+            res_ok = asset_ledger.write_audit_issues(client, cfg_with_col, report)
+            self.assertEqual(res_ok['status'], 'ok')
+            self.assertEqual(res_ok['tables']['dataset']['updated'], 1)
+            self.assertEqual(res_ok['tables']['dataset']['cleared'], 1)
+            # model table lacks 平台巡检状态 column -> gracefully marked audit_column_not_configured!
+            self.assertEqual(res_ok['tables']['model']['status'], 'audit_column_not_configured')
+            self.assertEqual(fstate['create_calls'], [])
+            # Verify ONLY audit_field was written and human 备注 stayed untouched
+            self.assertTrue(all(set(fields.keys()) == {'平台巡检状态'} for _, _, fields in fstate['update_calls']))
+            self.assertIn('同一资源的位置不一致', fstate['records']['tblds']['recaud1']['fields']['平台巡检状态'])
+            self.assertEqual(fstate['records']['tblds']['recaud1']['fields']['备注'], '保留人工备注')
+            self.assertEqual(fstate['records']['tblds']['recaud2']['fields']['平台巡检状态'], '正常')
+
+            # Case C (BUG-R4-02): partial/not_rechecked report MUST NOT clear existing [巡检] warnings to 正常!
+            fstate['records']['tblds']['recaud3'] = {
+                'record_id': 'recaud3',
+                'fields': {'数据名称': '语料C', '平台巡检状态': '[巡检] 共享资源目录缺少 README.md 说明文件'},
+            }
+            partial_report = {
+                'schema': 'sounex.resource-reconciliation.v1',
+                'status': 'partial',
+                'gaps': [{'scope': '/data/share/datasets', 'reason': '扫描未完成'}],
+                'ledger': {'dataset': {'ready': True}, 'model': {'ready': True}, 'bench': {'ready': True}},
+                'findings': [{
+                    'id': 'difference-not-rechecked', 'code': 'missing_readme', 'kind': 'dataset',
+                    'title': '共享资源目录缺少 README.md 说明文件',
+                    'record': {'record_id': 'recaud3'}, 'related_records': [],
+                    'status': 'open', 'observation': 'not_rechecked',
+                }],
+            }
+            before_updates = len(fstate['update_calls'])
+            res_partial = asset_ledger.write_audit_issues(client, cfg_with_col, partial_report)
+            self.assertEqual(res_partial['tables']['dataset']['cleared'], 0)
+            self.assertEqual(len(fstate['update_calls']), before_updates)
+            self.assertEqual(
+                fstate['records']['tblds']['recaud3']['fields']['平台巡检状态'],
+                '[巡检] 共享资源目录缺少 README.md 说明文件',
+            )
+
+            # Case D: audit-report --dry-run previews archive_only & duplicate_ledger & clears with ZERO PUT writes!
+            fstate['records']['tblds']['recaud4'] = {
+                'record_id': 'recaud4', 'fields': {'数据名称': '压缩包语料', '平台巡检状态': ''},
+            }
+            fstate['records']['tblds']['recaud5'] = {
+                'record_id': 'recaud5', 'fields': {'数据名称': '重名语料', '平台巡检状态': ''},
+            }
+            dry_report = {
+                'schema': 'sounex.resource-reconciliation.v1',
+                'status': 'complete',
+                'gaps': [],
+                'ledger': {'dataset': {'ready': True}, 'model': {'ready': True}, 'bench': {'ready': True}},
+                'findings': [
+                    {
+                        'id': 'difference-arch', 'code': 'archive_only', 'kind': 'dataset',
+                        'title': '目录仅含未解压压缩包，需解压整理', 'detail': '台账路径直接指向压缩包文件',
+                        'record': {'record_id': 'recaud4'}, 'related_records': [],
+                        'status': 'open', 'observation': 'present',
+                    },
+                    {
+                        'id': 'difference-dup', 'code': 'duplicate_ledger', 'kind': 'dataset',
+                        'title': '台账存在重复路径或同名记录，需核对去重', 'detail': '重复名称：重名语料',
+                        'record': None, 'related_records': ['recaud4', 'recaud5'],
+                        'status': 'open', 'observation': 'present',
+                    },
+                ],
+            }
+            cfg_path = self.root / 'audit-dry-cfg.json'
+            cfg_path.write_text(json.dumps(cfg_with_col), encoding='utf-8')
+            rep_path = self.root / 'audit-dry-report.json'
+            rep_path.write_text(json.dumps(dry_report), encoding='utf-8')
+            before_dry_updates = len(fstate['update_calls'])
+            buf = io.StringIO()
+            prev_umask = os.umask(0o077)
+            try:
+                with patch('sys.argv', ['asset_ledger.py', 'audit-report', '--config', str(cfg_path),
+                                        '--reconcile-report', str(rep_path), '--api-base', feishu_api, '--dry-run']), \
+                     redirect_stdout(buf):
+                    rc = asset_ledger.main()
+            finally:
+                os.umask(prev_umask)
+            self.assertEqual(rc, 0)
+            dry_out = json.loads(buf.getvalue())
+            self.assertTrue(dry_out['dry_run'])
+            self.assertEqual(len(fstate['update_calls']), before_dry_updates)
+            ds_dry = dry_out['tables']['dataset']
+            self.assertEqual((ds_dry['updated'], ds_dry['cleared']), (0, 0))
+            self.assertEqual(ds_dry['would_update'], 2)
+            self.assertEqual(ds_dry['would_clear'], 2)  # recaud1 & recaud3 had '[巡检]...' and are now clean in dry_report
+            planned_by_id = {p['record_id']: p for p in ds_dry['planned']}
+            self.assertIn('目录仅含未解压压缩包', planned_by_id['recaud4']['proposed'])
+            self.assertIn('台账存在重复路径或同名记录', planned_by_id['recaud4']['proposed'])
+            self.assertIn('台账存在重复路径或同名记录', planned_by_id['recaud5']['proposed'])
+            self.assertEqual(planned_by_id['recaud1']['action'], 'clear')
+            self.assertEqual(planned_by_id['recaud1']['proposed'], '正常')
+            # Confirm actual Feishu records were NOT mutated during --dry-run!
+            self.assertEqual(fstate['records']['tblds']['recaud4']['fields']['平台巡检状态'], '')
+            self.assertEqual(fstate['records']['tblds']['recaud5']['fields']['平台巡检状态'], '')
+
+    def test_cold_embedded_paths_and_cross_tier_duplicate_fail_closed(self):
+        # BUG-R4-01: embedded/annotated/node-prefixed /data/share_cold paths must NOT truncate to /data/share
+        for raw, expected in (
+            ('/data/share_cold/datasets/demo-cold（冷盘归档）', '/data/share_cold/datasets/demo-cold'),
+            ('冷盘路径：/data/share_cold/models/qwen-cold\n备注：已归档', '/data/share_cold/models/qwen-cold'),
+            ('101:/data/share_cold/bench/b1', '/data/share_cold/bench/b1'),
+        ):
+            self.assertEqual(asset_ledger._parse_snapshot_path(raw), (expected, 'share'))
+
+        # BUG-R4-03a: asset_publish refuses cross-tier duplicate slug (hot -> cold and cold -> hot)
+        self.pub.publish('dataset', 'dup-tier', self.src, self.meta_path,
+                         share_root=self.share, cold_root=self.cold, storage_tier='hot')
+        with self.assertRaisesRegex(FileExistsError, '--move-to-cold'):
+            self.pub.publish('dataset', 'dup-tier', self.src, self.meta_path,
+                             share_root=self.share, cold_root=self.cold, storage_tier='cold')
+        self.pub.publish('dataset', 'cold-only', self.src, self.meta_path,
+                         share_root=self.share, cold_root=self.cold, storage_tier='cold')
+        with self.assertRaisesRegex(FileExistsError, 'opposite storage tier'):
+            self.pub.publish('dataset', 'cold-only', self.src, self.meta_path,
+                             share_root=self.share, cold_root=self.cold, storage_tier='hot')
+
+        # BUG-R4-03b: manual duplicate across hot+cold fails closed in collect/enqueue/sync_asset and keeps unique catalog IDs
+        shutil.copytree(self.share / 'datasets' / 'dup-tier', self.cold / 'datasets' / 'dup-tier')
+        snap = collect(self.share, cold_share=self.cold)
+        dup_items = [r for r in snap['items'] if r['location'].endswith('/dup-tier')]
+        self.assertEqual(len(dup_items), 2)
+        self.assertEqual(len({r['id'] for r in dup_items}), 2)
+        self.assertTrue(all(r.get('tier_conflict') and not r.get('ledger_requested') for r in dup_items))
+
+        cfg = {'base_token': 'basetest', 'tables': {'dataset': {'table_id': 'tblds', 'name_field': '数据名称'}}, 'bindings': {}}
+        q = Queue(self.root / 'dup-outbox.sqlite3', cfg)
+        self.addCleanup(q.db.close)
+        synthetic_dup_snap = {
+            'schema_version': 1, 'observed_at': '2026-12-16T12:00:00+00:00',
+            'rejected': {'dataset': 0, 'model': 0, 'bench': 0},
+            'items': [
+                {'id': 'shared-dataset-same', 'kind': 'dataset', 'location': '/data/share/datasets/dup-tier', 'storage_tier': 'hot',
+                 'declared': True, 'ledger_requested': True, 'has_readme': True, 'fields': {**self.meta}},
+                {'id': 'shared-dataset-same', 'kind': 'dataset', 'location': '/data/share_cold/datasets/dup-tier', 'storage_tier': 'cold',
+                 'declared': True, 'ledger_requested': True, 'has_readme': True, 'fields': {**self.meta}},
+            ],
+        }
+        self.assertEqual((q.enqueue(synthetic_dup_snap), q.enqueue(synthetic_dup_snap)), (0, 0))
+        payload = {'items': [], 'sources': []}
+        add_shared_assets(payload, synthetic_dup_snap)
+        self.assertEqual(len({i['id'] for i in payload['items']}), 2)
+        with self.assertRaisesRegex(ValueError, 'both hot and cold'):
+            asset_ledger.sync_asset(cfg, self.root / 'dup-state', self.share,
+                                    kind='dataset', slug='dup-tier', storage_tier='hot', cold_share=self.cold)
 
 
 if __name__ == '__main__':

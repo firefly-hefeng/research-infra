@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOTS = {"dataset": "datasets", "model": "models", "bench": "bench"}
+STORAGE_TIERS = ("hot", "cold")
+TIER_ROOTS = {"hot": "/data/share", "cold": "/data/share_cold"}
 TITLES = {"dataset": "数据集", "model": "模型", "bench": "评测基准"}
 SCHEMA = "sounex.asset.v1"
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
@@ -57,13 +59,51 @@ def validated_aliases(raw):
     return result
 
 
-def publication_digest(kind, fields, aliases=None):
+def validated_owner(raw):
+    if not isinstance(raw, dict) or "owner" not in raw or raw["owner"] is None:
+        return None
+    owner = raw["owner"]
+    if not isinstance(owner, str) or len(owner) > 120 or any(ord(c) < 32 for c in owner):
+        raise ValueError("Invalid field: owner")
+    cleaned = owner.strip()
+    if not cleaned:
+        raise ValueError("Invalid field: owner")
+    return cleaned
+
+
+def validated_storage_tier(raw, default="hot"):
+    if not isinstance(raw, dict) or "storage_tier" not in raw or raw["storage_tier"] is None:
+        return default
+    tier = raw["storage_tier"]
+    if not isinstance(tier, str) or tier not in STORAGE_TIERS:
+        raise ValueError("Invalid field: storage_tier")
+    return tier
+
+
+def publication_digest(kind, fields, aliases=None, owner=None, storage_tier=None):
     # Hash only the short declaration, not large payloads.
     payload = dict(kind=kind, fields=fields)
     if aliases:
         payload["aliases"] = list(aliases)
+    if owner:
+        payload["owner"] = owner
+    if storage_tier and storage_tier != "hot":
+        payload["storage_tier"] = storage_tier
     data = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode()).hexdigest()
+
+
+def has_readme(fd):
+    try:
+        rfd = os.open("README.md", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
+    except OSError:
+        return False
+    with os.fdopen(rfd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+            return False
+        sample = stream.read(8192)
+        return bool(sample.strip())
 
 
 def read_manifest(fd):
@@ -105,13 +145,22 @@ def legacy_metadata(fd, kind, slug):
                 version=version, versions=versions)
 
 
-def collect(share):
-    rows, rejected = [], {}
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+def _collect_tier(base_dir, tier, rows, rejected, *, optional_roots=False):
     flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    base_prefix = TIER_ROOTS[tier]
     for kind, root in ROOTS.items():
-        rejected[kind] = 0
-        rootfd = os.open(share / root, flags)
+        target = base_dir / root
+        try:
+            rootfd = os.open(target, flags)
+        except FileNotFoundError:
+            if optional_roots:
+                continue
+            raise
+        except OSError:
+            if optional_roots:
+                rejected[kind] += 1
+                continue
+            raise
         try:
             for slug in sorted(os.listdir(rootfd)):
                 if not ID.fullmatch(slug) or slug in {".", ".."}:
@@ -122,8 +171,17 @@ def collect(share):
                     fd = os.open(slug, flags, dir_fd=rootfd)
                     try:
                         raw = read_manifest(fd)
-                        data = validated(raw, kind) if raw is not None else legacy_metadata(fd, kind, slug)
-                        aliases = validated_aliases(raw) if raw is not None else []
+                        readme_ok = has_readme(fd)
+                        if raw is not None:
+                            data = validated(raw, kind)
+                            aliases = validated_aliases(raw)
+                            owner = validated_owner(raw)
+                            declared_tier = validated_storage_tier(raw, default="hot")
+                        else:
+                            data = legacy_metadata(fd, kind, slug) if tier == "hot" else None
+                            aliases = []
+                            owner = None
+                            declared_tier = tier
                     finally:
                         os.close(fd)
                 except (OSError, ValueError, RecursionError):
@@ -131,26 +189,55 @@ def collect(share):
                     continue
                 if data is None:
                     continue
-                location = f"/data/share/{root}/{slug}"
+                location = f"{base_prefix}/{root}/{slug}"
                 row = dict(id=f"shared-{kind}-" + hashlib.sha256(slug.encode()).hexdigest()[:24],
-                           kind=kind, location=location, declared=raw is not None, fields=data)
+                           kind=kind, location=location, storage_tier=tier,
+                           declared=raw is not None, has_readme=readme_ok, fields=data)
                 if aliases:
                     row["aliases"] = aliases
-                # Only completed, explicitly submitted uploads enter the write queue.
+                if owner:
+                    row["owner"] = owner
+                # Only completed, explicitly submitted uploads matching their physical tier enter the write queue.
                 # Old declarations remain readable without creating new ledger rows.
                 request = raw.get("ledger_sync") if isinstance(raw, dict) else None
-                if (isinstance(request, dict) and request.get("ready") is True
+                if (raw is not None and declared_tier == tier
+                        and isinstance(request, dict) and request.get("ready") is True
                         and request == {"ready": True, "version": data.get("version"),
-                                        "metadata_sha256": publication_digest(kind, data, aliases or None)}):
+                                        "metadata_sha256": publication_digest(kind, data, aliases or None, owner, tier)}):
                     row["ledger_requested"] = True
                 rows.append(row)
         finally:
             os.close(rootfd)
+
+
+def collect(share, cold_share=None):
+    rows, rejected = [], {kind: 0 for kind in ROOTS}
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    _collect_tier(Path(share), "hot", rows, rejected, optional_roots=False)
+    if cold_share is not None:
+        cold_path = Path(cold_share)
+        if cold_path.exists() and not cold_path.is_symlink():
+            _collect_tier(cold_path, "cold", rows, rejected, optional_roots=True)
+        elif cold_path.is_symlink():
+            for kind in ROOTS:
+                rejected[kind] += 1
+    # Disambiguate catalog IDs and fail-closed on ledger_requested when the same (kind, slug) exists in both hot and cold.
+    counts = {}
+    for row in rows:
+        key = (row["kind"], row["location"].rsplit("/", 1)[-1])
+        counts[key] = counts.get(key, 0) + 1
+    for row in rows:
+        key = (row["kind"], row["location"].rsplit("/", 1)[-1])
+        if counts[key] > 1:
+            row["tier_conflict"] = True
+            row.pop("ledger_requested", None)
+            if row.get("storage_tier") == "cold":
+                row["id"] = row["id"] + "-cold"
     return dict(schema_version=1, observed_at=now, rejected=rejected, items=rows)
 
 
-def write_snapshot(share, output):
-    data = collect(share)
+def write_snapshot(share, output, cold_share=None):
+    data = collect(share, cold_share=cold_share)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output.parent, delete=False) as stream:
         tmp = Path(stream.name)
         try:
@@ -170,7 +257,8 @@ def write_snapshot(share, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--share", type=Path, default=Path("/data/share"))
+    parser.add_argument("--cold-share", type=Path, default=None)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    result = write_snapshot(args.share, args.output)
+    result = write_snapshot(args.share, args.output, cold_share=args.cold_share)
     print(json.dumps(dict(observed_at=result["observed_at"], items=len(result["items"]), rejected=result["rejected"])))

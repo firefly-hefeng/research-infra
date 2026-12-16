@@ -129,6 +129,10 @@ class CardMaintenanceTests(unittest.TestCase):
         self.assertEqual(facts['declared_manifest']['license'], 'CC0')
         self.assertEqual(facts['release_manifest'], {'version': '1.2.0', 'files': 2, 'logical_bytes': 350})
         self.assertNotIn(str(self.root), json.dumps(ev))
+        # BUG-R4-04: cold-tier shared_location must also be preserved in physical_facts
+        cold_item = dict(self.item, card={'location': '/data/share_cold/models/demo', 'metadata': {}})
+        ev_cold = prepare(cold_item, self.overrides, self.root, ['config.json'])
+        self.assertEqual(ev_cold['physical_facts'].get('shared_location'), '/data/share_cold/models/demo')
 
     def test_output_is_new_and_private(self):
         output = self.root / 'draft.json'
@@ -168,7 +172,7 @@ class ReconciliationTests(unittest.TestCase):
         record = dict(record_id='rec1', asset_id='sounex:dataset:demo', path='/data/share/datasets/other', version='v2')
         duplicate = dict(record, record_id='rec2')
         result = reconcile(inventory(asset()), tables([record, duplicate]), as_of=ASOF)
-        self.assertEqual({f['code'] for f in result['findings']}, {'path_mismatch', 'version_mismatch', 'ambiguous'})
+        self.assertEqual({f['code'] for f in result['findings']}, {'path_mismatch', 'version_mismatch', 'ambiguous', 'duplicate_ledger'})
 
     def test_wrong_resource_kind_is_flagged(self):
         feed = tables(model_records=[dict(record_id='recM', path='/data/share/datasets/demo')])
@@ -324,6 +328,172 @@ class ReconciliationTests(unittest.TestCase):
                 root_finding = next(f for f in res['findings'] if (f.get('record') or {}).get('record_id') == 'recroot')
                 self.assertEqual(root_finding['code'], 'unmapped_ledger')
                 self.assertIn('公共根目录', root_finding['detail'])
+
+    def test_cold_tier_reconcile_unannounced_migration_and_missing_readme(self):
+        # 1) Cold-tier clean alignment produces 0 findings; cold container root is flagged as unmapped_ledger
+        self.assertEqual(location('/data/share_cold/datasets/cold-ds'), 'share:/data/share_cold/datasets/cold-ds')
+        cold_asset = dict(
+            kind='dataset', key='share:/data/share_cold/datasets/cold-ds',
+            path='/data/share_cold/datasets/cold-ds', node='share',
+            observed_at=WHEN, version='v1', asset_id='sounex:dataset:cold-ds', has_readme=True,
+        )
+        aligned = reconcile(
+            inventory(cold_asset),
+            tables([dict(record_id='reccold1', asset_id='sounex:dataset:cold-ds',
+                         path='/data/share_cold/datasets/cold-ds', version='v1')]),
+            as_of=ASOF,
+        )
+        self.assertEqual(aligned['findings'], [])
+
+        # Cold container root must not hide cold siblings
+        root_res = reconcile(
+            inventory(cold_asset),
+            tables([dict(record_id='reccoldroot', path='/data/share_cold/datasets')]),
+            as_of=ASOF,
+        )
+        self.assertEqual({f['code'] for f in root_res['findings']}, {'unregistered', 'unmapped_ledger'})
+
+        # 2) Unannounced cold move (disk at /data/share_cold, Feishu still at /data/share) -> path_mismatch
+        drift = reconcile(
+            inventory(cold_asset),
+            tables([dict(record_id='reccold1', asset_id='sounex:dataset:cold-ds',
+                         path='/data/share/datasets/cold-ds', version='v1')]),
+            as_of=ASOF,
+        )
+        self.assertEqual({f['code'] for f in drift['findings']}, {'path_mismatch'})
+
+        # 3) Missing README.md detected via both shared snapshot and SQLite full scan, and resolves when added
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work)
+            (state / 'snapshots').mkdir()
+            (state / 'heads').mkdir()
+            (state / 'settings.json').write_text(json.dumps({'roots': [
+                dict(id='cold-ds', path='/data/share_cold/datasets', node='101'),
+            ]}))
+            (state / 'heads/cold-ds.json').write_text(json.dumps({
+                '': dict(status='complete', observed_at=WHEN, database='cold.sqlite3'),
+            }))
+            with sqlite3.connect(state / 'snapshots/cold.sqlite3') as db:
+                db.execute('CREATE TABLE entries (key TEXT, parent TEXT, kind TEXT, name TEXT, data TEXT)')
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('cold-ds'), json.dumps(''), 'directory', 'cold-ds', json.dumps(dict(relative='cold-ds')),
+                ))
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('cold-ds/data.wav'), json.dumps('cold-ds'), 'file', 'data.wav',
+                    json.dumps(dict(relative='cold-ds/data.wav')),
+                ))
+            inv_missing = storage_inventory(state, as_of=ASOF, max_age_hours=36)
+            rec_row = dict(record_id='reccold1', path='/data/share_cold/datasets/cold-ds')
+            r1 = reconcile(inv_missing, tables([rec_row]), as_of=ASOF)
+            self.assertEqual([f['code'] for f in r1['findings']], ['missing_readme'])
+            self.assertEqual(r1['findings'][0]['record']['record_id'], 'reccold1')
+            # Add readme.md to SQLite snapshot -> missing_readme resolves cleanly!
+            with sqlite3.connect(state / 'snapshots/cold.sqlite3') as db:
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('cold-ds/README.md'), json.dumps('cold-ds'), 'file', 'readme.md',
+                    json.dumps(dict(relative='cold-ds/README.md')),
+                ))
+            inv_fixed = storage_inventory(state, as_of=ASOF, max_age_hours=36)
+            r2 = reconcile(inv_fixed, tables([rec_row]), previous=r1, as_of=ASOF)
+            self.assertEqual(r2['findings'][0]['code'], 'missing_readme')
+            self.assertEqual(r2['findings'][0]['status'], 'resolved')
+            self.assertEqual(r2['findings'][0]['observation'], 'no_longer_observed')
+
+    def test_archive_only_and_duplicate_ledger_detection_and_resolution(self):
+        # 1) SQLite storage index detects archive-only payload directory (ignoring README.md/sounex-asset.json),
+        #    and resolves cleanly once extracted files appear in the next complete scan.
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work)
+            (state / 'snapshots').mkdir()
+            (state / 'heads').mkdir()
+            (state / 'settings.json').write_text(json.dumps({'roots': [
+                dict(id='hot-ds', path='/data/share/datasets', node='101'),
+            ]}))
+            (state / 'heads/hot-ds.json').write_text(json.dumps({
+                '': dict(status='complete', observed_at=WHEN, database='hot.sqlite3'),
+            }))
+            with sqlite3.connect(state / 'snapshots/hot.sqlite3') as db:
+                db.execute('CREATE TABLE entries (key TEXT, parent TEXT, kind TEXT, name TEXT, data TEXT)')
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('arch-ds'), json.dumps(''), 'directory', 'arch-ds', json.dumps(dict(relative='arch-ds')),
+                ))
+                for rel, fname in (
+                    ('arch-ds/README.md', 'readme.md'),
+                    ('arch-ds/sounex-asset.json', 'sounex-asset.json'),
+                    ('arch-ds/raw.tar.gz', 'raw.tar.gz'),
+                    ('arch-ds/part2.7z', 'part2.7z'),
+                ):
+                    db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                        json.dumps(rel), json.dumps('arch-ds'), 'file', fname, json.dumps(dict(relative=rel)),
+                    ))
+                # Sibling with matching prefix 'arch-ds-extra' containing .wav must NOT poison 'arch-ds' range query!
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('arch-ds-extra'), json.dumps(''), 'directory', 'arch-ds-extra', json.dumps(dict(relative='arch-ds-extra')),
+                ))
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('arch-ds-extra/README.md'), json.dumps('arch-ds-extra'), 'file', 'readme.md', json.dumps(dict(relative='arch-ds-extra/README.md')),
+                ))
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('arch-ds-extra/001.wav'), json.dumps('arch-ds-extra'), 'file', '001.wav', json.dumps(dict(relative='arch-ds-extra/001.wav')),
+                ))
+            inv1 = storage_inventory(state, as_of=ASOF, max_age_hours=36)
+            ledger_rows = [
+                dict(record_id='recarch1', path='/data/share/datasets/arch-ds', title='归档语料'),
+                dict(record_id='recarch2', path='/data/share/datasets/arch-ds-extra', title='已解压语料'),
+                dict(record_id='reczip1', path='/data/share/datasets/only-zip/corpus.zip', title='仅挂压缩包'),
+                # BUG-R4-05: external download URL ending in .zip must ONLY be unmapped_ledger, NOT archive_only!
+                dict(record_id='recextzip', path='https://example.org/files/data.zip', title='待下载外链'),
+            ]
+            r1 = reconcile(inv1, tables(ledger_rows), as_of=ASOF)
+            arch_findings = [f for f in r1['findings'] if f['code'] == 'archive_only']
+            self.assertEqual(len(arch_findings), 2)
+            self.assertEqual({(f.get('record') or {}).get('record_id') for f in arch_findings}, {'recarch1', 'reczip1'})
+            ext_codes = {f['code'] for f in r1['findings'] if (f.get('record') or {}).get('record_id') == 'recextzip'}
+            self.assertEqual(ext_codes, {'unmapped_ledger'})
+            # Extract a .wav into arch-ds and update reczip1 path -> both archive_only resolve!
+            with sqlite3.connect(state / 'snapshots/hot.sqlite3') as db:
+                db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                    json.dumps('arch-ds/clip01.wav'), json.dumps('arch-ds'), 'file', 'clip01.wav',
+                    json.dumps(dict(relative='arch-ds/clip01.wav')),
+                ))
+            inv2 = storage_inventory(state, as_of=ASOF, max_age_hours=36)
+            ledger_rows_fixed = [
+                dict(record_id='recarch1', path='/data/share/datasets/arch-ds', title='归档语料'),
+                dict(record_id='recarch2', path='/data/share/datasets/arch-ds-extra', title='已解压语料'),
+                dict(record_id='reczip1', path='/data/share/datasets/only-zip', title='仅挂压缩包'),
+            ]
+            r2 = reconcile(inv2, tables(ledger_rows_fixed), previous=r1, as_of=ASOF)
+            arch_after = [f for f in r2['findings'] if f['code'] == 'archive_only']
+            self.assertEqual(len(arch_after), 2)
+            self.assertTrue(all(f['status'] == 'resolved' and f['observation'] == 'no_longer_observed' for f in arch_after))
+
+        # 2) duplicate_ledger catches duplicate canonical paths and duplicate normalized titles,
+        #    respects explicit multi-version rows on the same path, and resolves after deduplication.
+        dup_rows = [
+            dict(record_id='recdp1', path='/data/share/datasets/same-dir', title='语料A'),
+            dict(record_id='recdp2', path='/data/share/datasets/same-dir/', title='语料B'),
+            dict(record_id='recdt1', path='/data/share/datasets/dir-1', title='  E-DAIC\u200b  '),
+            dict(record_id='recdt2', path='/data/share/datasets/dir-2', title='E-DAIC'),
+            # BUG-R4-06: multi-version distinct rows sharing same path AND same title must NOT trigger duplicate_ledger
+            dict(record_id='recmv1', path='/data/share/datasets/multi-ver', title='CorpusX', version='v1.0.0'),
+            dict(record_id='recmv2', path='/data/share/datasets/multi-ver', title='CorpusX', version='v2.0.0'),
+        ]
+        d1 = reconcile(inventory(), tables(dup_rows), as_of=ASOF)
+        dups = [f for f in d1['findings'] if f['code'] == 'duplicate_ledger']
+        self.assertEqual(len(dups), 2)
+        self.assertEqual({tuple(f['related_records']) for f in dups}, {('recdp1', 'recdp2'), ('recdt1', 'recdt2')})
+        self.assertIn('recdp1, recdp2', markdown(d1))
+        # Deduplicate table -> duplicate_ledger findings resolve cleanly!
+        deduped = [
+            dict(record_id='recdp1', path='/data/share/datasets/same-dir', title='语料A'),
+            dict(record_id='recdt1', path='/data/share/datasets/dir-1', title='E-DAIC'),
+            dict(record_id='recmv1', path='/data/share/datasets/multi-ver', title='MultiVer v1', version='v1'),
+            dict(record_id='recmv2', path='/data/share/datasets/multi-ver', title='MultiVer v2', version='v2'),
+        ]
+        d2 = reconcile(inventory(), tables(deduped), previous=d1, as_of=ASOF)
+        dups_after = [f for f in d2['findings'] if f['code'] == 'duplicate_ledger']
+        self.assertEqual(len(dups_after), 2)
+        self.assertTrue(all(f['status'] == 'resolved' and f['observation'] == 'no_longer_observed' for f in dups_after))
 
 
 if __name__ == '__main__':

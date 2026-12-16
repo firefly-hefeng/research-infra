@@ -101,7 +101,10 @@ def validate_observation(card):
         if card.get(key) is not None and not isinstance(card[key], str):
             raise ValueError('Invalid observation text')
     location = card.get('location')
-    if location and (not location.startswith(('/data/share/datasets/', '/data/share/models/', '/data/share/bench/')) or '..' in PurePosixPath(location).parts):
+    if location and (not location.startswith((
+            '/data/share/datasets/', '/data/share/models/', '/data/share/bench/',
+            '/data/share_cold/datasets/', '/data/share_cold/models/', '/data/share_cold/bench/'))
+            or '..' in PurePosixPath(location).parts):
         raise ValueError('Invalid shared location')
     files = card.get('files', [])
     if not isinstance(files, list) or len(files) > 100:
@@ -192,7 +195,9 @@ def enrich_cards(data_root, items, mapping):
         if custom.get('size'): item['count_label'] = custom['size']
         location = custom.get('location') or source.get('current_path')
         # Only already-published catalog locations. Never expose personal paths from ledger.
-        if not isinstance(location, str) or not location.startswith(('/data/share/datasets/', '/data/share/models/', '/data/share/bench/')):
+        if not isinstance(location, str) or not location.startswith((
+                '/data/share/datasets/', '/data/share/models/', '/data/share/bench/',
+                '/data/share_cold/datasets/', '/data/share_cold/models/', '/data/share_cold/bench/')):
             location = None
         quantity = doc.get('quantity') or {}
         size_bytes = quantity.get('size_bytes')

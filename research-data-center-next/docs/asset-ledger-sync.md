@@ -4,18 +4,26 @@
 
 ## 成员怎样使用
 
-先按[入库规范](incoming-guide.md)完成传输、许可确认、固定版本发布和文件清单检查。文件上传完成后，使用 Sounex Skill 的 `lab-asset-submit`，让 Agent 执行：
+先按[入库规范](incoming-guide.md)完成传输、许可确认、固定版本发布和文件清单检查。推荐使用 Sounex Skill 的 `lab-asset-submit` 调用 `asset_publish.py` 完成发布、负责人登记与即时回写飞书：
+
+```sh
+python3 /data/share/tools/sounex-skill/current/scripts/asset_publish.py \
+  --kind dataset --slug 实际资源ID --source-dir <本地源目录> --meta <semantic.json> \
+  --owner <负责人> --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync
+```
+
+如将已发布热盘资源迁至冷盘 `/data/share_cold`，使用 `--move-to-cold --owner <负责人> --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync`，脚本会先在冷盘暂存并校验签名，再原子切换并即时更新飞书台账，任何环节失败自动回滚不丢数据。如仅复核已有目录，可继续运行：
 
 ```sh
 python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
-  --kind dataset --root /data/share/datasets/实际资源ID --request-ledger-sync
+  --kind dataset --root /data/share/datasets/实际资源ID [--storage-tier hot|cold] --request-ledger-sync
 ```
 
-模型改为 `--kind model` 和 `models` 路径。新 Bench 使用相同固定版本布局、额外填写 task/split/metric 后可用 `--kind bench`；历史 Bench 入口不强制重排目录。命令只在通过结构与大小检查后原子更新根 `sounex-asset.json` 的 `ledger_sync` 标记，不搬运文件、不发布暂存区，也不验证许可或重算载荷 SHA-256。先完成这些人工或专项核验，再请求回写。
+模型改为 `--kind model` 和 `models` 路径。新 Bench 使用相同固定版本布局、额外填写 task/split/metric 后可用 `--kind bench`；历史 Bench 入口不强制重排目录。
 
-标记同时绑定版本和短元数据摘要；只计算不足 32 KiB 的声明，不重复读取大型数据或权重。资料卡核心字段改变后重新检查、提交请求，旧标记不能授权新内容回写。不要手工填写 ready 或自行拼接摘要。
+标记同时绑定版本、可选别名（`aliases`）、负责人（`owner`）、存储层级（`storage_tier`）和短元数据摘要；只计算不足 32 KiB 的声明，不重复读取大型数据或权重。资料卡核心字段改变后重新检查、提交请求，旧标记不能授权新内容回写。不要手工填写 ready 或自行拼接摘要。
 
-成员不需要飞书密钥。标记 `requested` 表示已申请，不能报“整个入库完成”。只有平台目录返回本版 `ledger_sync.state=synced`、`record_id` 和 `verified_at` 后，才确认“文件与台账均已更新”。可从已授权的 `GET /api/platform/library?kind=dataset&q=<名称>` 或 MCP `asset_catalog` 读取回执。元数据改变后旧回执不会被当成本版成功。网页目录目前按五分钟刷新；回写 worker 按一分钟检查一级目录短元数据，不做全盘文件遍历。
+成员不需要飞书密钥。本机门户提供受控的 `POST /internal/asset-ledger/sync`（仅限本机直连回环、严格拒绝任何代理/网关/浏览器来源头、要求 `X-Requested-With: SounexAssetCLI`，服务端亲自校验磁盘签名后的 `sounex-asset.json` 再代写飞书，不信任调用方伪造元数据）。同步完成后直接返回真实 `record_id` 与 `verified_at`；若本地服务不可达或写飞书失败，诚实返回 `files=published`、`ledger.state=sync_failed` 及安全错误码。标记 `requested` 表示仅落盘待同步，不能报“整个入库完成”。只有返回本版 `ledger_sync.state=synced`、`record_id` 和 `verified_at` 后，才确认“文件与台账均已更新”。可从已授权的 `GET /api/platform/library?kind=dataset&q=<名称>` 或 MCP `asset_catalog` 读取回执。元数据改变后旧回执不会被当成本版成功。后台定时任务负责热/冷盘双层巡检、对账与兜底同步。
 
 ## 飞书需要配置什么
 
@@ -28,7 +36,9 @@ python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
 | 列名 | 用途 |
 | --- | --- |
 | 平台资产ID | 稳定标识，如 `sounex:dataset:my-resource`，防止重试或版本变更生成重复行 |
-| 平台入库信息 | 人能直接阅读的多行简介，列出共享目录、版本、规模、来源、许可和使用说明 |
+| 平台入库信息 | 人能直接阅读的多行简介，列出共享目录（含热/冷盘）、负责人、版本、规模、来源、许可和使用说明 |
+| 负责人 / 跟进人 / 申请或提供人（可选） | 可通过表配置 `owner_field` 指定文本列（或自动匹配已有空文本列）；仅新建行或目标单元格当前为空时补填，绝不覆盖人工已填内容 |
+| 平台巡检状态（可选） | 可通过表配置 `audit_field` 指定专门巡检文本列，由 `asset_ledger.py audit-report` 仅向已有异常记录写入简明巡检摘要（不建行、不删行、不改其他列）；未配置该列时优雅跳过并返回 `audit_column_not_configured` |
 
 程序不自动改动表结构。新行仅填主名称列及上述两列；更新既有行只修改这两列，保留人工名称、分类、申请进度和意见。这确立了盘上资产声明（`sounex-asset.json` / `README.md`）与飞书台账的字段权威边界：资产 ID、共享目录、固定版本与 `平台入库信息` 以盘上声明为准并单向刷新飞书与门户卡片；人工调整的显示名、审批状态、负责人与备注以飞书人工列为准，机器绝不覆盖；私有 `0600` 对账快照保留全部人工列供管理员核对，门户公开卡片仅按团队可见白名单只读投影非敏感人工列。人工仍负责总台账分类；不能把机器发现的目录直接解释为人工审批通过。
 
@@ -49,10 +59,12 @@ python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
 
 ```sh
 python3 /opt/sounex/shared-assets/asset_ledger.py check --config /etc/research-asset-ledger.json
-python3 /opt/sounex/shared-assets/asset_ledger.py run --config /etc/research-asset-ledger.json
+python3 /opt/sounex/shared-assets/asset_ledger.py run --config /etc/research-asset-ledger.json --cold-share /data/share_cold
 python3 /opt/sounex/shared-assets/asset_ledger.py status --config /etc/research-asset-ledger.json
+python3 /opt/sounex/shared-assets/asset_ledger.py sync-asset --config /etc/research-asset-ledger.json --state-dir /var/lib/research-data-center/state/asset-ledger --share /data/share --cold-share /data/share_cold --kind dataset --slug 实际slug --storage-tier hot
 python3 /opt/sounex/shared-assets/asset_ledger.py snapshot --config /etc/research-asset-ledger.json --out /var/lib/research-data-center/state/asset-ledger/snapshot.json
-python3 /opt/sounex/shared-assets/asset_ledger.py sync-all --config /etc/research-asset-ledger.json --state-dir /var/lib/research-data-center/state/asset-ledger --snapshot-out /var/lib/research-data-center/state/asset-ledger/snapshot.json [--reconcile-config /etc/research-resource-reconcile.json]
+python3 /opt/sounex/shared-assets/asset_ledger.py sync-all --config /etc/research-asset-ledger.json --state-dir /var/lib/research-data-center/state/asset-ledger --share /data/share --cold-share /data/share_cold --snapshot-out /var/lib/research-data-center/state/asset-ledger/snapshot.json [--reconcile-config /etc/research-resource-reconcile.json]
+python3 /opt/sounex/shared-assets/asset_ledger.py audit-report --config /etc/research-asset-ledger.json --reconcile-report /var/lib/research-data-center/state/resource-reconciliation/latest.json
 python3 /opt/sounex/shared-assets/asset_ledger.py unbind --config /etc/research-asset-ledger.json --asset sounex:dataset:实际slug --record-id rec原记录ID
 ```
 
