@@ -20,26 +20,26 @@ python3 <包目录>/scripts/asset_publish.py \
   --kind dataset --slug <资源ID> --source-dir <源目录> --meta <semantic.json> \
   --owner <负责人> --dry-run
 
-# 2. 首次原子发布并立即同步飞书台账（经本机回环受控接口代写，成员零接触飞书密钥）
+# 2. 首次原子发布并立即同步飞书台账（101 与 47 统一经 :8772 回环隧道转发至门户代写，成员零接触飞书密钥）
 python3 <包目录>/scripts/asset_publish.py \
   --kind dataset --slug <资源ID> --source-dir <源目录> --meta <semantic.json> \
-  --owner <负责人> --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync \
+  --owner <负责人> --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync \
   --verify-mcp http://127.0.0.1:8772/mcp
 
 # 3. 同资源发布新版本（保留历史 releases/<旧版本>，不覆写旧版）
 python3 <包目录>/scripts/asset_publish.py \
   --kind dataset --slug <资源ID> --source-dir <新版源目录> --meta <semantic-v2.json> \
-  --owner <负责人> --update-version --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync
+  --owner <负责人> --update-version --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync
 
 # 4. 仅更新元数据或负责人（不改动 releases/）
 python3 <包目录>/scripts/asset_publish.py \
   --kind dataset --slug <资源ID> --owner <新负责人> --update-meta \
-  --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync
+  --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync
 
 # 5. 将已发布热盘资源安全迁至冷盘（/data/share_cold），更新元数据与 README 并即时同步台账（失败自动回滚）
 python3 <包目录>/scripts/asset_publish.py \
   --kind dataset --slug <资源ID> --owner <负责人> --move-to-cold \
-  --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync
+  --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync
 ```
 
 如需初始化三库根目录规范 `README.md`，可运行 `python3 <包目录>/scripts/asset_publish.py --ensure-root-readme [--share-root <热盘根>] [--cold-root <冷盘根>]`（默认不覆盖已有非空文件）。

@@ -9,10 +9,10 @@
 ```sh
 python3 /data/share/tools/sounex-skill/current/scripts/asset_publish.py \
   --kind dataset --slug 实际资源ID --source-dir <本地源目录> --meta <semantic.json> \
-  --owner <负责人> --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync
+  --owner <负责人> --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync
 ```
 
-如将已发布热盘资源迁至冷盘 `/data/share_cold`，使用 `--move-to-cold --owner <负责人> --sync-ledger-url http://127.0.0.1:8765/internal/asset-ledger/sync`，脚本会先在冷盘暂存并校验签名，再原子切换并即时更新飞书台账，任何环节失败自动回滚不丢数据。如仅复核已有目录，可继续运行：
+如将已发布热盘资源迁至冷盘 `/data/share_cold`，使用 `--move-to-cold --owner <负责人> --sync-ledger-url http://127.0.0.1:8772/internal/asset-ledger/sync`，脚本会先在冷盘暂存并校验签名，再原子切换并即时更新飞书台账，任何环节失败自动回滚不丢数据。如仅复核已有目录，可继续运行：
 
 ```sh
 python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
@@ -23,7 +23,7 @@ python3 /data/share/tools/sounex-skill/current/scripts/asset_check.py \
 
 标记同时绑定版本、可选别名（`aliases`）、负责人（`owner`）、存储层级（`storage_tier`）和短元数据摘要；只计算不足 32 KiB 的声明，不重复读取大型数据或权重。资料卡核心字段改变后重新检查、提交请求，旧标记不能授权新内容回写。不要手工填写 ready 或自行拼接摘要。
 
-成员不需要飞书密钥。本机门户提供受控的 `POST /internal/asset-ledger/sync`（仅限本机直连回环、严格拒绝任何代理/网关/浏览器来源头、要求 `X-Requested-With: SounexAssetCLI`，服务端亲自校验磁盘签名后的 `sounex-asset.json` 再代写飞书，不信任调用方伪造元数据）。同步完成后直接返回真实 `record_id` 与 `verified_at`；若本地服务不可达或写飞书失败，诚实返回 `files=published`、`ledger.state=sync_failed` 及安全错误码。标记 `requested` 表示仅落盘待同步，不能报“整个入库完成”。只有返回本版 `ledger_sync.state=synced`、`record_id` 和 `verified_at` 后，才确认“文件与台账均已更新”。可从已授权的 `GET /api/platform/library?kind=dataset&q=<名称>` 或 MCP `asset_catalog` 读取回执。元数据改变后旧回执不会被当成本版成功。后台定时任务负责热/冷盘双层巡检、对账与兜底同步。
+成员不需要飞书密钥。101 本机门户（`:8765`）提供受控的 `POST /internal/asset-ledger/sync`，并由同机回环服务 `platform_mcp_http.py`（`:8772`，原有 17 个 `/mcp` 只读工具保持纯只读不变）在同端口暴露该受控写入转发路由并透传至本机门户，便于 101 与 47（经 `sounex-mcp-link` 复用 `:8772` 隧道）成员统一使用 `http://127.0.0.1:8772/internal/asset-ledger/sync`（亦兼容直接指定本机门户端口）。该路由仅限本机直连回环、严格拒绝任何代理/网关/浏览器来源头、要求 `X-Requested-With: SounexAssetCLI`，服务端亲自校验磁盘签名后的 `sounex-asset.json` 再代写飞书，不信任调用方伪造元数据。同步完成后直接返回真实 `record_id` 与 `verified_at`；若本地服务不可达或写飞书失败，诚实返回 `files=published`、`ledger.state=sync_failed` 及安全错误码。标记 `requested` 表示仅落盘待同步，不能报“整个入库完成”。只有返回本版 `ledger_sync.state=synced`、`record_id` 和 `verified_at` 后，才确认“文件与台账均已更新”。可从已授权的 `GET /api/platform/library?kind=dataset&q=<名称>` 或 MCP `asset_catalog` 读取回执。元数据改变后旧回执不会被当成本版成功。后台定时任务负责热/冷盘双层巡检、对账与兜底同步。
 
 ## 飞书需要配置什么
 

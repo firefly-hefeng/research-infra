@@ -13,7 +13,7 @@ import stat
 import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 import uuid
 
 ROOTS = {'dataset': 'datasets', 'model': 'models', 'bench': 'bench'}
@@ -257,7 +257,7 @@ def sync_ledger_now(sync_url, kind, slug, *, storage_tier='hot', owner=None):
         'X-Requested-With': 'SounexAssetCLI',
     }, method='POST')
     try:
-        with build_opener(_NoRedirect()).open(req, timeout=30) as resp:
+        with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=30) as resp:
             raw = resp.read(1_048_577)
         if len(raw) > 1_048_576:
             return {'state': 'sync_failed', 'record_id': None, 'verified_at': None, 'error': 'response_too_large'}
@@ -293,7 +293,7 @@ def verify_mcp_catalog(mcp_url, kind, slug, title, version, *, requested=False):
         'Accept': 'application/json, text/event-stream',
     }, method='POST')
     try:
-        with build_opener(_NoRedirect()).open(req, timeout=10) as resp:
+        with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=10) as resp:
             raw = resp.read(2_000_001)
         if len(raw) > 2_000_000:
             return {'index': {'state': 'unreachable', 'error': 'response_too_large'}, 'ledger': None}
@@ -988,7 +988,7 @@ def main(argv=None):
     p.add_argument('--request-ledger-sync', action='store_true',
                    help='发布并核验通过后签发 ledger_sync 请求标记，由内置 Agent 回写飞书')
     p.add_argument('--sync-ledger-url', default=None,
-                   help='本机回环同步地址（如 http://127.0.0.1:8765/internal/asset-ledger/sync），发布/变更后立即同步飞书台账')
+                   help='本机回环同步地址（默认推荐 101/47 统一的 http://127.0.0.1:8772/internal/asset-ledger/sync，也兼容本机门户端口），发布/变更后立即同步飞书台账')
     p.add_argument('--verify-mcp', default=None,
                    help='可选回环 MCP 地址（如 http://127.0.0.1:8772/mcp）查询目录索引与台账三态回执')
     p.add_argument('--dry-run', action='store_true',

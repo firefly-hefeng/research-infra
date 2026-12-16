@@ -554,5 +554,182 @@ class PlatformSourceHttpTest(unittest.TestCase):
         self.assertEqual(markdown_path("/docs/团队/guide.md"), "/docs/%E5%9B%A2%E9%98%9F/guide.md")
 
 
+class PlatformMcpHttpInternalSyncTest(unittest.TestCase):
+    def setUp(self):
+        class SyncUpstreamHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length > 0 else b""
+                self.server.calls.append((self.path, dict(self.headers), raw))
+                status, body = self.server.reply
+                if status in {301, 302, 307, 308}:
+                    self.send_response(status)
+                    self.send_header("Location", "http://example.invalid/redirect")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                payload = json.dumps(body, ensure_ascii=False).encode("utf-8") if isinstance(body, dict) else body
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, fmt, *args):
+                pass
+
+        self.portal = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SyncUpstreamHandler)
+        self.portal.calls = []
+        self.portal.reply = (200, {
+            "ok": True, "state": "synced", "asset": "sounex:dataset:demo",
+            "kind": "dataset", "slug": "demo", "record_id": "rec8772ok",
+            "verified_at": "2026-12-16T22:45:00+00:00", "error": None,
+        })
+        self.thread = threading.Thread(target=self.portal.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+        self.portal_origin = f"http://127.0.0.1:{self.portal.server_port}"
+
+    def _stop(self):
+        self.portal.shutdown()
+        self.portal.server_close()
+        self.thread.join(timeout=3)
+
+    def test_internal_ledger_sync_forwarding_security_boundaries_and_mcp_tools_unchanged(self):
+        from starlette.testclient import TestClient
+        from tools.platform_mcp_http import build_app
+
+        source = PlatformSource(portal=self.portal_origin, progress=self.portal_origin, papers=self.portal_origin)
+        app = build_app(source)
+        cli_headers = {
+            "Host": "127.0.0.1:8772",
+            "Content-Type": "application/json",
+            "X-Requested-With": "SounexAssetCLI",
+        }
+        with TestClient(app, base_url="http://127.0.0.1:8772") as client:
+            # 1) Normal loopback CLI forward -> 200 and clean upstream headers (ignoring HTTP_PROXY env)
+            with patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1"}):
+                resp = client.post(
+                    "/internal/asset-ledger/sync",
+                    json={"kind": "dataset", "slug": "demo", "owner": "研发甲"},
+                    headers=cli_headers,
+                )
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json()["record_id"], "rec8772ok")
+            self.assertEqual(len(self.portal.calls), 1)
+            up_path, up_headers, up_body = self.portal.calls[-1]
+            self.assertEqual(up_path, "/internal/asset-ledger/sync")
+            self.assertEqual(up_headers.get("X-Requested-With"), "SounexAssetCLI")
+            self.assertNotIn("Origin", up_headers)
+            self.assertNotIn("X-Forwarded-For", up_headers)
+            self.assertEqual(json.loads(up_body.decode("utf-8"))["slug"], "demo")
+
+            # 2) Pass through 409 / 400 / 502 JSON responses cleanly
+            for status, payload in (
+                (409, {"ok": False, "state": "sync_failed", "error": "worker_already_running"}),
+                (400, {"error": {"code": "invalid_asset_manifest", "message": "bad manifest"}}),
+                (502, {"ok": False, "state": "sync_failed", "error": "credentials_missing"}),
+            ):
+                self.portal.reply = (status, payload)
+                r = client.post("/internal/asset-ledger/sync", json={"kind": "dataset", "slug": "demo"}, headers=cli_headers)
+                self.assertEqual(r.status_code, status)
+                self.assertEqual(r.json(), payload)
+
+            # Non-JSON upstream error or redirect -> safe 502 without leaking upstream body
+            self.portal.reply = (500, b"<html>secret-upstream-token-leak</html>")
+            r_html = client.post("/internal/asset-ledger/sync", json={"kind": "dataset", "slug": "demo"}, headers=cli_headers)
+            self.assertEqual(r_html.status_code, 502)
+            self.assertEqual(r_html.json(), {"ok": False, "error": "portal_sync_unavailable"})
+            self.assertNotIn("secret-upstream-token-leak", r_html.text)
+
+            self.portal.reply = (302, b"")
+            r_redir = client.post("/internal/asset-ledger/sync", json={"kind": "dataset", "slug": "demo"}, headers=cli_headers)
+            self.assertEqual(r_redir.status_code, 502)
+            self.assertEqual(r_redir.json()["error"], "portal_sync_redirect_refused")
+
+            # 3) Proxy / gateway / browser headers MUST be rejected with 403 before reaching portal
+            before_calls = len(self.portal.calls)
+            for forbidden in (
+                {"X-Forwarded-For": "203.0.113.5"},
+                {"X-Real-IP": "198.51.100.7"},
+                {"Forwarded": "for=192.0.2.1"},
+                {"Via": "1.1 proxy"},
+                {"X-Forwarded-Host": "rmp.example"},
+                {"X-Forwarded-Proto": "https"},
+                {"Origin": "http://127.0.0.1:8772"},
+                {"Origin": "https://evil.example"},
+                {"Referer": "http://127.0.0.1:8772/"},
+                {"Sec-Fetch-Site": "same-origin"},
+                {"Sec-Fetch-Mode": "cors"},
+            ):
+                r = client.post(
+                    "/internal/asset-ledger/sync",
+                    json={"kind": "dataset", "slug": "demo"},
+                    headers={**cli_headers, **forbidden},
+                )
+                self.assertEqual(r.status_code, 403, forbidden)
+
+            # 4) Missing / wrong X-Requested-With -> 403
+            r_no_cli = client.post(
+                "/internal/asset-ledger/sync",
+                json={"kind": "dataset", "slug": "demo"},
+                headers={"Host": "127.0.0.1:8772", "Content-Type": "application/json"},
+            )
+            self.assertEqual(r_no_cli.status_code, 403)
+            self.assertEqual(r_no_cli.json()["error"]["code"], "missing_cli_header")
+
+            # 5) Non-loopback Host -> 400 (LoopbackBoundary)
+            r_host = client.post(
+                "/internal/asset-ledger/sync",
+                json={"kind": "dataset", "slug": "demo"},
+                headers={**cli_headers, "Host": "evil.example:8772"},
+            )
+            self.assertEqual(r_host.status_code, 400)
+
+            # 6) Wrong Content-Type -> 415; oversize body > 8192 -> 413; GET -> 405
+            r_ct = client.post(
+                "/internal/asset-ledger/sync",
+                content=b'{"kind":"dataset","slug":"demo"}',
+                headers={**cli_headers, "Content-Type": "text/plain"},
+            )
+            self.assertEqual(r_ct.status_code, 415)
+            r_big = client.post(
+                "/internal/asset-ledger/sync",
+                content=b" " * 8193,
+                headers=cli_headers,
+            )
+            self.assertEqual(r_big.status_code, 413)
+            r_get = client.get("/internal/asset-ledger/sync", headers={"Host": "127.0.0.1:8772"})
+            self.assertEqual(r_get.status_code, 405)
+            # Zero rejected requests reached upstream portal
+            self.assertEqual(len(self.portal.calls), before_calls)
+
+            # 7) 17 read-only /mcp tools MUST remain completely unchanged
+            mcp_resp = client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+                headers={
+                    "Host": "127.0.0.1:8772",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream",
+                },
+            )
+            self.assertEqual(mcp_resp.status_code, 200)
+            listed_tools = {t["name"] for t in mcp_resp.json()["result"]["tools"]}
+            self.assertEqual(listed_tools, TOOL_NAMES)
+            self.assertEqual(len(listed_tools), 17)
+
+        # 8) Unreachable portal origin -> honest 502 {"ok": False, "error": "portal_sync_unavailable"}
+        dead_source = PlatformSource(portal="http://127.0.0.1:1", progress="http://127.0.0.1:1", papers="http://127.0.0.1:1")
+        with TestClient(build_app(dead_source), base_url="http://127.0.0.1:8772") as dead_client:
+            r_dead = dead_client.post(
+                "/internal/asset-ledger/sync",
+                json={"kind": "dataset", "slug": "demo"},
+                headers=cli_headers,
+            )
+            self.assertEqual(r_dead.status_code, 502)
+            self.assertEqual(r_dead.json(), {"ok": False, "error": "portal_sync_unavailable"})
+
+
 if __name__ == "__main__":
     unittest.main()

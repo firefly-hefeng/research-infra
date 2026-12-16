@@ -1233,8 +1233,9 @@ class AssetPublishTests(unittest.TestCase):
         t.start()
         try:
             mcp_url = f'http://127.0.0.1:{mcp_srv.server_port}/mcp'
-            res = self.mod.publish('dataset', 'synth-pub', self.src, self.meta_path,
-                                   share_root=self.share, request_ledger_sync=True, verify_mcp=mcp_url)
+            with patch.dict(os.environ, {'HTTP_PROXY': 'http://127.0.0.1:1', 'http_proxy': 'http://127.0.0.1:1'}):
+                res = self.mod.publish('dataset', 'synth-pub', self.src, self.meta_path,
+                                       share_root=self.share, request_ledger_sync=True, verify_mcp=mcp_url)
             self.assertEqual(res['status'], 'published')
             self.assertEqual(res['files']['state'], 'published')
             self.assertEqual(res['index']['state'], 'indexed')
@@ -1611,10 +1612,16 @@ class PlanASyncOwnerColdAndAuditTests(unittest.TestCase):
                                  sync_ledger_url='http://example.com:8765/internal/asset-ledger/sync')
 
             # 3) Full hot publish + immediate synchronous Feishu write + owner backfill
-            res = self.pub.publish(
-                'dataset', 'plan-a', self.src, self.meta_path,
-                share_root=self.share, owner='研发甲', sync_ledger_url=sync_url,
-            )
+            #    Also verify BUG-R4-07: proxy env vars (HTTP_PROXY/http_proxy/ALL_PROXY) MUST be bypassed for loopback sync.
+            with patch.dict(os.environ, {
+                'HTTP_PROXY': 'http://127.0.0.1:1',
+                'http_proxy': 'http://127.0.0.1:1',
+                'ALL_PROXY': 'http://127.0.0.1:1',
+            }):
+                res = self.pub.publish(
+                    'dataset', 'plan-a', self.src, self.meta_path,
+                    share_root=self.share, owner='研发甲', sync_ledger_url=sync_url,
+                )
             self.assertEqual(res['status'], 'published')
             self.assertEqual(res['owner'], '研发甲')
             self.assertEqual(res['storage_tier'], 'hot')
