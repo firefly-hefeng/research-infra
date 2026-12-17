@@ -136,13 +136,63 @@ class ResultsAgent(unittest.TestCase):
         request = prompt("测试", projects, sources, 40, diagnostics=counts)
         rows = json.loads(request[1]["content"])["sources"]
         self.assertEqual([row["id"] for row in rows], ["1", "4"])
-        self.assertEqual([row["text"] for row in rows], ["1" * 20, "4" * 20])
+        self.assertEqual([row["excerpts"] for row in rows], [{"E1": "1" * 20}, {"E2": "4" * 20}])
         self.assertEqual(counts["excluded_unregistered"], 1)
         self.assertEqual(counts["registered_projects"], 3)
         self.assertEqual(counts["eligible_projects"], 2)
         self.assertEqual(counts["prompt_projects"], 2)
         self.assertEqual(counts["prompt_nodes"], 2)
         self.assertEqual(counts["trimmed_sources"], 2)
+
+    def test_numbered_excerpts_preserve_whitespace_and_only_publish_sent_prefix(self):
+        path = self.add_snapshot()
+        snapshot = json.loads(gzip.decompress(path.read_bytes()))
+        original = ("标题\r\n  AUC 0.90。中文  \t" * 44) + "未入选的尾部"
+        snapshot["roots"][0]["sources"][0]["text"] = original
+        path.write_bytes(gzip.compress(json.dumps(snapshot).encode()))
+        self.cfg["results_agent"]["max_prompt_chars"] = 540 + len(self.catalogue["sources"][0]["quoted_text"])
+
+        def model(settings, messages, **kwargs):
+            rows = json.loads(messages[-1]["content"])["sources"]
+            row = next(r for r in rows if r["id"] == "scan-new")
+            chunks = row["excerpts"]
+            self.assertGreater(len(chunks), 1)
+            self.assertEqual("".join(chunks.values()), original[:540])
+            self.assertEqual(sum(len(r["excerpts"]) for r in rows), len({k for r in rows for k in r["excerpts"]}))
+            response = self.response()
+            response["overview_evidence"] = [{"ref": next(iter(chunks))}]
+            response["projects"][0]["evidence"] = [{"ref": next(reversed(chunks))}]
+            return response
+
+        with patch("research_weekly.results_agent.complete_json", side_effect=model):
+            result = refresh(self.cfg)
+        doc = json.loads((self.output / result["revision"] / "summary.json").read_bytes())
+        self.assertEqual(next(r["quoted_text"] for r in doc["sources"] if r["id"] == "scan-new"), original[:540])
+        self.assertIn("scan-new", doc["projects"][0]["source_ids"])
+
+    def test_invalid_or_mixed_excerpt_reference_never_publishes(self):
+        self.add_snapshot()
+        for invalid in ({"ref": "E0"}, {"ref": ["E1"]}, {"ref": "E1", "quote": "改写"}):
+            with self.subTest(invalid=invalid):
+                response = self.response()
+                response["projects"][0]["evidence"] = [invalid]
+                with patch("research_weekly.results_agent.complete_json", return_value=response):
+                    with self.assertRaises(ValueError):
+                        refresh(self.cfg)
+                self.assertFalse((self.output / "current").exists())
+
+    def test_numbered_excerpt_still_enforces_project_ownership(self):
+        self.catalogue["projects"].append({"id": "other", "name": "其他", "source_ids": ["other-seed"]})
+        self.catalogue["sources"].append({"id": "other-seed", "quoted_text": "另一项目"})
+        self.synthesis.write_text(json.dumps(self.catalogue), encoding="utf-8")
+        response = self.response()
+        response["overview_evidence"] = [{"ref": "E1"}]
+        response["projects"][0]["evidence"] = [{"ref": "E2"}]
+        with patch("research_weekly.results_agent.complete_json", return_value=response) as model:
+            with self.assertRaisesRegex(ValueError, "其他项目"):
+                refresh(self.cfg)
+        self.assertEqual(model.call_count, 1)
+        self.assertFalse((self.output / "current").exists())
 
     def test_ambiguous_source_cannot_change_project_by_input_order(self):
         source = {"id": "shared", "text": "AUC 0.7", "path": "/example"}
