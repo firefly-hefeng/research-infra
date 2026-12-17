@@ -6,10 +6,13 @@
 
 | 资料类型 | 新资源目标 | Data sheet／资料卡应记录的路径 |
 | --- | --- | --- |
-| 数据集 | `/data/share/datasets/<资源ID>/` | 本次固定版本的 `releases/<版本>/payload/`，以及 README、清单位置 |
-| 模型权重或适配器 | `/data/share/models/<资源ID>/` | 本次固定版本的 `releases/<版本>/payload/`，并列基座及其固定版本 |
-| 评测基准 | `/data/share/bench/`，沿用该库 README | 使用现有 Bench 规范，本文件不改变它 |
-| 未确认许可、个人私有资料、正在训练的断点 | 保留在原授权位置 | 只登记获准公开的说明及申请方式，不公开原件 |
+| 数据集（公库） | `/data/share/datasets/<资源ID>/` | 本次固定版本的 `releases/<版本>/payload/`，以及 README、清单位置 |
+| 模型权重或适配器（公库） | `/data/share/models/<资源ID>/` | 本次固定版本的 `releases/<版本>/payload/`，并列基座及其固定版本 |
+| 评测基准（公库） | `/data/share/bench/<资源ID>/`，沿用该库 README | 使用现有 Bench 规范，本文件不改变它 |
+| 科研与产品交接交付包 | `/data/share/public/<目录>/` | **仅限科研-产品交接产物**；严禁把准备入公库的数据集、模型、Bench 或个人实验过程放进 `/data/share/public/` |
+| 未确认许可、个人私有资料、正在训练的断点 | 保留在原授权位置（`/data/users/<本人账号>/` 等） | 只登记获准公开的说明及申请方式，不公开原件 |
+
+操作前先读 `/data/share/README.md` 及目标库根 `README.md`。若当前账号对目标公库根目录无写权限，停止操作并联系管理员（何锋、严梓诚），不要把待入公库的资产绕道上传到 `/data/share/public/`。
 
 “Data sheet 对应目录”指资料卡或台账记录的**实际存储路径**，不新建名为 `data sheet` 的目录。已有资产以资料卡和真实挂载为准；旧的链接、`managed/` 和 incoming 路径保留，不批量改名或搬迁。若已有条目指定受限目录，不能改投公共库来绕过权限。
 

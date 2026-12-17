@@ -41,6 +41,9 @@ class PortablePackageTests(unittest.TestCase):
                 guide=(root/'assets'/('agents-'+scope+'.md')).read_text('utf-8')
                 for evidence in ('research_brief','lab-mlflow','Run','私有'):
                     self.assertIn(evidence,guide)
+        global_guide=(root/'assets/agents-global.md').read_text('utf-8')
+        for marker in ('/data/share/README.md','/data/share/datasets','/data/share/models','/data/share/bench','/data/share/public'):
+            self.assertIn(marker,global_guide)
         self.assertIn('非科研',entry)
         self.assertIn('仅咨询',entry)
         self.assertIn('同一个 MLflow Run',entry)

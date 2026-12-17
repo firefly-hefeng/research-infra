@@ -1,6 +1,6 @@
 # Sounex 共享资源库目录规范
 
-本目录属于 Sounex 团队共享三库（`datasets/`、`models/`、`bench/`），包含热盘（`/data/share`）与冷盘（`/data/share_cold`）两级存储。成员及本地 Agent 入库、升级版本、维护元数据或冷热迁移时，统一遵循以下约束：
+本目录属于 Sounex 团队共享公库三目录（`/data/share/datasets/`、`/data/share/models/`、`/data/share/bench/`），包含热盘（`/data/share`）与冷盘（`/data/share_cold`）两级存储。总目录说明见 `/data/share/README.md`；**`/data/share/public/` 仅用于科研与产品交接**，个人开发与过程文件放 `/data/users/<本人账号>/`，请勿把准备入公库的数据、模型或 Bench 放到 `/data/share/public/`。成员及本地 Agent 入库、升级版本、维护元数据或冷热迁移时，统一遵循以下约束：
 
 ## 1. 目录结构
 

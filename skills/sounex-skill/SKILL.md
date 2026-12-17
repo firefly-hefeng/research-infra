@@ -23,11 +23,11 @@ description: 在实验室 101、47 接到普通科研目标时主动使用：先
 
 查询资料、进展或论文时，按 [平台查询与资料流程](references/platform.md) 处理。保持现有 MCP 连接和来源权限；这些查询不需要改训练代码。成员询问项目已有工作、可用数据模型、适用评测或下一步实验时，从[项目起步与实验计划](stages/lab-project-init/SKILL.md)进入，按稳定 ID 核实历史、资源和证据缺口。见[项目证据分类与分页](references/platform.md#逐页核实项目证据)。
 
-Codex 配置时将科研指引写入服务器上该成员的全局 `AGENTS.md`，并在选定项目的规则文件维护项目段。新项目会话会继承全局指引。研究起步时使用[新项目与交接](stages/lab-project-init/SKILL.md)；规则范围和安装结果见[成员和项目规则](references/connect.md#成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
+Codex 配置时将科研指引与共享盘目录规范（含必读 `/data/share/README.md` 及公库与 `/data/share/public` 边界）写入服务器上该成员的全局 `AGENTS.md`，并在选定项目的规则文件维护项目段。新项目会话会继承全局指引。研究起步时使用[新项目与交接](stages/lab-project-init/SKILL.md)；规则范围和安装结果见[成员和项目规则](references/connect.md#成员和项目规则)。起草日报、周报时由成员在提交页点击「自动撰写」，核对草稿后另行提交。查阅已归档报告见[报告流程](stages/lab-progress-report/SKILL.md)。
 
 ## 上传数据、模型与检查代码
 
-- 上传公开数据集或模型：使用 [lab-asset-submit](stages/lab-asset-submit/SKILL.md)，读取 [上传规范](references/upload-standard.md)。核对 Data sheet／资料卡的实际目录、许可与已有版本，准备人读说明和现有平台清单，核验后发布到 datasets 或 models。
+- 上传公开数据集、模型或评测基准：先读 `/data/share/README.md` 与目标库根目录 `README.md`，使用 [lab-asset-submit](stages/lab-asset-submit/SKILL.md) 并读取 [上传规范](references/upload-standard.md)。公库固定为 `/data/share/datasets`、`/data/share/models`、`/data/share/bench`（冷盘为 `/data/share_cold/{datasets,models,bench}`）；`/data/share/public` 仅用于科研与产品交接，禁止把待入公库的数据、模型或 Bench 放到 `/data/share/public`。核对 Data sheet／资料卡的实际目录、许可与已有版本，准备人读说明和现有平台清单，通过 `scripts/asset_publish.py` 核验后发布到对应公库并同步飞书台账；若对目标库无写权限，停止操作并联系管理员，不绕道写入 `/data/share/public`。
 - 训练前、活跃项目每周检查或交接：使用 [lab-project-review](stages/lab-project-review/SKILL.md)，读取 [训练代码规范](references/training-code-standard.md)。`scripts/code_audit.py` 只读扫描小型源码和文件元数据，输出复查线索；不哈希大权重、不执行代码、不删除文件。
 
 ## 维护资源卡与核对台账
