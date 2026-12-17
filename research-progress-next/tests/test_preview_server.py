@@ -21,7 +21,8 @@ def config(tmp_path):
     return path, cfg
 
 
-def test_preview_is_readonly_and_links_stay_in_preview(tmp_path):
+def test_preview_is_readonly_and_links_stay_in_preview(tmp_path, monkeypatch):
+    monkeypatch.delenv('MLFLOW_TRACKING_URI', raising=False)
     path, cfg = config(tmp_path)
     app = preview.preview_app(path, '/previews/review/')
     @app.get('/example')
@@ -44,7 +45,8 @@ def test_preview_is_readonly_and_links_stay_in_preview(tmp_path):
     assert data['quote'] == '原文 /progress/ 保持原样'
 
 
-def test_streamed_catalogue_json_is_rewritten_without_server_error(tmp_path):
+def test_streamed_catalogue_json_is_rewritten_without_server_error(tmp_path, monkeypatch):
+    monkeypatch.delenv('MLFLOW_TRACKING_URI', raising=False)
     from flask import send_file
     path, _ = config(tmp_path)
     app = preview.preview_app(path, '/previews/review/')

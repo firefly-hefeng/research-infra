@@ -40,7 +40,7 @@
 | 工具 | 参数 | 固定来源与行为 |
 | --- | --- | --- |
 | `evidence_bundle` | `kind, ids, sections, limit` | 从公开目录、项目上下文按稳定编号批量读取指定证据。不接受任意路径。 |
-| `team_progress` | `limit=2`，1–8 | `/api/progress-digest`、默认 reviewed `/api/lab-review?format=json`；团队汇总、复盘与证据 |
+| `team_progress` | `limit=2`，1–8，`include_project_members=false` | `/api/team/framework`、`/api/progress-digest`、`/api/lab-review?format=json`。核对实验归属时可选读框架中的主力人员及 `/api/public` 的成员 ID 和姓名。 |
 | `member_progress` | `member=""`、`limit=2` | 同上；空值列成员，稳定 ID 或完整姓名查询 |
 | `direction_progress` | `direction=""`、`limit=2` | 上述来源及 `/api/directions`；方向基线与近期进展 |
 | `direction_methods` | `direction=""` | `/api/direction-methods`；方法、指标、对照、范围和证据 |

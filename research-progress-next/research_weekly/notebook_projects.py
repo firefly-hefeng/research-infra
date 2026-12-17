@@ -1,4 +1,5 @@
 """Project memberships derived from the lab's folder-owner inventory."""
+from contextlib import nullcontext
 import csv
 import hashlib
 import json
@@ -44,7 +45,7 @@ def _resolve(rows, roster):
     return result
 
 
-def project_memberships(cfg):
+def project_memberships(cfg, *, persist_aliases=True):
     from .team_framework import read
     roster = {m['id']: m['name'] for m in registered_members(cfg)}
     levels = read(cfg).get('levels', [])
@@ -70,13 +71,14 @@ def project_memberships(cfg):
         elif exact_key is not None:
             unmatched_keys.add(exact_key)
     if unmatched_keys or aliases_path.exists():
-        with locked(cfg, 'notebook-member-ids'):
+        with locked(cfg, 'notebook-member-ids') if persist_aliases else nullcontext():
             aliases = json.loads(read_text(aliases_path, 1_000_000)) if aliases_path.exists() else {}
             missing = unmatched_keys - by_name.keys() - aliases.keys()
             if missing:
                 for key in sorted(missing):
                     aliases[key] = 'fw-' + hashlib.sha256(key.encode()).hexdigest()[:24]
-                write_json(aliases_path, aliases)
+                if persist_aliases:
+                    write_json(aliases_path, aliases)
         by_name.update(aliases)
     inventory = {}
     for row in _resolve(_catalog(cfg), roster):

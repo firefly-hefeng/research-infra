@@ -70,7 +70,15 @@ def test_daily_attachment_bundle_and_team_visibility(env, monkeypatch):
     assert daily_reports.read_for_team(cfg, member, DAY)['fields'] is None
 
 
-def test_daily_sharing_opt_in_and_legacy_contract(env):
+def authenticated_alice(cfg, monkeypatch):
+    # Exercise the real subject binding and ownership checks in non-demo mode.
+    subject = 'a' * 64
+    cfg.setdefault('member_reports', {})['subject_bindings'] = {subject: 'alice'}
+    monkeypatch.setattr('research_weekly.results_management.member_identity',
+                        lambda: {'subject': subject, 'name': '甲同学'})
+
+
+def test_daily_sharing_opt_in_and_legacy_contract(env, monkeypatch):
     cfg, app, _ = env
     cfg['demo'] = False
     member = core.member(cfg, 'alice')
@@ -80,6 +88,9 @@ def test_daily_sharing_opt_in_and_legacy_contract(env):
     assert client.get('/api/public').json['daily_team_sharing'] is False
     assert client.post('/api/daily/uploads', json=body, headers=HEADERS).status_code == 403
     assert daily_with_attachments(client, [('metrics.csv', b'x')]).status_code == 403
+    assert daily(client).status_code == 401
+    authenticated_alice(cfg, monkeypatch)
+    assert daily(client, uid='bob').status_code == 403
     assert daily(client).status_code == 201
     assert daily_reports.read_for_team(cfg, member, DAY) == private
     cfg['security']['team_reports_shared'] = True
@@ -88,11 +99,12 @@ def test_daily_sharing_opt_in_and_legacy_contract(env):
     assert daily_reports.read_for_team(cfg, member, DAY) == {'date': DAY, 'fields': FIELDS, 'attachment_count': 0}
 
 
-def test_old_private_bundles_auto_share_only_text_and_count(env):
+def test_old_private_bundles_auto_share_only_text_and_count(env, monkeypatch):
     cfg, app, _ = env
     client = app.test_client()
     files = [('notes.txt', b'private'), ('log.txt', b'private')]
     cfg['demo'] = False
+    authenticated_alice(cfg, monkeypatch)
     assert daily_with_attachments(client, files, share='false').status_code == 201
     assert daily_reports.read_for_team(cfg, core.member(cfg, 'alice'), DAY) == {
         'date': DAY, 'fields': None, 'attachment_count': 0,

@@ -45,7 +45,7 @@ _LITERAL_PATH_FORBIDDEN = re.compile(r"[\r\n\t\u3000-\u303f\uff00-\uffef;,:)\]}\
 _PATH_LEFT = r"(?:^|[\s：:（(\[【,;，；、])"
 _SHARE_PATH_RE = re.compile(_PATH_LEFT + r"(?P<path>/data/share(?:/" + _EMBED_SEG + r")?)(?![A-Za-z0-9._/\u4e00-\u9fff-])")
 _SHARE_COLD_PATH_RE = re.compile(
-    _PATH_LEFT + r"(?P<path>/data/share_cold(?:/(?:datasets|models|bench)(?:/" + _EMBED_SEG + r")?)?)(?![A-Za-z0-9._/\u4e00-\u9fff-])"
+    _PATH_LEFT + r"(?P<path>/data/share_cold(?:/(?:datasets|models|bench|public/rmp)(?:/" + _EMBED_SEG + r")?)?)(?![A-Za-z0-9._/\u4e00-\u9fff-])"
 )
 _NODE_PATH_RE = re.compile(
     _PATH_LEFT
@@ -588,6 +588,7 @@ class Queue:
             raise LedgerError("multiple_or_conflicting_records")
         if not record_id and found:
             record_id = found[0]["record_id"]
+        claiming_by_name = False
         if not record_id:
             # A crashed/ambiguous create is reconciled by identity, never blindly replayed.
             if job["state"] in ("creating", "uncertain"):
@@ -612,12 +613,25 @@ class Queue:
                 if other and other["asset"] != asset:
                     raise LedgerError("record_already_bound_to_other_asset")
                 record_id = cand_id
+                claiming_by_name = True
         if record_id:
             record = self._get_bound_record(client, table_id, record_id)
             fields = record.get("fields") or {}
             existing_key = _clean_key(fields.get(KEY_FIELD))
             if existing_key and existing_key != asset:
                 raise LedgerError("record_owned_by_another_asset")
+            if claiming_by_name:
+                # Search results can be stale. Check the live row again before its first binding.
+                if normalize_title(fields.get(table["name_field"])) not in candidate_titles(payload):
+                    raise LedgerError("existing_title_requires_admin_binding")
+                paths = [plain(fields.get(name)) for name in (*PATH_FIELDS, table.get("path_field")) if name]
+                paths.append(parse_entry_info(fields.get(INFO_FIELD))["path"])
+                for address in paths:
+                    if not address:
+                        continue
+                    path, _ = _parse_snapshot_path(address)
+                    if path != payload["location"]:
+                        raise LedgerError("existing_title_requires_admin_binding")
             self.bind(asset, table_id, record_id)
             write_fields = dict(owned)
             # Only backfill owner into an empty human column; never overwrite human-filled values.
@@ -789,7 +803,12 @@ def _parse_snapshot_path(raw_path, explicit_node=None, *, node_hosts=None):
                     if node and node != prefix_node:
                         return text, node
                     return norm, prefix_node
-    # 2. Embedded /data/share/... path inside multiline or Chinese prose (prefer hot /data/share/... first)
+    # Older ledger entries may list a physical OSS path followed by a hot compatibility link.
+    current_lines = [line for line in text.splitlines()
+                     if not re.search(r"旧入口|旧路径|兼容软链|原路径|历史路径", line)]
+    current = "\n".join(current_lines)
+    if current != text and (_SHARE_COLD_PATH_RE.search(current) or _SHARE_PATH_RE.search(current)):
+        text = current
     share_candidates = []
     for match in _SHARE_PATH_RE.finditer(text):
         raw_cand = match.group("path")
@@ -852,6 +871,15 @@ def extract_snapshot_record(row, table_cfg, *, node_hosts=None):
     asset_id = _clean_key(raw_fields.get(KEY_FIELD)) or None
     info_meta = parse_entry_info(raw_fields.get(INFO_FIELD))
     raw_path = _first_field(cleaned, table_cfg.get("path_field"), PATH_FIELDS) or info_meta["path"]
+    # Recognize only a same-ID hot -> cold compatibility link. Other edits must
+    # remain visible to reconciliation, including paths pointing at a different slug.
+    if asset_id and info_meta["path"]:
+        parts = asset_id.split(":", 2)
+        if len(parts) == 3 and parts[0] == "sounex":
+            slug, tier = _extract_shared_slug(parts[1], info_meta["path"])
+            given, _ = _parse_snapshot_path(raw_path, node_hosts=node_hosts)
+            if tier == "cold" and slug == parts[2] and _extract_shared_slug(parts[1], given) == (slug, "hot"):
+                raw_path = info_meta["path"]
     if isinstance(raw_path, str):
         raw_path = _strip_invisibles(raw_path).strip()
     raw_version = _first_field(cleaned, table_cfg.get("version_field"), VERSION_FIELDS) or info_meta["version"]
@@ -991,8 +1019,12 @@ def _load_verified_disk_asset(share_root, *, kind, slug, storage_tier="hot", col
         opposite_dir = Path(cold_share) if cold_share is not None else None
     if opposite_dir is not None and not opposite_dir.is_symlink():
         opp_lib = opposite_dir / ROOTS[kind]
-        if opp_lib.is_dir() and not opp_lib.is_symlink() and os.path.lexists(opp_lib / slug):
-            raise ValueError("Duplicate asset slug exists in both hot and cold tiers")
+        opposite = opp_lib / slug
+        if opp_lib.is_dir() and not opp_lib.is_symlink() and os.path.lexists(opposite):
+            compatible = (storage_tier == "cold" and opposite.is_symlink()
+                          and os.readlink(opposite) == str(base_dir.absolute() / ROOTS[kind] / slug))
+            if not compatible:
+                raise ValueError("Duplicate asset slug exists in both hot and cold tiers")
     flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
     root_dir = base_dir / ROOTS[kind]
     if base_dir.is_symlink():
@@ -1084,6 +1116,13 @@ def sync_asset(config, state_dir, share_root, *, kind, slug, storage_tier="hot",
         queue = Queue(Path(state_dir) / "outbox.sqlite3", config)
         try:
             queue.enqueue(snap)
+            # An explicit sync must verify the remote row even if the local digest is identical.
+            # Reuse the bound job and its idempotency token, preserving ambiguous creates.
+            queue.db.execute(
+                """UPDATE jobs SET state='pending', verified_at=NULL, retry_at=0
+                   WHERE id=(SELECT MAX(id) FROM jobs WHERE asset=?) AND state='synced'""",
+                (asset,),
+            )
             queue.db.execute(
                 "UPDATE jobs SET retry_at=0 WHERE asset=? AND state!='synced'",
                 (asset,),
@@ -1387,7 +1426,7 @@ def main():
     parser.add_argument("--shared-out", type=Path)
     parser.add_argument("--reconcile-config", type=Path)
     parser.add_argument("--reconcile-report", type=Path)
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--dry-run", action="store_true", help="Preview audit-report only. Other commands reject this option.")
     parser.add_argument("--kind", choices=("dataset", "model", "bench"))
     parser.add_argument("--slug")
     parser.add_argument("--storage-tier", choices=("hot", "cold"), default="hot")
@@ -1396,6 +1435,10 @@ def main():
     parser.add_argument("--record-id")
     parser.add_argument("--api-base")
     args = parser.parse_args()
+    if args.dry_run and args.command != "audit-report":
+        parser.error("--dry-run is only supported by audit-report; no operation performed")
+    if args.command == "snapshot" and args.out is not None and args.snapshot_out is not None:
+        parser.error("snapshot accepts only one output file; use --out or --snapshot-out")
     os.umask(0o077)
     try:
         config = load_config(args.config)
@@ -1407,12 +1450,20 @@ def main():
             client = Feishu(config, api_base=api_base)
             snap = fetch_ledger_snapshot(client, config)
             configured = set(config["tables"])
-            if args.out is not None:
-                snap_pub = publish_ledger_snapshot(snap, args.out, configured)
+            output = args.snapshot_out or args.out
+            if output is not None:
+                snap_pub = publish_ledger_snapshot(snap, output, configured)
                 complete_count = snap_pub["complete_tables"]
+                # A job log must not contain the private snapshot's rows or Base identifier.
+                print(canonical({
+                    **snap_pub,
+                    "configured_tables": len(configured),
+                    "tables": {t["kind"]: {"status": t["status"], "count": len(t["records"])}
+                               for t in snap["tables"] if t["kind"] in configured},
+                }))
             else:
                 complete_count = sum(1 for t in snap["tables"] if t["kind"] in configured and t["status"] == "complete")
-            print(canonical(snap))
+                print(canonical(snap))
             return 0 if complete_count == len(configured) else 2
         if args.command == "sync-all":
             summary, code = sync_all(

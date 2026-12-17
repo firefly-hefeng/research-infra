@@ -313,11 +313,9 @@ def _normalize_project_row(raw, *, level='', section=''):
         rid = rid.strip()
     else:
         rid = None
-    members = split_member_names(raw.get('members') or [])
-    contributors = []
-    for item in raw.get('contributors') or []:
-        if isinstance(item, dict) and isinstance(item.get('id'), str) and item['id'].strip():
-            contributors.append({'id': item['id'].strip(), 'name': str(item.get('name') or '').strip()})
+    # Contributors are observations, not declarations of project membership.
+    roster = raw.get('members')
+    known = isinstance(roster, str) or (isinstance(roster, list) and all(isinstance(m, str) for m in roster))
     return {
         'id': pid,
         'name': name,
@@ -325,9 +323,8 @@ def _normalize_project_row(raw, *, level='', section=''):
         'level': str(raw.get('level') or level or ''),
         'section': str(raw.get('section') or section or ''),
         'stage': str(raw.get('stage') or ''),
-        'members': members,
-        'members_known': 'members' in raw or bool(contributors),
-        'contributors': contributors,
+        'members': split_member_names(roster) if known else [],
+        'members_known': known,
     }
 
 
@@ -386,7 +383,6 @@ def _parse_raw_framework_snapshot(doc):
             'stage': stage if isinstance(stage, str) else '',
             'members': members,
             'members_known': True,
-            'contributors': [],
         })
         id_records[pid].append(rid)
     duplicates = {pid for pid, rids in id_records.items() if len(rids) > 1}
@@ -585,7 +581,11 @@ class _McpClient:
 def load_from_mcp(mcp_url, *, member_hint=None, config_path=None, members_file=None):
     client = _McpClient(mcp_url)
     client.initialize()
-    team = client.call_tool('team_progress', {'limit': 1})
+    try:
+        team = client.call_tool('team_progress', {'limit': 1, 'include_project_members': True})
+    except InitError:
+        # Older MCPs may reject the additional parameter. Keep unfiltered listing available.
+        team = client.call_tool('team_progress', {'limit': 1})
     fw = (team.get('data') or {}).get('framework')
     if not isinstance(fw, dict) or fw.get('state') != 'ready' or not isinstance(fw.get('levels'), list):
         raise InitError('MCP 返回的飞书人工分类框架不可用')
@@ -603,70 +603,21 @@ def load_from_mcp(mcp_url, *, member_hint=None, config_path=None, members_file=N
             if item:
                 raw_projects.append(item)
     unique_projects = _isolate_duplicate_projects(raw_projects)
-    ordered_ids = [item['id'] for item in unique_projects]
-    by_id = {item['id']: item for item in unique_projects}
-    if not ordered_ids:
+    if not unique_projects:
         raise InitError('MCP 飞书框架未返回任何有效项目')
 
-    # Enrich authoritative Feishu projects with member rosters via project_context.
-    offset = 0
-    for _ in range(50):
-        page = client.call_tool('project_context', {'offset': offset, 'limit': 50})
-        data = page.get('data') or {}
-        for raw in data.get('projects') or []:
-            if not isinstance(raw, dict):
-                continue
-            pid = raw.get('id')
-            if pid not in by_id:
-                continue
-            target = by_id[pid]
-            if 'members' in raw and isinstance(raw['members'], list):
-                target['members'] = split_member_names(raw['members'])
-                target['members_known'] = True
-            if isinstance(raw.get('contributors'), list):
-                contribs = []
-                for c in raw['contributors']:
-                    if isinstance(c, dict) and isinstance(c.get('id'), str) and c['id'].strip():
-                        contribs.append({'id': c['id'].strip(), 'name': str(c.get('name') or '').strip()})
-                if contribs:
-                    target['contributors'] = contribs
-                    target['members_known'] = True
-            if isinstance(raw.get('stage'), str) and raw['stage']:
-                target['stage'] = raw['stage']
-            if isinstance(raw.get('section'), str) and raw['section']:
-                target['section'] = raw['section']
-            if isinstance(raw.get('record_id'), str) and RECORD_ID_RE.fullmatch(raw['record_id']):
-                target['record_id'] = raw['record_id']
-        next_offset = data.get('next_offset')
-        if next_offset is None or type(next_offset) is not int or next_offset <= offset:
-            break
-        offset = next_offset
-
-    roster = _load_roster_from_files(config_path=config_path, members_file=members_file)
-    if member_hint:
-        try:
-            q_reply = client.call_tool('project_context', {'query': member_hint, 'limit': 1})
-            resolved = (q_reply.get('data') or {}).get('resolved_member')
-            if isinstance(resolved, dict) and isinstance(resolved.get('id'), str) and isinstance(resolved.get('name'), str):
-                roster[resolved['id'].strip()] = resolved['name'].strip()
-        except InitError:
-            pass
-        if member_hint not in roster and not any(names_match(n, member_hint) for n in roster.values()):
-            try:
-                m_reply = client.call_tool('member_progress', {'member': member_hint, 'limit': 1})
-                m_data = m_reply.get('data') or {}
-                for section_key in ('member_resolution', 'digest', 'review'):
-                    block = m_data.get(section_key) or {}
-                    rec = block if section_key == 'member_resolution' else block.get('record')
-                    if isinstance(rec, dict) and isinstance(rec.get('id'), str) and isinstance(rec.get('name'), str):
-                        roster[rec['id'].strip()] = rec['name'].strip()
-            except InitError:
-                pass
+    # Use the full public roster to disambiguate names, never a single activity hit.
+    people = _extract_roster_entries((team.get('data') or {}).get('member_roster'))
+    roster = {p['id']: p['name'] for p in people}
+    if not roster:
+        roster = _load_roster_from_files(config_path=config_path, members_file=members_file)
+    if member_hint and not roster:
+        raise InitError('MCP 未返回成员名册。请改用 --progress-origin 或 --framework-file 配合 --members-file')
 
     return {
         'source': {'kind': 'mcp', 'origin': client.url,
                    'revision': fw.get('revision'), 'observed_at': fw.get('observed_at')},
-        'projects': [by_id[pid] for pid in ordered_ids],
+        'projects': unique_projects,
         'roster': roster,
     }
 
@@ -699,6 +650,16 @@ def load_authoritative_projects(*, framework_file=None, progress_origin=None, mc
                              config_path=config_path, members_file=members_file)
 
 
+def _matching_member_ids(label, roster):
+    # Match the progress service: prefer the full normalized name over any shorter aliases.
+    def key(value):
+        return ' '.join(unicodedata.normalize('NFKC', value).split()).casefold()
+
+    target = key(label)
+    exact = [uid for uid, name in roster.items() if key(name) == target]
+    return exact or [uid for uid, name in roster.items() if names_match(name, label)]
+
+
 def resolve_member(raw_member, roster):
     if not isinstance(raw_member, str) or not raw_member.strip() or len(raw_member.strip()) > 96:
         raise InitError('成员标识格式无效')
@@ -707,7 +668,7 @@ def resolve_member(raw_member, roster):
     cleaned = _strip_invisible(raw_member)
     if cleaned in roster:
         return {'id': cleaned, 'name': roster[cleaned], 'in_roster': True}
-    matches = [uid for uid, name in roster.items() if names_match(name, cleaned)]
+    matches = _matching_member_ids(cleaned, roster)
     if len(matches) == 1:
         uid = matches[0]
         return {'id': uid, 'name': roster[uid], 'in_roster': True}
@@ -716,21 +677,11 @@ def resolve_member(raw_member, roster):
     return {'id': cleaned, 'name': cleaned, 'in_roster': False}
 
 
-def is_member_authorized(project, member_info):
-    if not project.get('members_known'):
+def is_member_authorized(project, member_info, roster):
+    if not project.get('members_known') or not member_info.get('in_roster'):
         return False
-    uid = member_info['id']
-    name = member_info['name']
-    for contributor in project.get('contributors') or []:
-        if contributor.get('id') == uid:
-            return True
-    candidates = [name] if member_info.get('in_roster') else [uid]
-    if member_info.get('in_roster') and uid != name:
-        candidates.append(uid)
-    for raw in split_member_names(project.get('members') or []):
-        if any(names_match(cand, raw) for cand in candidates):
-            return True
-    return False
+    return any(_matching_member_ids(raw, roster) == [member_info['id']]
+               for raw in split_member_names(project.get('members') or []))
 
 
 def _render_env_mlflow(env_map):
@@ -811,7 +762,9 @@ def run_list(catalog, *, raw_member=None):
     member_info = resolve_member(raw_member, catalog['roster']) if raw_member else None
     projects = catalog['projects']
     if member_info is not None:
-        projects = [p for p in projects if is_member_authorized(p, member_info)]
+        if not any(p.get('members_known') for p in projects):
+            raise InitError('当前来源未返回飞书主力人员清单，无法按成员筛选。请改用 --progress-origin 或 --framework-file')
+        projects = [p for p in projects if is_member_authorized(p, member_info, catalog['roster'])]
     public_projects = [
         {k: p[k] for k in ('id', 'name', 'record_id', 'level', 'section', 'stage', 'members')}
         for p in projects
@@ -839,7 +792,7 @@ def run_bind(catalog, *, raw_dir, project_id, raw_member, mlflow_uri=DEFAULT_MLF
     project = next((p for p in catalog['projects'] if p['id'] == project_id), None)
     if project is None:
         raise InitError(f'飞书权威项目清单中不存在项目「{project_id}」，拒绝绑定')
-    if not is_member_authorized(project, member_info):
+    if not is_member_authorized(project, member_info, catalog['roster']):
         if not project.get('members_known'):
             raise InitError(f'当前来源未返回项目「{project_id}」的主力人员清单，按 fail-closed 拒绝绑定；请改用 --progress-origin 或 --framework-file')
         raise InitError(f'成员「{member_info["name"]}（{member_id}）」不在项目「{project_id}」的飞书主力人员清单中，拒绝绑定')

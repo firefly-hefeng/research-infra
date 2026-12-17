@@ -99,6 +99,35 @@ def test_scoped_mlflow_and_outage(env, monkeypatch):
     assert client.get(f"{BASE}/runs/{RUN}/history?metric=loss").status_code == 503
 
 
+def test_merged_experiment_paging_keeps_older_alias_runs(env, monkeypatch):
+    from research_weekly import project_mapping
+    cfg, app = setup_notebook(env, monkeypatch)
+    cfg["notebooks"] = {"tracking_uri": "http://127.0.0.1:5000"}
+    monkeypatch.setattr(project_mapping, "member_source_projects", lambda *_: ["H-001", "H-OLD"])
+
+    def run(i, experiment):
+        return {"info": {"experiment_id": experiment, "run_id": f"{i:032x}",
+                         "start_time": 100 - i, "status": "FINISHED"}, "data": {}}
+
+    def remote(reader, endpoint, fields, **kwargs):
+        if endpoint == "experiments/get-by-name":
+            eid = "12" if reader.name == "research/H-001/alice" else "13"
+            return {"experiment": {"experiment_id": eid, "name": reader.name}}
+        assert endpoint == "runs/search"
+        assert fields["experiment_ids"] == ["12", "13"]
+        if fields.get("page_token") == "older":
+            return {"runs": [run(50, "13"), run(51, "99")]}
+        return {"runs": [run(i, "13" if i % 2 else "12") for i in range(50)], "next_page_token": "older"}
+
+    monkeypatch.setattr(mlflow_reader.Reader, "request", remote)
+    client = app.test_client()
+    first = client.get(BASE).json
+    assert first["more_runs"] and len(first["runs"]) == 50
+    second = client.get(BASE, query_string={"page_token": first["next_page_token"]}).json
+    assert not second["more_runs"]
+    assert [r["id"] for r in second["runs"]] == [f"{50:032x}"]
+
+
 def test_git_provenance_from_training_checkout(tmp_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     def git(*args):

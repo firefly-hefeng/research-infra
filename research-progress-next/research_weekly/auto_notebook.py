@@ -216,10 +216,11 @@ def record_link(cfg, pid, uid, ref, *, in_catalog=False):
     return links(cfg, pid, uid, kind, ident, f'{prefix}/{kind}/{ident}.ipynb', ref['title'])
 
 
-def run_reference(run):
+def run_reference(run, *, origin_project=None):
     stamp = run.get('end_time') or run.get('start_time')
     date = datetime.fromtimestamp(stamp/1000, timezone.utc).isoformat() if isinstance(stamp,(int,float)) else ''
     return {'id':run['id'], 'kind':'run', 'title':run.get('name') or run['id'], 'updated_at':date,
+            **({'origin_project': origin_project} if origin_project else {}),
             'status':run.get('status'), 'revision':fingerprint(run)}
 
 
@@ -269,7 +270,7 @@ def references(cfg, pid, uid, *, allow_unavailable=False, archive_candidates=Non
                         if run['id'] in seen_runs:
                             continue
                         seen_runs.add(run['id'])
-                        ref = run_reference(run)
+                        ref = run_reference(run, origin_project=spid if spid != pid else None)
                         run_refs.append(ref)
                         if archive_candidates is not None:
                             fields = run_archive.summary(spid, uid, run, selected_metrics)
@@ -299,7 +300,10 @@ def linked_entries(entries, ident):
 
 def record_source(project, member, ref, entries):
     notes = linked_entries(entries,ref['id']) if ref['kind'] == 'run' else []
-    return fingerprint([FORMAT,project,member,ref,notes])
+    stamp = fingerprint([FORMAT,project,member,ref,notes])
+    # Project IDs cannot contain ':'. Preserve existing single-project receipts
+    # and bind alias copies to their actual MLflow experiment, even without tags.
+    return stamp + ':' + ref['origin_project'] if ref.get('origin_project') else stamp
 
 
 def fetch_record(cfg, pid, uid, ref, *, run=None, reader=None):
@@ -381,7 +385,7 @@ def materialize_current(cfg, db, project, member, ref, entries):
         return path, False
     reader = None
     if kind == 'run':
-        reader, run_obj, _ = _resolve_run_reader(cfg, pid, uid, ident)
+        reader, run_obj, origin = _resolve_run_reader(cfg, pid, uid, ident)
         item = fetch_record(cfg, pid, uid, ref, run=run_obj, reader=reader)
     else:
         item = fetch_record(cfg, pid, uid, ref)
@@ -390,7 +394,8 @@ def materialize_current(cfg, db, project, member, ref, entries):
         source = record_source(project, member, obs_reference(item), entries)
     else:
         projection = {k:v for k,v in item.items() if k not in ('history','history_truncated','history_scope')}
-        source = record_source(project,member,run_reference(projection),entries)
+        current = run_reference(projection, origin_project=origin if origin != pid else None)
+        source = record_source(project,member,current,entries)
     appendix = None
     if kind == 'run' and item.get('integration') == 'lab-mlflow/v1' and item.get('status') in ('FINISHED','FAILED','KILLED'):
         appendix = mlflow_record.appendix(reader,ident,item['metrics'])
@@ -449,7 +454,11 @@ def index_document(cfg, project, member, refs, collectors, status, entries, evid
         cells.extend([heading('entry/'+e['id'],e['title']), raw('entry/data/'+e['id'],e)])
     if evidence.get('items'):
         cells.extend([heading('reports','项目进展原文'), raw('reports/data',evidence)])
-    return notebook(project,member,kind,timestamp,cells)
+    doc = notebook(project,member,kind,timestamp,cells)
+    aliases = sorted({ref['origin_project'] for ref in refs if ref.get('origin_project')})
+    if aliases:
+        doc['metadata']['research']['mlflow_sources'] = aliases
+    return doc
 
 
 def save_index(cfg,db,project,member,refs,collectors,status,entries,evidence,previews,page=None):
@@ -487,7 +496,7 @@ def generate(cfg, project, member, *, observation=None, run_id=None, evidence_in
                 raise KeyError(run_id)
             previous = run_archive.previous_rows(db,pid,uid,run_id)
             _, run, source_pid = _resolve_run_reader(cfg, pid, uid, run_id)
-            ref = run_reference(run)
+            ref = run_reference(run, origin_project=source_pid if source_pid != pid else None)
             entries = book_entries(cfg,pid,uid)
             result = materialize(cfg,db,project,member,ref,entries)
             fields = run_archive.summary(source_pid,uid,run,selected_metrics)

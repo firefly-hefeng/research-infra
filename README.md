@@ -1,5 +1,7 @@
 # 科研管理平台
 
+**2026-12-17 发布审核**　[本次进度、验证结果与发布记录](research-data-center-next/experiments/2026-12-17-release-review.md) · [飞书授权与三表验收](research-data-center-next/docs/asset-ledger-sync.md)。双节点活动与正式项目清单分别更新。项目表读取失败期间，正式清单沿用最后成功的快照。文件发布与飞书登记分开核验。
+
 ## 设计与成员指南
 
 科研管理平台是实验室的基础设施。成员在服务器账号配置一次，以后只需告诉自己的 Agent 研究目的。Agent 通过 sounex-skill 取得公开数据、模型、Bench 与项目的摘要，按证据展开；在受支持的训练入口记录运行，并从项目卡回查实验本。

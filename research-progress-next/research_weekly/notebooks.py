@@ -125,23 +125,11 @@ def book_entries(cfg, project_id, member_id):
 def _tracking_runs(cfg, canonical, member_id, token):
     from .project_mapping import member_source_projects
     source_pids = member_source_projects(cfg, canonical, member_id)
-    if len(source_pids) == 1 or token:
-        return Reader(cfg, canonical, member_id).runs(token)
-    primary = Reader(cfg, canonical, member_id).runs('')
-    merged = list(primary['runs'])
-    seen = {r['id'] for r in merged}
-    status = primary['tracking_status']
-    for spid in source_pids[1:]:
-        extra = Reader(cfg, spid, member_id).runs('')
-        if extra['tracking_status'] == 'ok':
-            status = 'ok'
-        for run in extra['runs']:
-            if run['id'] not in seen:
-                seen.add(run['id'])
-                merged.append(run)
-    merged.sort(key=lambda r: (r.get('start_time') or 0, r.get('id') or ''), reverse=True)
-    return {'tracking_status': status, 'runs': merged,
-            'more_runs': primary['more_runs'], 'next_page_token': primary['next_page_token']}
+    primary = Reader(cfg, source_pids[0], member_id)
+    if len(source_pids) == 1:
+        return primary.runs(token)
+    aliases = [Reader(cfg, pid, member_id) for pid in source_pids[1:]]
+    return primary.runs(token, related_readers=aliases)
 
 
 def _check_run_reader(cfg, canonical, member_id, run_id):
@@ -227,11 +215,20 @@ def export_notebook(project_id, member_id):
         abort(404, '此记录本未找到指定实验')
     except TrackingUnavailable:
         from .experiment_observations import cached_book_visible
+        from .project_mapping import member_source_projects
         canonical = project['id']
         value = notebook_path(cfg, canonical, member_id)
         if (observation or run_id or page or not value.is_file()
                 or not cached_book_visible(cfg, canonical, member_id)):
             raise
+        # Validate and send the same snapshot if publication runs concurrently.
+        try:
+            value = value.read_bytes()
+            origins = json.loads(value)['metadata']['research'].get('mlflow_sources', [])
+            if not set(origins).issubset(member_source_projects(cfg, canonical, member_id)):
+                raise TrackingUnavailable()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise TrackingUnavailable() from exc
         snapshot = True
     filename = f"{project['id']}-{member_id}"
     if observation or run_id:

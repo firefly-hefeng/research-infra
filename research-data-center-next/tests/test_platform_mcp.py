@@ -23,6 +23,7 @@ DIRECT_PATHS = {
     "activity": "/api/team/activity",
     "literature_digest": "/api/literature-digest",
     "framework": "/api/team/framework",
+    "member_roster": "/api/public",
     "digest": "/api/progress-digest",
     "review": "/api/lab-review?format=json",
     "directions": "/api/directions",
@@ -337,6 +338,31 @@ assert ProgressTools.__module__ == 'tools.platform_mcp_progress'
         self.source.failures.add("framework")
         with self.assertRaises(ValueError):
             self.api.team_progress()
+
+    def test_experiment_binding_uses_opt_in_formal_members_only(self):
+        project = self.source.responses["framework"]["levels"][0]["projects"][0]
+        project.update(members=["甲"], record_id="recA", stage="立项", contributors=[{"id": "b", "name": "乙"}])
+        self.source.responses["member_roster"] = {
+            "members": [{"id": "a", "name": "甲", "private": "hidden"}, {"id": "b", "name": "乙"}],
+            "other": "hidden",
+        }
+        ordinary = self.api.team_progress()["data"]
+        self.assertNotIn("members", ordinary["framework"]["levels"][0]["projects"][0])
+        self.assertNotIn("member_roster", ordinary)
+        result = self.api.team_progress(include_project_members=True)
+        self.assert_envelope(result)
+        data = result["data"]
+        self.assertEqual(data["framework"]["levels"][0]["projects"][0], {
+            "id": "project-b", "name": "乙", "section_id": "", "members": ["甲"],
+            "record_id": "recA", "stage": "立项",
+        })
+        self.assertEqual(data["member_roster"]["members"], [{"id": "a", "name": "甲"}, {"id": "b", "name": "乙"}])
+        self.assertNotIn("hidden", str(data))
+        self.assertFalse(any(call[0] == "project_index" for call in self.source.calls))
+        self.source.failures.add("member_roster")
+        missing = self.api.team_progress(include_project_members=True)
+        self.assert_envelope(missing, "partial")
+        self.assertNotIn("member_roster", missing["data"])
 
     def test_unsynced_framework_preserves_other_progress(self):
         self.source.responses["framework"] = {"state": "unavailable", "levels": []}

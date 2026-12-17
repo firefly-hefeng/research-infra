@@ -59,6 +59,10 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 
 ## 数据、模型与 Bench 目录
 
+101 上的 `research-shared-assets.service` 与 `research-asset-ledger.service` 启动前均检查两处挂载。用 `findmnt -M /data/share -o FSTYPE` 确认热盘为 NFS 或 NFS4，用 `findmnt -M /data/share_cold -o FSTYPE` 确认冷盘为 `fuse.ossfs`。缺盘或类型不符时，本轮任务不启动，保留已有快照。手动直接运行脚本时也要先核对这两项。
+
+若给 `sync-all` 增加 `--reconcile-config`，将同版 `resource_reconcile.py`、`card_provenance.py` 与 `asset_ledger.py`、`shared_assets.py` 一同安装到 `/opt/sounex/shared-assets/`，提前建立仅维护账号可写的 `/var/lib/research-data-center/state/resource-reconciliation`。台账任务退出码 2 表示仍有缺口，需要检查回执。
+
 数据管理内三个同级入口为 `/#data-platform`、`/#library-models`、`/#library-bench`。三个库的共享根 README 与站点使用同一份[数据集规范](docs/intake/datasets.md)、[模型规范](docs/intake/models.md)、[Bench 规范](docs/intake/bench.md)。`/api/platform/library?view=summary` 给出数量、来源和规范链接；列表接受 `kind=dataset|model|bench` 及 `q`，详情沿用原资源 ID。只读采集器 `shared_assets.py` 在 101 用服务账户每五分钟刷新一次私有状态文件 `shared-assets.json`。门户读取已完成的快照。采集器仅读取一级目录元数据、声明为实验室可见的短清单和已核实的旧入口。历史 incoming 的过渡处置与盘点见[实验记录](experiments/2026-12-07-three-libraries.md)。
 
 公库上传回写飞书总台账的实现与部署见[同步说明](docs/asset-ledger-sync.md)。`asset_ledger.py` 持久化请求、维护原记录映射、支持唯一同名未绑定申请行平滑认领与崩溃回查自愈、热/冷盘（`/data/share` 与 `/data/share_cold`）双层采集、安全负责人空列补填、回写后回读，并提供 `sync-asset`（配合门户本机直连回环受控接口 `POST /internal/asset-ledger/sync` 及 `:8772` `platform_mcp_http.py` 同端口转发路由实现 101/47 成员 Agent 统一经 `http://127.0.0.1:8772/internal/asset-ledger/sync` 即时同步与零密钥接触，17 个 `/mcp` 只读工具保持不变）、`sync-all`、`snapshot`（拉取 `sounex.ledger-snapshot.v1` 衔接 `resource_reconcile.py` 热/冷盘与缺失 `README.md`、`archive_only`、`duplicate_ledger` 巡检）、`audit-report`（可选只写专门巡检列，支持 `--dry-run` 零写预览）及 `unbind` 处理远端删行；`deploy/research-asset-ledger.*` 提供单写入者调度配置，须配置应用权限并通过真实写入测试后启用。成员用 `lab-asset-submit` / `asset_publish.py` 完成发布、冷迁与同步，从返回回执及目录 API／MCP 的 `ledger_sync` 核对结果。已有资源不会因安装 worker 自动新增台账行。

@@ -25,6 +25,8 @@ description: 为已有或新建科研项目核对前期证据、选择数据模�
    `python3 scripts/exp_init.py --dir <实验目录> --project-id <飞书归并项目ID> --member <成员ID>`（支持 `--dry-run` 预检、`--mlflow-uri` 指定 Tracking 地址、`--force` 覆盖旧绑定）。
 3. 脚本按 fail-closed 核验项目存在性、飞书主力人员归属及路径无符号链接逃逸后，在目录内原子写入 `.sounex-project.json`（`sounex.exp-binding.v1`，零凭据）和 `.env.mlflow`（含 `MLFLOW_TRACKING_URI`、`MLFLOW_EXPERIMENT_NAME`、`SOUNEX_PROJECT_ID`、`SOUNEX_MEMBER_ID`）。训练前按回执提示执行 `source <实验目录>/.env.mlflow`。未授权冒领或填不存在的项目 ID 将被脚本拒绝，扫盘侧也会严格落入 `conflict`。
 
+核对时以飞书主力人员和登记名册为准。先匹配完整姓名，别名只在唯一对应时采用。历史卡片和目录贡献者不提供绑定依据。旧版 MCP 仍可用 `--list` 浏览项目。若缺少主力人员或名册，请用 `--progress-origin`，或将当前框架快照和完整名册分别传给 `--framework-file` 和 `--members-file`。
+
 ## 把前期依据写成可执行的实验计划
 
 在原项目约定的电子实验记录本或其指定目录中，保存本次独立、带日期的计划。仅做咨询时返回同样内容的草案。写清研究问题和可检验假设、前期证据和仍待验证之处、所选资源 ID/固定版本、最小基线与对照或消融、如何划分及防泄漏、主指标/方向与比较口径、随机性或不确定性处理、计算预算与停止条件，以及预期保存的产物和判定标准。低样本或无标签时写明哪些结果现阶段不能支持。估计、目标值和待执行步骤保留为计划。

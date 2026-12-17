@@ -64,7 +64,7 @@ def _append_unique(items, text):
         items.append(text)
 
 
-def run(cfg, *, snapshots_dir=None, snapshots_explicit=False, today=None, dry_run=False):
+def run(cfg, *, snapshots_dir=None, snapshots_explicit=False, required_nodes=(), today=None, dry_run=False):
     """Run the deterministic sync + refresh pipeline and return a structured health summary."""
     ran_at = now(cfg).isoformat()
     target_day = today or now(cfg).date()
@@ -116,7 +116,11 @@ def run(cfg, *, snapshots_dir=None, snapshots_explicit=False, today=None, dry_ru
 
         snap_folder, available = _discover_snapshots(cfg, snapshots_dir)
         refresh_result = None
-        if not available:
+        missing = sorted(set(required_nodes) - available.keys())
+        if missing:
+            refresh_status = 'unavailable'
+            _append_unique(warnings, '缺少节点快照，保留现有项目与成员索引：' + '、'.join(missing))
+        elif not available:
             refresh_status = 'skipped'
             if snapshots_explicit:
                 _append_unique(warnings, f'指定的快照目录缺少有效节点快照（activity-101.json / activity-47.json）：{snap_folder}')
@@ -200,6 +204,8 @@ def main(argv=None):
     )
     parser.add_argument('--config', required=True, help='进度服务配置文件路径（progress.json）')
     parser.add_argument('--snapshots', type=Path, default=None, help='可选节点活动快照目录（覆盖 report_snapshot_dir）')
+    parser.add_argument('--require-nodes', nargs='+', choices=('101', '47'), default=(),
+                        help='刷新索引前必须具备的节点快照，缺失时保留已有索引')
     parser.add_argument('--today', default=None, help='可选北京时间日期覆盖 YYYY-MM-DD（用于确定性回放或测试）')
     parser.add_argument('--dry-run', action='store_true', help='仅做只读预演与健康检查，不写入任何状态文件或锁文件')
     args = parser.parse_args(argv)
@@ -228,6 +234,7 @@ def main(argv=None):
             cfg,
             snapshots_dir=args.snapshots,
             snapshots_explicit=(args.snapshots is not None),
+            required_nodes=args.require_nodes,
             today=target_day,
             dry_run=args.dry_run,
         )

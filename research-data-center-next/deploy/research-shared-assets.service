@@ -1,12 +1,16 @@
 [Unit]
 Description=Index lab-visible metadata in the three shared asset libraries
-RequiresMountsFor=/data/share/datasets /data/share/models /data/share/bench
+RequiresMountsFor=/data/share/datasets /data/share/models /data/share/bench /data/share_cold
+AssertPathIsMountPoint=/data/share
+AssertPathIsMountPoint=/data/share_cold
 
 [Service]
 Type=oneshot
 User=rmp
 Group=rmp
 UMask=0077
+ExecStartPre=/usr/bin/findmnt --mountpoint /data/share --types nfs,nfs4 --noheadings --output FSTYPE
+ExecStartPre=/usr/bin/findmnt --mountpoint /data/share_cold --types fuse.ossfs --noheadings --output FSTYPE
 ExecStart=/data/services/miniforge3/bin/python /opt/sounex/shared-assets/shared_assets.py --share /data/share --cold-share /data/share_cold --output /var/lib/research-data-center/state/shared-assets.json
 NoNewPrivileges=true
 PrivateTmp=true

@@ -2,6 +2,7 @@
 """Deterministic, atomic, rollback-safe publisher for Sounex shared-library assets."""
 import argparse
 from datetime import datetime, timezone
+from functools import wraps
 import hashlib
 import importlib.util
 import json
@@ -381,6 +382,29 @@ def _resolve_base_root(share_root, cold_root, storage_tier):
     return chosen_path.resolve(strict=True)
 
 
+def _serialize_publication(operation):
+    """Use the same NFS lock for hot and cold changes, including from a second node."""
+    @wraps(operation)
+    def run(kind, slug, *args, **kwargs):
+        if kind not in ROOTS or not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
+            raise ValueError('invalid asset kind or slug')
+        if kwargs.get('dry_run'):
+            return operation(kind, slug, *args, **kwargs)
+        library = Path(kwargs.get('share_root', '/data/share')) / ROOTS[kind]
+        _reject_user_symlinks(library)
+        lock = library / ('.publishing-' + slug)
+        try:
+            lock.mkdir(mode=0o700)
+        except FileExistsError:
+            raise FileExistsError('asset operation already in progress: ' + str(lock)) from None
+        try:
+            return operation(kind, slug, *args, **kwargs)
+        finally:
+            lock.rmdir()
+    return run
+
+
+@_serialize_publication
 def publish(kind, slug, source_dir, meta_path, *, share_root=Path('/data/share'),
             cold_root=Path('/data/share_cold'), storage_tier='hot', owner=None,
             update_version=False, request_ledger_sync=False, sync_ledger_url=None,
@@ -651,6 +675,46 @@ def _hash_file(path):
     return total, digest.hexdigest()
 
 
+def _source_tree_state(root, max_files):
+    """Detect changes during a copy, including additions outside the current release."""
+    def fail(exc):
+        raise exc
+
+    def identity(path, directory):
+        info = path.lstat()
+        if not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)):
+            raise ValueError('asset contains symlink or unexpected file type: ' + str(path))
+        # The shared publisher writes files 0644 and directories 0755. Never
+        # promote private material to these public defaults during migration.
+        required = 0o055 if directory else 0o044
+        if os.name == 'posix' and info.st_mode & required != required:
+            raise ValueError('restricted asset requires manual access review: ' + str(path))
+        # A directory rename changes ctime and, on some NFS servers, mtime.
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
+                None if path == root else info.st_ctime_ns)
+
+    state = {'.': identity(root, True)}
+    count = 0
+    for folder, directories, files in os.walk(root, followlinks=False, onerror=fail):
+        count += len(files)
+        if count > max_files:
+            raise ValueError('asset exceeds --max-files budget')
+        for names, directory in ((directories, True), (files, False)):
+            for name in names:
+                path = Path(folder) / name
+                state[path.relative_to(root).as_posix()] = identity(path, directory)
+    return state
+
+
+def _matches_after_rename(original, moved):
+    # Only the root timestamps may differ at this point. Compare the entire
+    # child inventory, inode identities, modes and sizes as before.
+    if moved['.'][:4] != original['.'][:4]:
+        return False
+    return all(original.get(key) == value for key, value in moved.items()
+               if key != '.') and len(original) == len(moved)
+
+
 def _copy_tree_safe(src_dir, dst_dir, max_files=100000):
     src_real = Path(src_dir).resolve(strict=True)
     count = 0
@@ -714,11 +778,12 @@ def _verify_cold_copy_digests(dst_dir, copied_digests, checker):
                     payload_rel = f'releases/{rel_dir.name}/payload/{row["path"]}'
                     actual_sha = verified.get(payload_rel)
                     if actual_sha is None:
-                        _, actual_sha = _hash_file(dst_dir / payload_rel)
+                        raise ValueError('manifest references an uncopied payload: ' + payload_rel)
                     if actual_sha != wanted_sha:
                         raise ValueError('cold release manifest SHA-256 mismatch: ' + payload_rel)
 
 
+@_serialize_publication
 def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('/data/share_cold'),
                  owner=None, request_ledger_sync=False, sync_ledger_url=None,
                  verify_mcp=None, dry_run=False, max_files=100000):
@@ -750,6 +815,7 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
     if os.path.lexists(dst_dir):
         raise FileExistsError('cold target already exists; refusing to overwrite: ' + str(dst_dir))
 
+    original = _source_tree_state(src_dir, max_files)
     src_check = checker.check(src_dir, kind, max_files=max_files)
     if src_check['issues']:
         raise ValueError('hot asset failed check before migration: ' + '; '.join(src_check['issues']))
@@ -790,7 +856,7 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
         }
 
     staging = dst_lib / f'.moving-{slug}-{uuid.uuid4().hex[:12]}'
-    staging.mkdir(mode=0o755)
+    staging.mkdir(mode=0o700)
     try:
         copied_digests = _copy_tree_safe(src_dir, staging, max_files=max_files)
         card_text = json.dumps(new_card, ensure_ascii=False, indent=2) + '\n'
@@ -800,7 +866,7 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
         readme_path = staging / 'README.md'
         prev_readme = readme_path.read_text(encoding='utf-8') if readme_path.is_file() else _render_readme(new_card)
         stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        note = f'- 迁移记录：{stamp} 由热盘（/data/share/{ROOTS[kind]}/{slug}）迁至冷盘（/data/share_cold/{ROOTS[kind]}/{slug}）'
+        note = f'- 迁移记录：{stamp} 由热盘（{src_dir}）迁至冷盘（{dst_dir}）'
         updated_readme = prev_readme.rstrip('\n') + '\n' + note + '\n'
         if new_card.get('owner') and ('负责人：' not in updated_readme):
             updated_readme = updated_readme + f"- 负责人：{new_card['owner']}\n"
@@ -808,15 +874,21 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
         staged_check = checker.check(staging, kind, max_files=max_files)
         if staged_check['issues']:
             raise ValueError('staged cold asset_check failed: ' + '; '.join(staged_check['issues']))
+        if _source_tree_state(src_dir, max_files) != original:
+            raise ValueError('hot source changed during copy')
         if os.path.lexists(dst_dir):
             raise FileExistsError('cold target appeared concurrently; refusing to overwrite: ' + str(dst_dir))
+        os.chmod(staging, 0o755)
         os.rename(staging, dst_dir)
     finally:
         if staging.exists() or staging.is_symlink():
             shutil.rmtree(staging, ignore_errors=True)
 
-    src_backup = src_lib / f'.migrating-src-{slug}-{uuid.uuid4().hex[:12]}'
+    backup_dir = src_lib / f'.migration-backup-{slug}-{uuid.uuid4().hex[:12]}'
+    src_backup = backup_dir / 'original'
+    backup_created = False
     src_moved = False
+    linked = False
     ledger_state = {'state': 'not_requested', 'record_id': None, 'verified_at': None, 'error': None}
     signed_digest = None
     try:
@@ -824,21 +896,44 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
         if final_check['issues']:
             raise ValueError('post-move asset_check failed: ' + '; '.join(final_check['issues']))
         _verify_cold_copy_digests(dst_dir, copied_digests, checker)
+        if _source_tree_state(src_dir, max_files) != original:
+            raise ValueError('hot source changed during migration')
+        # Restrict the wrapper, leaving original file and directory modes intact.
+        backup_dir.mkdir(mode=0o700)
+        backup_created = True
+        if os.name == 'posix' and backup_dir.stat().st_mode & 0o077:
+            raise PermissionError('backup directory is not private: ' + str(backup_dir))
+        os.rename(src_dir, src_backup)
+        src_moved = True
+        if not _matches_after_rename(original, _source_tree_state(src_backup, max_files)):
+            raise ValueError('hot source changed during cutover')
+        # Create without replacement so a concurrently recreated path always wins.
+        src_dir.symlink_to(dst_dir, target_is_directory=True)
+        linked = True
+        if not src_dir.is_symlink() or not src_dir.samefile(dst_dir):
+            raise OSError('could not verify the hot compatibility link')
         if should_sign:
             req = checker.request_ledger(dst_dir, kind, final_check, share_root=cold_real, storage_tier='cold')
             ledger_state = {'state': req['state'], 'record_id': None, 'verified_at': None, 'error': None}
             signed_digest = _read_signed_digest(dst_dir, checker)
-        os.rename(src_dir, src_backup)
-        src_moved = True
     except BaseException:
-        if src_moved and src_backup.exists() and not src_dir.exists():
-            try:
-                os.rename(src_backup, src_dir)
-            except OSError:
-                pass
-        shutil.rmtree(dst_dir, ignore_errors=True)
+        if src_moved:
+            if linked and src_dir.is_symlink() and src_dir.readlink() == dst_dir:
+                # Do not unlink a public path that another writer could have replaced.
+                rejected = backup_dir / 'rejected-link'
+                os.rename(src_dir, rejected)
+                if not rejected.is_symlink() or rejected.readlink() != dst_dir:
+                    raise OSError(f'hot path changed, retained both entries inside {backup_dir}')
+                rejected.unlink()
+            if os.path.lexists(src_dir):
+                raise OSError(f'cutover needs review, retained source at {src_backup} and cold copy at {dst_dir}')
+            os.rename(src_backup, src_dir)
+        # Cold data has been visible. Quarantine it instead of deleting concurrent edits.
+        failed = dst_lib / f'.failed-cold-{slug}-{uuid.uuid4().hex[:12]}'
+        os.rename(dst_dir, failed)
+        if backup_created:
+            backup_dir.rmdir()
         raise
-    shutil.rmtree(src_backup, ignore_errors=True)
 
     if sync_ledger_url:
         ledger_state = sync_ledger_now(
@@ -868,6 +963,8 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
         'target': str(dst_dir),
         'files': {
             'state': 'published',
+            'source_backup': str(src_backup),
+            'compatibility_link': str(src_dir),
             'count': final_check['files'],
             'logical_bytes': final_check['logical_bytes'],
             'manifest': str(dst_dir / 'releases' / version / 'manifest.jsonl'),
@@ -877,6 +974,7 @@ def move_to_cold(kind, slug, *, share_root=Path('/data/share'), cold_root=Path('
     }
 
 
+@_serialize_publication
 def update_meta(kind, slug, *, meta_path=None, share_root=Path('/data/share'),
                 cold_root=Path('/data/share_cold'), storage_tier='hot', owner=None,
                 request_ledger_sync=False, sync_ledger_url=None, verify_mcp=None,
@@ -1093,7 +1191,7 @@ def main(argv=None):
     p.add_argument('--update-version', action='store_true',
                    help='向已有资源目录新增 releases/<version>，不覆写历史版本')
     p.add_argument('--move-to-cold', action='store_true',
-                   help='将已发布热盘资源安全迁至冷盘，更新 storage_tier/README 并重签同步')
+                   help='将已停止写入的热盘资源迁至冷盘，保留旧入口和热盘备份，更新资料卡与 README')
     p.add_argument('--update-meta', action='store_true',
                    help='在不改动 releases/ 的前提下原子更新 sounex-asset.json / 负责人并同步')
     p.add_argument('--ensure-root-readme', action='store_true',

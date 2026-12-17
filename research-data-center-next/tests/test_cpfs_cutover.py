@@ -158,6 +158,9 @@ class CutoverRehearsalTests(unittest.TestCase):
 
     def destination_receipt(self):
         baseline = (PROJECT / 'data' / 'sources' / 'catalog-pre-migration.json').read_bytes()
+        # Reproduce the exact CRLF bytes of the signed Windows export on LF checkouts.
+        # The production guard still checks the entire historical SHA-256.
+        baseline = baseline.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
         (self.base / 'catalog-baseline.json').write_bytes(baseline)
         paths = {asset['path'].replace('/data/', '/data/share/', 1) for asset in json.loads(baseline)['assets']}
         self.save_json('destination-entry-observations.json', {

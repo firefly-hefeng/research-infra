@@ -101,8 +101,8 @@ class PlatformTools:
         self.source = source
         self.progress = ProgressTools(source)
 
-    def _progress(self, scope, query="", limit=2):
-        result = self.progress.query(scope, query, limit)
+    def _progress(self, scope, query="", limit=2, *, include_project_members=False):
+        result = self.progress.query(scope, query, limit, include_project_members=include_project_members)
         reads = []
         for key, value in result["data"].items():
             origin = value.get("source")
@@ -113,8 +113,10 @@ class PlatformTools:
             reads.append({"key": key, "path": issue.get("source", "unknown"), "status": "failed"})
         return envelope(result["data"], reads, result["issues"])
 
-    def team_progress(self, limit=2):
-        return self._progress("team", "", limit)
+    def team_progress(self, limit=2, include_project_members=False):
+        if not isinstance(include_project_members, bool):
+            raise ValueError("include_project_members 须为布尔值。")
+        return self._progress("team", "", limit, include_project_members=include_project_members)
 
     def member_progress(self, member="", limit=2):
         return self._progress("member", member, limit)
@@ -397,9 +399,9 @@ def create_server(source=None, **transport_settings):
         return await to_thread.run_sync(api.literature_digest, direction)
 
     @server.tool(annotations=readonly)
-    async def team_progress(limit: int = 2) -> dict[str, object]:
-        """按人工层级、板块与项目 ID 整理团队进展。完整分类见 framework，limit 为每栏证据的条数（1–8）。"""
-        return await to_thread.run_sync(api.team_progress, limit)
+    async def team_progress(limit: int = 2, include_project_members: bool = False) -> dict[str, object]:
+        """按人工层级、板块与项目 ID 整理团队进展。limit 为每栏证据条数（1–8）。实验归属核对可用 include_project_members 读取飞书主力人员及记录编号。"""
+        return await to_thread.run_sync(api.team_progress, limit, include_project_members)
 
     @server.tool(annotations=readonly)
     async def member_progress(member: str = "", limit: int = 2) -> dict[str, object]:

@@ -105,7 +105,8 @@ def page(cfg, pid, offset, limit, *, member=None, since=None, before=None):
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archived_runs'").fetchone():
                 result['mlflow_archive_status'] = 'not_indexed'
                 return result
-            pairs = sorted(_authorized_pairs(cfg, pid, uids))
+            authorized = _authorized_pairs(cfg, pid, uids)
+            pairs = sorted(authorized)
             scope = ' OR '.join('(a.pid=? AND a.uid=?)' for _ in pairs)
             # Source equality prevents serving an older summary during a concurrent notebook replacement.
             source = f""" FROM archived_runs a JOIN files f ON f.pid=a.pid AND f.uid=a.uid
@@ -126,6 +127,11 @@ def page(cfg, pid, offset, limit, *, member=None, since=None, before=None):
             digest = sha256()
             public = cfg.get('notebooks', {}).get('public_base_url', 'https://rmp.wuwangwo.top/progress').rstrip('/')
             for source_pid, rid, uid, stamp, status, start, end, metrics in rows:
+                # Alias copies can also be published under the canonical book.
+                # Recheck their original experiment before counting or paging.
+                _, has_alias, origin = stamp.partition(':')
+                if has_alias and (origin, uid) not in authorized:
+                    continue
                 book = source_pid, uid
                 if book not in present:
                     present[book] = file_ids(cfg, source_pid, uid)

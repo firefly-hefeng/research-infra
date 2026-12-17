@@ -48,6 +48,55 @@ def test_name_only_suggests_and_explicit_member_mismatch_conflicts(env, framewor
     assert resolve(r, source_project_id='AD-S20', basis='registered_root')['status'] == 'confirmed'
 
 
+def test_mapping_preview_does_not_register_unmatched_names_or_create_locks(env, framework):
+    cfg, _, _ = env
+    framework['levels'][0]['projects'][0]['members'].append('新加入的同学')
+    state = cfg['roots']['state']
+    before = set(state.rglob('*'))
+    mapping._effective_state(cfg, mapping.read(cfg), framework)
+    assert set(state.rglob('*')) == before
+    assert not (state / 'notebook-member-ids.json').exists()
+
+
+def test_member_alias_requires_unambiguous_roster_identity(env, framework):
+    cfg, _, _ = env
+    framework['levels'][0]['projects'][0]['members'] = ['张三']
+    roster = {'one': {'name': '张三 (Alex)'}, 'two': {'name': '张三 (Bob)'}}
+    r = mapping.Resolver(cfg, roster, {})
+    assert not r.allowed('AD-S20', 'one')
+    assert not r.allowed('AD-S20', 'two')
+    r.projects['AD-S20']['members'] = ['张三 (Alex)']
+    assert r.allowed('AD-S20', 'one')
+    assert not r.allowed('AD-S20', 'two')
+
+
+def test_registered_mlflow_sources_require_live_matching_root(env, framework):
+    cfg, _, _ = env
+    path = '/data/users/alice/project'
+    r = resolver(cfg)
+    resolve(r, path=path, source_project_id='H-1', basis='registered_root')
+    doc = save(cfg, r)
+    mapping.decide(cfg, 'root', 'AD-S20', expected_revision=doc['revision'], reviewer='admin')
+
+    def sources():
+        return mapping.member_source_projects(cfg, 'AD-S20', 'alice')
+
+    assert sources() == ['AD-S20']
+    with sqlite3.connect(_database(cfg)) as db:
+        _schema(db)
+        db.execute('INSERT INTO roots(id,node,project,member,path,active) VALUES (?,?,?,?,?,1)',
+                   ('root', '101', 'H-1', 'alice', path))
+        db.commit()
+        assert sources() == ['AD-S20', 'H-1']
+        for column, value in [('node', '47'), ('project', 'H-2'), ('member', 'bob'),
+                              ('path', path + '-new'), ('active', 0)]:
+            db.execute('UPDATE roots SET node=?,project=?,member=?,path=?,active=1',
+                       ('101', 'H-1', 'alice', path))
+            db.execute(f'UPDATE roots SET {column}=?', (value,))
+            db.commit()
+            assert sources() == ['AD-S20'], column
+
+
 def test_manual_decision_persists_revision_history_alias_and_private_paths(env, framework):
     cfg, _, _ = env
     r = resolver(cfg)

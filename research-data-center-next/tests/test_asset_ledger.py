@@ -1,6 +1,6 @@
 """Public-upload to ledger behavior; uses synthetic assets and a fake Feishu table."""
 import copy
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import json
@@ -133,6 +133,71 @@ class LedgerFixture(unittest.TestCase):
 
 
 class LedgerTests(LedgerFixture):
+    def test_cli_rejects_unsupported_dry_run_before_consulting_state(self):
+        for command in ('run', 'sync-all', 'sync-asset', 'unbind', 'snapshot', 'status', 'check'):
+            argv = ['asset_ledger.py', command, '--config', str(self.root / 'missing.json'), '--dry-run']
+            with self.subTest(command=command), patch('sys.argv', argv), redirect_stderr(io.StringIO()) as err, \
+                    patch.object(asset_ledger, 'load_config') as load:
+                with self.assertRaises(SystemExit) as rejected:
+                    asset_ledger.main()
+                self.assertEqual(rejected.exception.code, 2)
+                self.assertIn('--dry-run is only supported by audit-report', err.getvalue())
+                load.assert_not_called()
+
+    def test_cli_file_snapshot_logs_only_summary_even_when_previous_retained(self):
+        config = self.root / 'config.json'
+        config.write_text(json.dumps(self.config))
+        path = self.root / 'snapshot.json'
+        self.client.rows['recA'] = {'record_id': 'recA', 'fields': {'数据名称': 'Fixture', '人工意见': 'private'}}
+
+        def snapshot(*options, expected=0):
+            argv = ['asset_ledger.py', 'snapshot', '--config', str(config), *options]
+            with patch('sys.argv', argv), patch.object(asset_ledger, 'Feishu', return_value=self.client), \
+                    redirect_stdout(io.StringIO()) as output:
+                previous = os.umask(0o077)
+                try:
+                    self.assertEqual(asset_ledger.main(), expected)
+                finally:
+                    os.umask(previous)
+            return json.loads(output.getvalue())
+
+        for flag in ('--out', '--output', '--snapshot-out'):
+            summary = snapshot(flag, str(path))
+            self.assertEqual(summary, {'written': True, 'retained_previous': False, 'complete_tables': 1,
+                                       'configured_tables': 1, 'tables': {'dataset': {'status': 'complete', 'count': 1}}})
+        saved = path.read_bytes()
+        self.assertEqual(json.loads(saved)['tables'][0]['records'][0]['human_fields']['人工意见'], 'private')
+        self.assertEqual(snapshot()['schema'], 'sounex.ledger-snapshot.v1')
+        with patch.object(self.client, 'list_records', side_effect=LedgerError('1254302')):
+            summary = snapshot('--out', str(path), expected=2)
+        self.assertFalse(summary['written'])
+        self.assertTrue(summary['retained_previous'])
+        self.assertEqual(summary['tables']['dataset'], {'status': 'unavailable', 'count': 0})
+        self.assertEqual(path.read_bytes(), saved)
+
+    def test_title_match_must_not_claim_another_location(self):
+        self.client.rows['rechuman'] = {'record_id': 'rechuman', 'fields': {
+            '数据名称': self.card['title'], '存放位置或领取入口': '/data/share/datasets/other'}}
+        self.submit()
+        self.queue.run(self.client)
+        self.assertEqual(self.receipt()['error'], 'existing_title_requires_admin_binding')
+        self.assertEqual((self.client.creates, self.client.updates), (0, 0))
+
+    def test_verified_identity_selects_current_location_but_preserves_manual_text(self):
+        old = '/data/share/datasets/fixture'
+        cold = '/data/share_cold/datasets/fixture'
+        fields = {'数据名称': self.card['title'], '路径': old,
+                  KEY_FIELD: 'sounex:dataset:fixture', INFO_FIELD: '共享目录：' + cold}
+        row = {'record_id': 'rechuman', 'fields': fields}
+        table = self.config['tables']['dataset']
+        self.assertEqual(asset_ledger.extract_snapshot_record(row, table)['path'], cold)
+        self.assertEqual(fields['路径'], old)
+        fields['路径'] = '/data/share/datasets/other'
+        self.assertEqual(asset_ledger.extract_snapshot_record(row, table)['path'], fields['路径'])
+        fields['路径'] = old
+        fields[KEY_FIELD] = 'sounex:dataset:other'
+        self.assertEqual(asset_ledger.extract_snapshot_record(row, table)['path'], old)
+
     def test_create_readback_and_duplicate_upload(self):
         self.assertEqual(self.submit(), 1)
         self.queue.run(self.client)
@@ -1665,7 +1730,9 @@ class PlanASyncOwnerColdAndAuditTests(unittest.TestCase):
             self.assertEqual(moved['storage_tier'], 'cold')
             self.assertEqual(moved['ledger']['state'], 'synced')
             self.assertEqual(moved['ledger']['record_id'], rec_id)
-            self.assertFalse((self.share / 'datasets' / 'plan-a').exists())
+            hot = self.share / 'datasets' / 'plan-a'
+            self.assertTrue(hot.is_symlink())
+            self.assertTrue(hot.samefile(self.cold / 'datasets' / 'plan-a'))
             self.assertTrue((self.cold / 'datasets' / 'plan-a' / 'releases' / '1.0.0' / 'payload' / 'clip.wav').is_file())
             self.assertIn('迁至冷盘', (self.cold / 'datasets' / 'plan-a' / 'README.md').read_text(encoding='utf-8'))
             self.assertEqual(len(fstate['records']['tblds']), 1)
@@ -1683,6 +1750,15 @@ class PlanASyncOwnerColdAndAuditTests(unittest.TestCase):
             inv = storage_inventory(shared=shared_snap, as_of=shared_snap['observed_at'], max_age_hours=36)
             rep = reconcile(inv, ledger_snap, as_of=shared_snap['observed_at'], max_age_hours=36)
             self.assertEqual(rep['findings'], [])
+
+            # An unchanged local digest cannot stand in for a live receipt after deletion.
+            del fstate['records']['tblds'][rec_id]
+            retry = asset_ledger.sync_asset(cfg, state_dir, self.share, kind='dataset', slug='plan-a',
+                                            storage_tier='cold', cold_share=self.cold, api_base=feishu_api)
+            self.assertFalse(retry['ok'])
+            self.assertIsNone(retry['verified_at'])
+            self.assertEqual(retry['error'], 'bound_record_deleted')
+            self.assertFalse(fstate['records']['tblds'])
 
     def test_move_to_cold_rollback_no_overwrite_root_readme_and_unreachable_sync(self):
         # 1) Ensure root README across hot & cold without overwriting existing custom README
@@ -1878,6 +1954,8 @@ class PlanASyncOwnerColdAndAuditTests(unittest.TestCase):
             ('/data/share_cold/datasets/demo-cold（冷盘归档）', '/data/share_cold/datasets/demo-cold'),
             ('冷盘路径：/data/share_cold/models/qwen-cold\n备注：已归档', '/data/share_cold/models/qwen-cold'),
             ('101:/data/share_cold/bench/b1', '/data/share_cold/bench/b1'),
+            ('存放：/data/share_cold/public/rmp/datasets/a\n旧入口：/data/share/datasets/a',
+             '/data/share_cold/public/rmp/datasets/a'),
         ):
             self.assertEqual(asset_ledger._parse_snapshot_path(raw), (expected, 'share'))
 

@@ -14,7 +14,7 @@ import re
 import sqlite3
 
 from .core import child, locked, now, read_text, write_json
-from .members import name_key, names_match, split_member_names
+from .members import name_key, names_match, resolve_member_id, split_member_names
 from .project_discovery import ID as _DISCOVERY_ID, RECORD_ID_RE as _RECORD_ID_RE, read_exp_binding
 from . import team_framework
 
@@ -113,7 +113,8 @@ def _source_registry(cfg):
 
 def _live_context(cfg):
     from .period_reports import _allowed
-    people, memberships = _allowed(cfg)
+    # A read-only health check can encounter new Feishu names before import.
+    people, memberships = _allowed(cfg, persist_aliases=False)
     profile_path = child(cfg['roots']['state'], 'automatic-reports', 'account-profiles.json')
     if profile_path.is_file():
         try:
@@ -134,7 +135,10 @@ def _is_member_allowed(pid, member_id, people, memberships, projects):
         return False
     if (pid, member_id) in memberships:
         return True
-    return any(names_match(person['name'], raw)
+    # Match the notebook roster's uniqueness rules. Shared aliases alone do
+    # not distinguish different people with the same Chinese name.
+    roster = {uid: m['name'] for uid, m in people.items()}
+    return any(resolve_member_id(raw, roster) == member_id
                for raw in split_member_names(projects[pid].get('members', [])))
 
 
@@ -351,7 +355,9 @@ class Resolver:
     def resolve(self, *, root_id, node, path, member_id, source_project_id, source_name,
                 basis, claimed_project_id=None, observed_at=None, exp_binding=None, binding_conflict=False):
         binding = _validated_exp_binding(exp_binding)
-        if binding is None and path:
+        # Explicit local Day-1 checks may pass a directory directly. Registered
+        # roots and remote projects must use the owning node's scan evidence.
+        if exp_binding is None and basis == 'exp_binding' and node == '101' and path:
             binding = _validated_exp_binding(read_exp_binding(path))
         binding_member_mismatch = False
         binding_claim_conflict = bool(binding_conflict)
@@ -750,23 +756,33 @@ def member_source_projects(cfg, project_id, member_id):
     result = [canonical]
     if stale:
         return result
-    inactive_roots = set()
+    candidates = [row for row in rows if (
+        row.get('status') == 'confirmed' and row.get('project_id') == canonical
+        and row.get('member_id') == member_id and row.get('source_project_id')
+        and row['source_project_id'] != canonical)]
+    if not candidates:
+        return result
+    # Discovered projects can exist without a SQLite root. Registered ones
+    # need positive confirmation from the current registry on every read.
+    roots = {}
     database = _database(cfg)
     if database.is_file():
         try:
             with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='roots'").fetchone():
-                    inactive_roots = {rid for (rid,) in db.execute('SELECT id FROM roots WHERE active=0')}
+                    roots = {rid: (node, pid, uid, path) if active else None
+                             for rid, node, pid, uid, path, active in db.execute(
+                                 'SELECT id,node,project,member,path,active FROM roots')}
         except (sqlite3.Error, OSError):
-            pass
-    extras = sorted({
-        row['source_project_id'] for row in rows
-        if (row.get('status') == 'confirmed' and row.get('project_id') == canonical
-            and row.get('member_id') == member_id
-            and row.get('source_project_id') and row['source_project_id'] != canonical
-            and row.get('root_id') not in inactive_roots)
-    })
-    return result + extras
+            return result
+    extras = set()
+    for row in candidates:
+        rid = row['root_id']
+        if row.get('basis') == 'registered_root' or rid in roots:
+            if roots.get(rid) != (row['node'], row['source_project_id'], member_id, row['path']):
+                continue
+        extras.add(row['source_project_id'])
+    return result + sorted(extras)
 
 
 def root_projects(cfg, db, *, include_inactive=False):

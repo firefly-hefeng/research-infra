@@ -1,6 +1,8 @@
 [Unit]
 Description=Reconcile completed public uploads with the Feishu master ledger
-RequiresMountsFor=/data/share/datasets /data/share/models /data/share/bench
+RequiresMountsFor=/data/share/datasets /data/share/models /data/share/bench /data/share_cold
+AssertPathIsMountPoint=/data/share
+AssertPathIsMountPoint=/data/share_cold
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=/etc/research-asset-ledger.json
@@ -11,6 +13,8 @@ Type=oneshot
 User=rmp
 Group=rmp
 UMask=0077
+ExecStartPre=/usr/bin/findmnt --mountpoint /data/share --types nfs,nfs4 --noheadings --output FSTYPE
+ExecStartPre=/usr/bin/findmnt --mountpoint /data/share_cold --types fuse.ossfs --noheadings --output FSTYPE
 EnvironmentFile=/etc/research-asset-ledger.env
 # Single deterministic pipeline: collect (hot + cold) -> push Feishu -> atomic 3-table snapshot.
 # Append `--reconcile-config /etc/research-resource-reconcile.json` once reconcile is enabled.
@@ -21,4 +25,4 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/research-data-center/state/asset-ledger /var/lib/research-data-center/state/resource-reconciliation
+ReadWritePaths=/var/lib/research-data-center/state/asset-ledger -/var/lib/research-data-center/state/resource-reconciliation

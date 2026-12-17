@@ -66,6 +66,7 @@
 | 需求 | 工具与参数 |
 | --- | --- |
 | 人工分类、团队成果、阻塞和下一步 | `team_progress(limit=2)` |
+| 初始化实验前核实归属 | `team_progress(limit=1, include_project_members=true)` 额外返回项目的飞书主力人员、阶段、记录编号及 `data.member_roster` 中的公开成员 ID 和姓名。默认查询不附带名册。 |
 | 成员列表或某人进展 | `member_progress(member="", limit=2)` |
 | 方向基线与近期推进 | `direction_progress(direction="", limit=2)` |
 | 方法、指标、对照与证据 | `direction_methods(direction="")` |

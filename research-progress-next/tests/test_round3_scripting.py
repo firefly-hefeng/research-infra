@@ -408,7 +408,7 @@ class ExpInitCliTests(unittest.TestCase):
                     self._send(404, {'error': 'not found'})
 
             def do_POST(self):
-                if self.path != '/mcp':
+                if self.path not in ('/mcp', '/legacy/mcp'):
                     self._send(404, {'error': 'not found'})
                     return
                 length = int(self.headers.get('Content-Length', '0'))
@@ -425,13 +425,20 @@ class ExpInitCliTests(unittest.TestCase):
                     name = req['params']['name']
                     args = req['params'].get('arguments') or {}
                     if name == 'team_progress':
+                        if self.path == '/legacy/mcp' and 'include_project_members' in args:
+                            self._send(200, {'jsonrpc': '2.0', 'id': req['id'], 'error': {'code': -32602, 'message': 'unknown parameter'}})
+                            return
+                        extras = {'members': ['邓霁轩'], 'record_id': 'recAD20'} if args.get('include_project_members') else {}
                         self._send(200, {'jsonrpc': '2.0', 'id': req['id'], 'result': {'structuredContent': {
                             'status': 'ok',
-                            'data': {'framework': {
+                            'data': {'member_roster': {'members': [
+                                {'id': 'dengjixuan', 'name': '邓霁轩'}, {'id': 'bailu', 'name': '白露'},
+                                {'id': 'deng2', 'name': '邓霁轩(Sam)'},
+                            ]}, 'framework': {
                                 'state': 'ready', 'revision': 'rev-mcp-1', 'observed_at': '2026-12-16T10:00:00+08:00',
                                 'sections': [{'id': 'optS1', 'label': '1. 认知障碍(AD)筛查'}],
                                 'levels': [{'id': 'optL1', 'label': '诊断和分析模型', 'projects': [
-                                    {'id': 'AD-S20', 'name': 'S20 模型', 'section_id': 'optS1'},
+                                    {'id': 'AD-S20', 'name': 'S20 模型', 'section_id': 'optS1', **extras},
                                     {'id': 'BRAND-NEW', 'name': '未出卡新方向', 'section_id': 'optS1'},
                                     {'id': 'auto-leaked-mcp', 'name': '自动候选泄漏', 'section_id': 'optS1'},
                                     {'id': 'DUP-MCP', 'name': '重复MCP一', 'section_id': 'optS1'},
@@ -453,7 +460,8 @@ class ExpInitCliTests(unittest.TestCase):
                             'status': 'ok', 'data': {
                                 'count': 2, 'offset': 0, 'limit': 50, 'next_offset': None,
                                 'projects': [
-                                    {'id': 'AD-S20', 'name': 'S20 模型', 'members': ['邓霁轩'], 'stage': '2-研发'},
+                                    {'id': 'AD-S20', 'name': 'S20 模型', 'members': ['白露'], 'stage': '2-研发',
+                                     'contributors': [{'id': 'bailu', 'name': '白露'}]},
                                     # Unofficial auto-discovered project must never leak into authoritative Feishu list.
                                     {'id': 'auto-12345678', 'name': '未归并候选', 'members': ['邓霁轩']},
                                 ],
@@ -513,6 +521,7 @@ class ExpInitCliTests(unittest.TestCase):
                 ])
                 self.assertEqual(r_mcp_ok.returncode, 0, r_mcp_ok.stderr)
                 self.assertTrue((exp_mcp / '.sounex-project.json').is_file())
+                self.assertEqual(json.loads((exp_mcp / '.sounex-project.json').read_text())['feishu_record_id'], 'recAD20')
 
                 # MCP unauthorized bind fails closed
                 r_mcp_unauth = _run_cli(EXP_INIT_SCRIPT, [
@@ -520,13 +529,30 @@ class ExpInitCliTests(unittest.TestCase):
                     '--mcp-url', f'http://127.0.0.1:{port}/mcp',
                 ])
                 self.assertEqual(r_mcp_unauth.returncode, 2)
+                self.assertFalse((root / 'exp_mcp_bad').exists())
+                alias = _run_cli(EXP_INIT_SCRIPT, [
+                    '--list', '--mcp-url', f'http://127.0.0.1:{port}/mcp', '--member', 'deng2',
+                ])
+                self.assertEqual(alias.returncode, 0, alias.stderr)
+                self.assertEqual(json.loads(alias.stdout)['projects'], [])
 
-                # MCP project without member roster in project_context fails closed
+                # MCP project without a formal roster fails closed
                 r_mcp_nomem = _run_cli(EXP_INIT_SCRIPT, [
                     '--dir', str(root / 'exp_mcp_new'), '--project-id', 'BRAND-NEW', '--member', 'dengjixuan',
                     '--mcp-url', f'http://127.0.0.1:{port}/mcp',
                 ])
                 self.assertEqual(r_mcp_nomem.returncode, 2)
+
+                legacy = ['--mcp-url', f'http://127.0.0.1:{port}/legacy/mcp']
+                listing = _run_cli(EXP_INIT_SCRIPT, ['--list', *legacy])
+                self.assertEqual(listing.returncode, 0, listing.stderr)
+                self.assertEqual(json.loads(listing.stdout)['count'], 2)
+                blocked = _run_cli(EXP_INIT_SCRIPT, [
+                    '--dir', str(root / 'legacy'), '--project-id', 'AD-S20', '--member', 'bailu', *legacy,
+                ])
+                self.assertEqual(blocked.returncode, 2)
+                self.assertIn('--progress-origin', blocked.stderr)
+                self.assertFalse((root / 'legacy').exists())
         finally:
             server.shutdown()
             server.server_close()
@@ -639,6 +665,41 @@ class BackendExpBindingTests(unittest.TestCase):
                 self.assertEqual(row_bad['status'], 'pending', label)
                 self.assertEqual(row_bad['project_id'], f'auto-bad-{label}')
 
+    def test_registered_bindings_are_scoped_to_node_path_and_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            cfg, _ = _make_env(root / 'env')
+            team_framework.install(cfg['roots']['state'], _make_snapshot([
+                _make_record('recAD20', 'AD-S20', 'S20 语音认知风险二分类模型', members=['邓霁轩']),
+            ]), cfg=cfg)
+            path = Path('/data/users/dengjixuan/same')
+            with sqlite3.connect(experiment_observations._database(cfg)) as db:
+                experiment_observations._schema(db)
+                db.executemany(
+                    "INSERT INTO roots(id,node,project,member,path,active) VALUES (?,?,?,?,?,1)",
+                    [(f'r-{node}', node, 'OLD', 'dengjixuan', str(path)) for node in ('101', '47')],
+                )
+            snapshots = {}
+            for node in ('101', '47'):
+                row = {'root_id': f'r-{node}', 'status': 'ok', 'days': {},
+                       'linux_account': 'dengjixuan', 'linux_uid': 1001}
+                if node == '47':
+                    row['binding_origin'] = project_discovery.candidate_id(node, path)
+                    row['exp_binding'] = {'project_id': 'AD-S20', 'member_id': 'dengjixuan',
+                                          'feishu_record_id': 'recAD20'}
+                snapshots[node] = root / f'activity-{node}.json'
+                core.write_json(snapshots[node], {
+                    'schema_version': 1, 'node': node, 'observed_at': '2026-12-16T09:00:00+08:00',
+                    'roots': [row], 'discovered': [],
+                })
+            with mock.patch.object(project_discovery, 'lab_accounts', return_value={'dengjixuan': 1001}), \
+                 mock.patch.object(project_mapping, 'read_exp_binding', side_effect=AssertionError('local fallback')):
+                period_reports.refresh(cfg, snapshots, date(2026, 12, 16))
+                rows = {r['root_id']: r for r in project_mapping.public_view(cfg)['rows']}
+                self.assertEqual(rows['r-101']['status'], 'pending')
+                self.assertEqual(rows['r-47']['status'], 'confirmed')
+                self.assertEqual(rows['r-47']['project_id'], 'AD-S20')
+
     def test_discovery_refresh_and_training_directory_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -700,6 +761,16 @@ class BackendExpBindingTests(unittest.TestCase):
             self.assertEqual(by_name['ad_s20_day1']['claimed_project_id'], 'AD-S20')
             self.assertEqual(by_name['public_bad_symlink']['basis'], 'public_project')
             self.assertEqual(by_name['public_bad_symlink']['claimed_project_id'], '')
+
+            with mock.patch.object(project_discovery, 'LOCAL', local_root):
+                rule = {'node': '47', 'path': str(exp_local)}
+                identity = {}
+                period_reports._root_activity(rule, set(), 0, 0, identity=identity, accounts={account: uid})
+                self.assertEqual(identity['exp_binding']['project_id'], 'AD-S20')
+                self.assertEqual(identity['binding_origin'], project_discovery.candidate_id('47', exp_local))
+                mismatch = {}
+                period_reports._root_activity(rule, set(), 0, 0, identity=mismatch, accounts={account: uid + 1})
+                self.assertNotIn('exp_binding', mismatch)
 
             # Part B: period_reports.refresh + training_directory.build with exp_binding
             db_path = experiment_observations._database(cfg)
@@ -865,6 +936,19 @@ class SyncPipelineTests(unittest.TestCase):
                 self.assertEqual(ok_doc['mapping_counts']['confirmed'], 1)
                 self.assertEqual(ok_doc['warnings'], [])
                 self.assertTrue((cfg['roots']['state'] / 'sync-pipeline-status.json').is_file())
+
+                # The production service must never publish a partial node set.
+                index = cfg['roots']['state'] / 'automatic-reports' / 'project-index.json'
+                before = index.read_bytes()
+                missing = _run_cli('research_weekly.sync_pipeline', [
+                    '--config', str(cfg_path), '--today', '2026-12-16', '--require-nodes', '101', '47',
+                ], is_module=True, env=env_vars)
+                self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
+                missing_doc = json.loads(missing.stdout)
+                self.assertEqual(missing_doc['refresh_status'], 'unavailable')
+                self.assertIsNone(missing_doc['refresh'])
+                self.assertIn('47', ''.join(missing_doc['warnings']))
+                self.assertEqual(index.read_bytes(), before)
 
                 # 3. Degraded run: Feishu draft row warning -> exit 2
                 feishu_state['records'].append(_make_record('recDRAFT', '', '半填草稿', members=['邓霁轩']))

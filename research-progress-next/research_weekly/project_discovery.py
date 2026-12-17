@@ -111,7 +111,7 @@ def read_exp_binding_fd(dir_fd, *, expected_uid=None):
 
 
 def read_exp_binding(directory, *, expected_member_id=None, expected_uid=None):
-    """Safely read .sounex-project.json from a local experiment directory."""
+    """Read a local binding owned by the expected UID or the opened directory's owner."""
     if not directory:
         return None
     try:
@@ -122,6 +122,8 @@ def read_exp_binding(directory, *, expected_member_id=None, expected_uid=None):
     except OSError:
         return None
     try:
+        if expected_uid is None:
+            expected_uid = os.fstat(dir_fd).st_uid
         binding = read_exp_binding_fd(dir_fd, expected_uid=expected_uid)
     finally:
         os.close(dir_fd)

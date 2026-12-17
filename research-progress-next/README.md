@@ -12,6 +12,10 @@
 
 每四小时两个节点采集一次团队目录变化，101 在每小时 25 分读取飞书项目表并刷新项目归属、实验本和账号索引（统一确定性流水线入口为 `python -m research_weekly.sync_pipeline`）。多个目录与训练运行可对应同一飞书项目；已登记编号和成员一致时自动确认，名称相似仅作为候选提示，冲突由管理员复核。每次归并保留飞书记录 ID、来源目录、版本和复核历史，旧项目链接继续可用。飞书同步失败时保留上次成功快照，记录失败原因及快照日期。
 
+生产服务使用 `--require-nodes 101 47`。任一快照缺失时保留上次项目和成员索引，在 `sync-pipeline-status.json` 标明缺失节点，退出码为 2。单机回放可省略该参数。`--dry-run` 仅在内存中解析新成员别名。启用 `research-progress-sync-pipeline.timer` 前先停用旧的 `research-member-reports.timer`，避免重复刷新。
+
+已登记目录的实验绑定由所在节点采集并核对目录与文件属主。中心按节点、路径和账号匹配，飞书姓名有歧义时保留待核实状态。历史 MLflow 记录仅在登记目录仍有效且身份一致时并入新项目，按运行开始时间排序，使用同一个 `next_page_token` 继续翻页。
+
 服务器 Agent 每天北京时间 23:30 生成个人日报草稿和本周成员卡片摘要，每周一 08:00 生成上周周报草稿。模型复用服务器 DeepSeek 配置，只读取本人当前授权的实验观测、实验笔记和已提交日报。周报综合一周证据，日报的“明日计划”不会自动成为“下周计划”。初次失败后最多重试三次；仍失败则保留同来源的成功版本，或提供明确标记的事实摘录，无证据保持空白。卡片读取不调用模型。
 
 进度总览可切换“按项目 / 按成员”，按周和成员查看关联项目、主要结果、后续计划、来源和归并状态。团队可阅读共享的成员卡片；起草和正式提交按飞书身份绑定本人。首次将可信门户身份与唯一实名档案绑定，后续使用稳定 subject，不因姓名变化串号。自动草稿与已提交报告分开保存，成员修改和原报告不会被定时任务覆盖；“自动撰写”会读取有效缓存或按当前来源重新生成。配置、接口与维护命令见 [成员项目与自动报告](docs/member-progress-workflow.md)。
@@ -102,7 +106,11 @@ python -m research_weekly.cli --config /path/to/config.json refresh-results
 
 `results_agent` 配置项及完整示例见 `config.results-agent.example.json`。`seed_synthesis`、`seed_physical` 和可选 `seed_discovery` 是人工审阅基线，`snapshots` 列出双机快照，`output` 指向私有成果版本目录。worker 复用 `summary` 的模型与密钥设置，可用 `results_agent` 覆盖模型参数。远程 DeepSeek 必须显式开启 `summary.allow_remote_results: true`；密钥仍由 `/etc/research-weekly/environment` 注入。
 
-模型只能返回已有项目 ID、来源 ID 和连续原文引文。服务端逐字核对引文、拒绝跨项目扫描证据，保留原方向、归属、数值结果、冲突和图像；输入变化、非法最优状态、伪造引文或构建失败均不切换 `current`。自动版标明模型、输入指纹和扫描范围，不能把服务端校验理解为人工科学复核。状态回执默认在成果目录旁的 `research-results-agent-status.json`。
+汇总前先排除未登记项目、归属冲突的来源 ID、疑似凭据及排除范围内的材料。完整来源与路径先检查，再截取连续原文。按项目轮流分配正文字符预算，同一项目优先选择本轮入选数较少的节点。发送前再次检查整份请求。项目入选只表示模型读到了片段，不能据此判断项目有新成果。
+
+引文必须逐字出现在本轮实际发送的片段中。来源编号未知、引文不符、项目结论或最优说明不完整时，先复核输入未变，整轮最多重试一次。仅当模型明确标为 `undetermined`、项目结论及证据有效且最优说明留空时，显示“目前无法可靠判定”。跨项目引用、未知项目、输入变化、非法最优状态、再次校验失败或构建失败均不切换 `current`。保留原方向、归属、数值结果、冲突和图像。自动版标明模型、输入指纹和扫描范围，仍需人工科学复核。
+
+在成果目录旁的 `research-results-agent-status.json` 查看上次结果。先看 `stage` 和 `error_code` 定位失败环节，再看 `attempts` 和 `retry_code` 判断是否重试。用 `prompt_projects / eligible_projects` 检查有可用来源的项目中有多少进入请求，另看 `registered_projects` 核对在册项目总数。详情见[每周成果汇总验证记录](experiments/2026-12-17-results-agent.md)。
 
 `deploy/research-results-scan.service|.timer` 在每周一 08:30 扫描，`research-results-weekly.service|.timer` 在 09:20 汇总，均为带锁的 oneshot，`Persistent=true`。部署时由 `/etc/research-results-agent.env` 提供节点、注册表和快照路径，并核对服务器时区。手动验收可先运行一次 service，再检查回执和 timer；扫描失败或模型失败使本轮 service 非零退出，旧成果版本继续可读。
 

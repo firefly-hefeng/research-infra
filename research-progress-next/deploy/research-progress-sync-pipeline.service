@@ -9,7 +9,7 @@ User=rmp
 Group=rmp
 WorkingDirectory=/data/rmp/research-progress
 EnvironmentFile=-/etc/research-weekly/feishu-read.env
-ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.sync_pipeline --config config.server.json --snapshots /data/share/public/rmp/.notebook-observations
+ExecStart=/data/rmp/research-progress/.venv/bin/python -m research_weekly.sync_pipeline --config config.server.json --snapshots /data/share/public/rmp/.notebook-observations --require-nodes 101 47
 # Exit code 0 = healthy, 2 = degraded (cached/warnings/conflicts, retained last good snapshot), 1 = fatal config/lock error.
 SuccessExitStatus=0 2
 UMask=0077

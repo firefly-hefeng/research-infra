@@ -96,16 +96,19 @@ class Reader:
             return None
         return str(experiment["experiment_id"])
 
-    def runs(self, page_token=""):
-        experiment = self.experiment_id()
-        if experiment is None:
+    def runs(self, page_token="", *, related_readers=()):
+        # MLflow orders and paginates the full experiment set with one cursor.
+        experiments = list(dict.fromkeys(
+            eid for reader in (self, *related_readers) if (eid := reader.experiment_id()) is not None
+        ))
+        if not experiments:
             return {"tracking_status": "no_experiment", "runs": [], "more_runs": False, "next_page_token": ""}
-        args = {"experiment_ids": [experiment], "max_results": 50, "order_by": ["attributes.start_time DESC"]}
+        args = {"experiment_ids": experiments, "max_results": 50, "order_by": ["attributes.start_time DESC"]}
         if page_token:
             args["page_token"] = page_token
         result = self.request("runs/search", args, post=True)
         runs = [project_run(r, self.public_url) for r in result.get("runs", [])
-                if str(r.get("info", {}).get("experiment_id")) == experiment]
+                if str(r.get("info", {}).get("experiment_id")) in experiments]
         token = result.get("next_page_token") or ""
         return {"tracking_status": "ok", "runs": runs, "more_runs": bool(token), "next_page_token": token}
 

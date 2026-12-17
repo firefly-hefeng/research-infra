@@ -28,7 +28,7 @@ files = [root/p for p in ['catalog.py','server.py','sounex_assistant.py', 'progr
     'data/catalog.json','data/build-report.json','data/collection-config.json',
     'data/resource-registry.json','data/resource-mapping.json','data/resource-mapping.csv','data/research-guide.json','data/research-portfolio.json',
     'data/sources/public-assets-20261018.csv','data/sources/live-public-metadata.json']]
-for name in ('incoming_client.py','ingest_worker.py','ingest_cycle.py','cold_archive.py','activate_shared_management.py',
+for name in ('prepare_asset_ledger.py','incoming_client.py','ingest_worker.py','ingest_cycle.py','cold_archive.py','activate_shared_management.py',
              'collect_server_resources.py','server_resource_probe.py','install_monitor_access.py','setup_server_monitor.py'):
     if (root/'tools'/name).is_file():
         files.append(root/'tools'/name)

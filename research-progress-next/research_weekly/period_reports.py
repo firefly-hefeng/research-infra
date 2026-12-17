@@ -30,8 +30,8 @@ def _eligible_dir(name):
     return allowed_dir(name) and lower not in EXCLUDES and not lower.startswith(('checkpoint-', 'backup-', 'backup_'))
 
 
-def _root_activity(rule, other_roots, start, end):
-    from .project_discovery import team_readable
+def _root_activity(rule, other_roots, start, end, *, identity=None, accounts=None):
+    from .project_discovery import LOCAL, PUBLIC, candidate_id, read_exp_binding_fd, team_readable
     from .team_access import open_team_root, shared_directory
     counts = defaultdict(Counter)
     complete = True
@@ -44,8 +44,19 @@ def _root_activity(rule, other_roots, start, end):
     except OSError:
         return {}, 'unreadable'
     try:
-        if not team_readable(os.fstat(fd), fd, 5):
+        info = os.fstat(fd)
+        if not team_readable(info, fd, 5):
             return {}, 'unreadable'
+        if identity is not None and accounts:
+            path = Path(rule['path'])
+            base = next((root for root in (LOCAL, PUBLIC) if root in path.parents), None)
+            if base:
+                account = path.relative_to(base).parts[0]
+                if accounts.get(account) == info.st_uid:
+                    identity.update(linux_account=account, linux_uid=info.st_uid)
+                    binding = read_exp_binding_fd(fd, expected_uid=info.st_uid)
+                    if binding:
+                        identity.update(exp_binding=binding, binding_origin=candidate_id(rule['node'], path))
         for rel, dirs, names, here in os.fwalk('.', dir_fd=fd, follow_symlinks=False, onerror=error):
             if not shared_directory(here):
                 dirs.clear()
@@ -92,8 +103,8 @@ def _root_activity(rule, other_roots, start, end):
 
 
 def scan(rules, node, output, today):
-    """Read timestamps and file types only. Never publish code, filenames or file contents."""
-    from .project_discovery import find_projects, lab_accounts, LOCAL, PUBLIC
+    """Read timestamps, file types and bounded project bindings at the owning node."""
+    from .project_discovery import find_projects, lab_accounts
     linux_users = lab_accounts()
     rows = [r for r in rules if r['node'] == node]
     if not rows:
@@ -107,18 +118,9 @@ def scan(rules, node, output, today):
         # A root explicitly inside a private, hidden or backup subtree is also excluded.
         if not _team_root(r['path']):
             continue
-        days, status = _root_activity(r, roots - {r['path']}, start, end)
-        row = {'root_id': r['root_id'], 'days': days, 'status': status}
-        path = Path(r['path'])
-        base = next((b for b in (LOCAL, PUBLIC) if b in path.parents), None)
-        if base and status in ('ok', 'partial'):
-            account = path.relative_to(base).parts[0]
-            try:
-                owner = path.stat(follow_symlinks=False).st_uid
-            except OSError:
-                owner = None
-            if account in linux_users and owner == linux_users[account]:
-                row.update(linux_account=account, linux_uid=owner)
+        row = {'root_id': r['root_id']}
+        days, status = _root_activity(r, roots - {r['path']}, start, end, identity=row, accounts=linux_users)
+        row.update(days=days, status=status)
         out.append(row)
     discovered, discovery_coverage = find_projects(rules, node, _eligible_dir)
     for item in discovered:
@@ -178,11 +180,11 @@ def visible_auto_path(cfg, uid, kind, period):
     return path
 
 
-def _allowed(cfg):
+def _allowed(cfg, *, persist_aliases=True):
     from .members import registered_members
     from .notebook_projects import project_memberships
     people = {m['id']: m for m in registered_members(cfg)}
-    projects = {p['id']: p for p in project_memberships(cfg)}
+    projects = {p['id']: p for p in project_memberships(cfg, persist_aliases=persist_aliases)}
     return people, {(p['id'], m['id']): p['name'] for p in projects.values() for m in p['members'] if m['id'] in people}
 
 
@@ -190,6 +192,8 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
     from .core import read_text
     from .experiment_observations import _database
     from .project_mapping import Resolver
+    from .project_discovery import (accounts, account_id, candidate_id, lab_accounts,
+                                    ID as DISCOVERY_ID, LABEL, LOCAL, PUBLIC, CONTAINERS, RECORD_ID_RE)
     people, projects = _allowed(cfg)
     mappings = Resolver(cfg, people, projects)
     database = _database(cfg)
@@ -198,6 +202,22 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
     activity = defaultdict(lambda: defaultdict(Counter))
     evidence = defaultdict(dict)
     coverage = defaultdict(Counter)
+    # A local path can name different projects on 101 and 47. Resolve only the
+    # binding captured by the matching node, before attributing its observations.
+    linux_users = lab_accounts()
+    snapshots_by_node, node_times, registered_bindings = {}, {}, {}
+    for node, path in snapshots.items():
+        snap = json.loads(read_text(path, 8_000_000))
+        if snap.get('schema_version') != 1 or snap.get('node') != node:
+            raise ValueError('成员目录快照节点或版本错误')
+        captured = datetime.fromisoformat(snap['observed_at'])
+        if captured.tzinfo is None or captured.astimezone(ZONE).date() < (freshness_date or today) - timedelta(days=1):
+            raise EvidenceUnavailable('成员目录快照过期，请先更新节点采集')
+        node_times[node] = captured.isoformat()
+        snapshots_by_node[node] = snap
+        for row in snap['roots']:
+            if row.get('exp_binding') and row['status'] in ('ok', 'partial'):
+                registered_bindings[node, row['root_id']] = row
     with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         db.execute('BEGIN')
         roots = {}
@@ -210,8 +230,18 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
             in_projects = (pid, uid) in projects
             source_name = (projects[pid, uid] if in_projects
                            else (mappings.projects.get(pid, {}).get('name') or prior_names.get(rid) or pid))
+            captured_root = registered_bindings.get((node, rid))
+            binding = None
+            if captured_root:
+                root = Path(path)
+                base = next((b for b in (LOCAL, PUBLIC) if b in root.parents), None)
+                account = root.relative_to(base).parts[0] if base else None
+                if (account in linux_users and captured_root.get('binding_origin') == candidate_id(node, root)
+                        and captured_root.get('linux_account') == account
+                        and captured_root.get('linux_uid') == linux_users[account]):
+                    binding = captured_root['exp_binding']
             mapped = mappings.resolve(root_id=rid, node=node, path=path, member_id=uid,
-                source_project_id=pid, source_name=source_name, basis='registered_root')
+                source_project_id=pid, source_name=source_name, basis='registered_root', exp_binding=binding)
             if in_projects or mapped['status'] == 'confirmed':
                 target_pid = mapped['project_id']
                 projects.setdefault((target_pid, uid), mapped['project_name'])
@@ -236,12 +266,9 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
                 evidence[key][ident] = {'project': pid, 'revision': revision, 'state': record.get('state', 'unknown'),
                                         'metrics': record.get('metrics', {}), 'node': node,
                                         'mapping_status': mappings.rows[rid]['status'], 'root_id': rid}
-    from .project_discovery import (accounts, account_id, candidate_id, lab_accounts,
-                                    ID as DISCOVERY_ID, LABEL, LOCAL, PUBLIC, CONTAINERS, RECORD_ID_RE)
     owners = accounts(known)
-    linux_users = lab_accounts()
     paths = {row['root_id']: Path(row['path']) for row in known}
-    node_times, candidates, bindings = {}, {}, []
+    candidates, bindings = {}, []
     def bind(rid, node, path, account, member, project, basis):
         if account not in linux_users:
             return
@@ -254,14 +281,7 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
                          'mapping_revision': mappings.state['revision'], 'feishu': mappings.rows[rid]['feishu']})
     def file_counts(value):
         return {k: n for k, n in value.items() if k in TYPES.values() and type(n) is int and n >= 0}
-    for node, path in snapshots.items():
-        snap = json.loads(read_text(path, 8_000_000))
-        if snap.get('schema_version') != 1 or snap.get('node') != node:
-            raise ValueError('成员目录快照节点或版本错误')
-        captured = datetime.fromisoformat(snap['observed_at'])
-        if captured.tzinfo is None or captured.astimezone(ZONE).date() < (freshness_date or today) - timedelta(days=1):
-            raise EvidenceUnavailable('成员目录快照过期，请先更新节点采集')
-        node_times[node] = captured.isoformat()
+    for node, snap in snapshots_by_node.items():
         for row in snap['roots']:
             rid = row['root_id']
             if rid not in roots or roots[rid][0] != node:
@@ -317,6 +337,8 @@ def _collect(cfg, snapshots, first, today, *, freshness_date=None, mapping_sink=
                         and (b_rid is None or b_rid == ''
                              or (isinstance(b_rid, str) and RECORD_ID_RE.fullmatch(b_rid)))):
                     exp_binding = {'project_id': b_pid, 'member_id': b_mid, 'feishu_record_id': b_rid or None}
+            if item['basis'] == 'exp_binding' and not exp_binding:
+                continue
             raw_claimed = item.get('claimed_project_id')
             claimed = raw_claimed if isinstance(raw_claimed, str) else ''
             if exp_binding and not claimed and not item.get('binding_conflict') and exp_binding['member_id'] == uid:

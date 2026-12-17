@@ -693,7 +693,8 @@ class TestMappingStabilitySuggestionsAndMLflow(ProgressWorkspaceCase):
                 ('root-h1', '101', 'H-1', 'dengjixuan', '/data/users/dengjixuan/ad_s20_infer',
                  'ok', '2026-12-15T02:00:00+00:00'),
             )
-            obs_rec = {'updated_at': '2026-12-15T02:00:00+00:00', 'member_id': 'dengjixuan',
+            obs_rec = {'id': '0' * 31 + '1', 'title': 'S20 基线训练',
+                       'updated_at': '2026-12-15T02:00:00+00:00', 'member_id': 'dengjixuan',
                        'node': '101', 'state': 'finished', 'metrics': {'auc': 0.87}}
             db.execute(
                 'INSERT INTO observations(id,root,title,updated,seen,present,sha,version,data) VALUES(?,?,?,?,?,1,?,1,?)',
@@ -811,6 +812,21 @@ class TestMappingStabilitySuggestionsAndMLflow(ProgressWorkspaceCase):
             ctx_json = ctx.get_json()
             self.assertEqual(ctx_json['project']['id'], 'AD-S20')
             self.assertEqual(ctx_json['counts']['mlflow_runs'], 2)
+
+            # Opening a legacy run through AD-S20 also cached a copy there.
+            # Revoking its root must hide it immediately, even during an outage.
+            index_url = '/api/notebooks/AD-S20/dengjixuan/notebook.ipynb'
+            self.assertEqual(client.get(index_url).status_code, 200)
+            with patch.object(mlflow_reader.Reader, 'request', side_effect=mlflow_reader.TrackingUnavailable()):
+                cached = client.get(index_url)
+                self.assertEqual(cached.headers.get('X-Notebook-Snapshot'), 'last-success')
+                with sqlite3.connect(db_path) as db:
+                    db.execute("UPDATE roots SET active=0 WHERE id='root-h1'")
+                remaining = run_archive.page(self.cfg, 'AD-S20', 0, 20)
+                self.assertEqual([run['run_id'] for run in remaining['mlflow_runs']], [new_run_id])
+                self.assertEqual(client.get(index_url).status_code, 503)
+                with sqlite3.connect(db_path) as db:
+                    db.execute("UPDATE roots SET active=1 WHERE id='root-h1'")
 
             # 4. Now remove 邓霁轩 from AD-S20 in Feishu -> aggregation IMMEDIATELY stops!
             kicked_rows = _make_snapshot()['records']

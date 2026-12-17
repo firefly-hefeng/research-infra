@@ -15,6 +15,7 @@ DEFAULT_ORIGINS = {
 ROUTES = {
     "home_updates": ("portal", "/api/home/team-updates"),
     "framework": ("progress", "/api/team/framework"),
+    "member_roster": ("progress", "/api/public"),
     "digest": ("progress", "/api/progress-digest"),
     "review": ("progress", "/api/lab-review?format=json"),
     "directions": ("progress", "/api/directions"),

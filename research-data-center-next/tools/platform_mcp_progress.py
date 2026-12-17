@@ -1,4 +1,6 @@
 """Progress projections for the platform MCP, without a stdio entry point."""
+import re
+
 try:
     from .platform_mcp_source import PATHS, Unavailable
 except ImportError:
@@ -34,7 +36,7 @@ def rows(doc, key):
     return items
 
 
-def manual_framework(raw):
+def manual_framework(raw, *, include_project_members=False):
     """Expose the ordered grouping and project identities, without copying private project fields."""
     if raw.get("state") != "ready":
         raise Unavailable("人工分类尚未同步或快照无效，本次不能据此归类。")
@@ -48,7 +50,20 @@ def manual_framework(raw):
     levels = []
     for entry in rows(raw, "levels"):
         level = labels(entry, ("id", "label"))
-        level["projects"] = [labels(p, ("id", "name", "section_id")) for p in rows(entry, "projects")]
+        level["projects"] = []
+        for project in rows(entry, "projects"):
+            item = labels(project, ("id", "name", "section_id"))
+            if include_project_members:
+                # Only the formal roster from this same snapshot can support experiment binding.
+                members = project.get("members")
+                if isinstance(members, list) and all(isinstance(m, str) for m in members):
+                    item["members"] = list(members)
+                if isinstance(project.get("stage"), str):
+                    item["stage"] = project["stage"]
+                record_id = project.get("record_id")
+                if isinstance(record_id, str) and re.fullmatch(r"rec[A-Za-z0-9]{1,64}", record_id):
+                    item["record_id"] = record_id
+            level["projects"].append(item)
         levels.append(level)
     header = labels(raw, ("state", "view_name", "revision", "observed_at"))
     return {**header, "levels": levels, "sections": sections}
@@ -90,7 +105,7 @@ class ProgressTools:
     def __init__(self, source):
         self.source = source
 
-    def query(self, scope, query="", limit=2):
+    def query(self, scope, query="", limit=2, *, include_project_members=False):
         if not isinstance(query, str) or len(query) > 180 or not 1 <= limit <= 8:
             raise ValueError("查询最长 180 字，每栏可读取 1 至 8 条。")
         query = query.strip()
@@ -115,6 +130,12 @@ class ProgressTools:
             except (Unavailable, OSError, KeyError, TypeError, ValueError) as exc:
                 msg = str(exc) if isinstance(exc, Unavailable) else "读取失败或结构不兼容。"
                 issues.append({"source": PATHS[key], "message": msg})
+
+        def member_roster(raw):
+            people = rows(raw, "members")
+            if any(not isinstance(m.get(k), str) or not m[k].strip() for m in people for k in ("id", "name")):
+                raise Unavailable("成员名册中缺少有效姓名或编号。")
+            return {"members": [selected(m, "id name") for m in people]}
 
         def digest(raw):
             document = raw.get("document")
@@ -201,7 +222,9 @@ class ProgressTools:
             read("methods", methods)
         else:
             if scope == "team":
-                read("framework", manual_framework)
+                read("framework", lambda raw: manual_framework(raw, include_project_members=include_project_members))
+                if include_project_members:
+                    read("member_roster", member_roster)
             if scope == "direction":
                 read("directions", directory)
             read("digest", digest)
