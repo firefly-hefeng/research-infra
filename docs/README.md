@@ -21,6 +21,7 @@
 | 如何向 Agent 查询团队资产、跟踪项目或接入训练 | [成员科研流程与 Skill 使用规范](guides/research-workflow.md)、[总 Skill 包](../skills/README.md) | 配置指令为 `配置 data/share/tools/sounex-skill`。平台持续归集团队证据，日报和周报在成员点击「自动撰写」后生成草稿。 |
 | 算法项目怎样留下可查证的结果，数据与模型怎样入库复用 | [科研算法管理与数据、模型入库手册](guides/research-asset-workflow.md) | 项目负责人核实实验依据，资料维护人核实资产版本、许可和正式卡，管理员核对指定内容的发布回执。 |
 | 成员如何运行与移交代码 | [现行运行与资源管理规范](guides/run-management.md) | 含训练、停止、恢复和 checkpoint／备份保留。历史材料见 [12 月 3 日修订稿](guides/run-management-v2.md)及[当次检查记录](guides/run-management-v2-server-check-20261203.md)。 |
+| 哪些文件夹占用空间最多 | [文件夹与空间占用](https://rmp.wuwangwo.top/?storage=1#servers)、[统计范围、接口和维护](../research-data-center-next/docs/storage-tree.md) | 先选存储位置，再按大小降序查看。核对统计时间和是否完整。 |
 | 如何启动服务、修改页面、运行检查 | [本地开发](../dev/README.md)、[门户](../research-data-center-next/README.md)、[进度](../research-progress-next/README.md)、[文献](../paper-library-next/README.md) | 模块维护人保留实际命令、配置入口和兼容方式。 |
 | 如何核验已登记资料、实验本与报告 | [跨中心接口](../research-data-center-next/docs/agent-modules.md)、[实验本详细设计](../research-progress-next/docs/eln-design.md) | 阅读接口权限与原件权限分别核对；每个测量返回确定的来源。 |
 | 哪些变更已在生产核验 | [门户验收记录](../research-data-center-next/experiments/README.md)、[进度实验记录](../research-progress-next/experiments/README.md)、[文献部署](../paper-library-next/deploy/README.md) | 带日期记录保留原始观察，新版用新记录引用或修正。 |

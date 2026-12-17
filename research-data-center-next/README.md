@@ -43,11 +43,11 @@ Agent 先读 [统一手册](docs/agent-guide.md)、[建设现状](docs/agent-sta
 
 资源卡与台账独立维护，字段规范、发布入口和 Agent 补齐步骤见[资源卡维护规范](docs/resource-card-standard.md)。`GET /api/platform/library?view=audit` 返回逐卡缺项，可用 `tools/audit_resource_cards.py` 导出报告。卡片整理不写回人工台账。`resource_curation.py` 供内置 `lab-resource-curate` 生成带字段级模型标记的待核验草稿，JSON、README 与详情页保留来源和人工核验状态。
 
-`resource_reconcile.py` 与 `lab-resource-reconcile` 复用已有扫描索引，输出管理员私有差异报告及处理日志；[配置和处理说明](docs/resource-reconciliation.md)。飞书授权尚未通过，生产实时对账和新定时器未启用。
+`resource_reconcile.py` 与 `lab-resource-reconcile` 复用已有扫描索引，输出管理员私有差异报告及处理日志；[配置和处理说明](docs/resource-reconciliation.md)。2026-12-17 已完成三表只读预检。自动对账与台账回写仍关闭，详见[发布记录](experiments/2026-12-17-release-review.md)。
 
 ### 存储文件树
 
-进入[服务器资源 → 文件夹与空间占用](/?storage=1#servers)，选择 101、47、共享盘或冷存储。每个登记入口只向下展示三层文件夹，容量包括更深的内容。按实际占用、逻辑大小、时间或名称升降序排列，每页 100 项。冷盘按对象大小比较。重新统计会刷新整个登记入口。
+进入[服务器资源 → 文件夹与空间占用](https://rmp.wuwangwo.top/?storage=1#servers)，选择 101、47、共享盘或冷存储。每个登记入口只向下展示三层文件夹，容量包括更深的内容。按实际占用、逻辑大小、时间或名称升降序排列，每页 100 项。冷盘按对象大小比较。重新统计会刷新整个登记入口。
 
 本次清册共 77 个入口。101 负责共享盘和冷盘，两台服务器各扫自己的成员目录。独立的管理员服务只统计已核准目录的容量，不打开数据文件，不跟随软链接。普通账号负责目录名和索引，受限目录仅显示总量。新快照已把受限容量计入父级，旧快照的独立总量仍单列。缺盘、身份不符或采集失败保留旧快照。
 

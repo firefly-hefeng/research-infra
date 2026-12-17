@@ -1,6 +1,6 @@
 # 科研管理平台
 
-**2026-12-17 发布审核**　[本次进度、验证结果与发布记录](research-data-center-next/experiments/2026-12-17-release-review.md) · [飞书授权与三表验收](research-data-center-next/docs/asset-ledger-sync.md)。双节点活动与正式项目清单分别更新。项目表读取失败期间，正式清单沿用最后成功的快照。文件发布与飞书登记分开核验。
+**2026-12-17 更新**　[文件夹与空间占用](https://rmp.wuwangwo.top/?storage=1#servers)已上线，支持按大小排序并逐层查看。飞书项目表和三张台账已恢复读取，自动回写保持关闭。[发布与验收记录](research-data-center-next/experiments/2026-12-17-release-review.md) · [台账同步说明](research-data-center-next/docs/asset-ledger-sync.md)
 
 ## 设计与成员指南
 
@@ -30,6 +30,7 @@
 | [文献管理](https://rmp.wuwangwo.top/papers/) | [独立文献服务](paper-library-next/README.md)管理题录、原件、专题、初筛和全文精读。 | 论文 ID、原件哈希、引文页码与访问范围。 |
 | [团队进度](https://rmp.wuwangwo.top/progress/#team) | [独立进度服务](research-progress-next/README.md)将飞书人工主表、盘点工作簿、成员报告及实验本关联。 | 归并项目 ID、成员、数据与模型版本、源文件和运行 ID。 |
 | [计算资源](https://rmp.wuwangwo.top/#servers) | [资源门户与历史采样](docs/design/compute/README.md)提供机器与账号观察、周报和月报。 | 节点、物理 GPU、时间槽、挂载源及覆盖范围。 |
+| [文件夹与空间占用](https://rmp.wuwangwo.top/?storage=1#servers) | [存储文件树](research-data-center-next/docs/storage-tree.md)展示 101、47、共享盘和冷盘的三层目录，容量包含更深层文件。 | 核对统计时间和覆盖范围。受限目录只显示总量，冷盘只报对象大小。 |
 
 101 提供门户、飞书认证网关、文献和进度服务。101、47 是当前核查的训练节点；47 的团队 MLflow 本机入口转发到 101。归属待确认的运行保存在执行节点的数据盘 UID 专区，成员可凭 Run ID 在原账号回查。团队实验库的双站独立部署属于[实验本目标设计](research-progress-next/docs/eln-design.md)。生产状态随服务变动，带日期的验收记录可用于回查当时的观测。
 
