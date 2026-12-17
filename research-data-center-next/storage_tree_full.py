@@ -322,6 +322,10 @@ def _matching_totals(path, signatures):
 
 
 def totals_for(state, root, record, registry):
+    # Directory snapshots already account for restricted totals, including in
+    # their ancestor sizes. Only legacy snapshots use the separate registry.
+    if record.get('index_mode') == 'directories':
+        return {}
     name = record.get('database')
     approved = registry.get(root['id'], {})
     if (not approved or not root.get('shared') or record.get('status') != 'partial'
@@ -340,7 +344,7 @@ def totals_for(state, root, record, registry):
                      listing_complete=False, uid=None) for rel in matches}
 
 
-def page(state, record, rel, number, sort, q, overrides=None):
+def page(state, record, rel, number, sort, q, overrides=None, *, directories_only=False):
     name = record['database']
     if Path(name).name != name or not name.endswith('.sqlite3'):
         raise ValueError('无效快照索引')
@@ -349,8 +353,19 @@ def page(state, record, rel, number, sort, q, overrides=None):
         current = db.execute('SELECT * FROM entries WHERE key=?',(key(rel),)).fetchone()
         if current is None or current['kind']!='directory':
             raise ValueError('只能打开清单中已有的目录')
+        integrated = record.get('index_mode') == 'directories'
+        if current['status'] == 'restricted_total':
+            raise ValueError('受限目录仅提供总量')
+        if integrated:
+            overrides = None
+            for parent in PurePosixPath(rel).parents:
+                if parent.parts and db.execute("SELECT 1 FROM entries WHERE key=? AND status='restricted_total'",
+                                               (key(str(parent)),)).fetchone():
+                    raise ValueError('受限目录仅提供总量')
         where = 'parent=?'
         args = [key(rel)]
+        if directories_only or integrated:
+            where += " AND kind='directory'"
         if q:
             where += ' AND instr(name,?)>0'
             args.append(q.casefold())
@@ -381,6 +396,11 @@ def page(state, record, rel, number, sort, q, overrides=None):
         rows = db.execute('SELECT e.* FROM entries e'+join+' WHERE '+where+' ORDER BY '+order+' LIMIT 100 OFFSET ?',
                           [*args,(number-1)*100]).fetchall()
         items = [public_row(row) for row in rows]
+        if integrated:
+            for item in items:
+                if item['status'] == 'restricted_total':
+                    item.update(included_in_parent=True, listing_complete=False, uid=None)
+                    item.setdefault('total_observed_at', record['observed_at'])
         if overrides:
             for item in items:
                 item.update(overrides.get(item['relative'], {}))

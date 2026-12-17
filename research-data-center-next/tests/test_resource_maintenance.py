@@ -265,6 +265,41 @@ class ReconciliationTests(unittest.TestCase):
             result = reconcile(data, tables([dict(record_id='missing', path='/data/share/datasets/missing')]), as_of=ASOF)
             self.assertNotIn('storage_unconfirmed', {f['code'] for f in result['findings']})
 
+    def test_directory_summary_cannot_prove_file_contents_or_absence(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work)
+            (state / 'snapshots').mkdir()
+            (state / 'heads').mkdir()
+            root = '/data/share/datasets'
+            (state / 'settings.json').write_text(json.dumps({'roots': [dict(id='ds', path=root, node='101')]}))
+            head = dict(status='complete', observed_at=WHEN, database='dirs.sqlite3', index_mode='directories')
+            (state / 'heads/ds.json').write_text(json.dumps({'': head}))
+            with sqlite3.connect(state / 'snapshots/dirs.sqlite3') as db:
+                db.execute('CREATE TABLE entries (key TEXT, parent TEXT, kind TEXT, name TEXT, data TEXT)')
+                for rel in ('demo', 'demo/a', 'demo/a/b', 'named.zip'):
+                    db.execute('INSERT INTO entries VALUES (?,?,?,?,?)', (
+                        json.dumps(rel), json.dumps(rel.rpartition('/')[0]), 'directory', rel.split('/')[-1],
+                        json.dumps(dict(relative=rel, status='complete'))))
+            ledger = tables([dict(record_id=key, path=root + '/' + rel) for key, rel in (
+                ('registered', 'demo'), ('file', 'demo/README.md'), ('deep', 'demo/a/b/c'), ('folder', 'named.zip'))])
+            inv = storage_inventory(state, as_of=ASOF, max_age_hours=36)
+            self.assertEqual(len(inv['assets']), 2)
+            self.assertEqual(inv['coverage'], [])
+            self.assertTrue(all('has_readme' not in a and 'archive_only' not in a for a in inv['assets']))
+            report = reconcile(inv, ledger, as_of=ASOF)
+            self.assertEqual(report['status'], 'partial')
+            self.assertEqual(report['findings'], [])
+            self.assertEqual({gap['scope'] for gap in report['gaps']}, {root, 'file', 'deep'})
+
+            shared = dict(observed_at=WHEN, items=[dict(kind='dataset', location=root + '/demo', has_readme=False)])
+            verified = storage_inventory(state, shared, as_of=ASOF, max_age_hours=36)
+            first = reconcile(verified, ledger, as_of=ASOF)
+            self.assertEqual([f['code'] for f in first['findings']], ['missing_readme'])
+            stale = dict(shared, observed_at='2026-01-01T00:00:00+00:00')
+            unknown = storage_inventory(state, stale, as_of=ASOF, max_age_hours=36)
+            result = reconcile(unknown, ledger, previous=first, as_of=ASOF)
+            self.assertEqual([(f['status'], f['observation']) for f in result['findings']], [('open', 'not_rechecked')])
+
     def test_deleted_unmapped_ledger_row_resolves_and_cross_kind_asset_id_flags_mismatch(self):
         # 1) Cross-kind asset_id without path still triggers kind_mismatch.
         feed = tables(model_records=[dict(record_id='recM', asset_id='sounex:dataset:demo', title='错表登记')])

@@ -178,11 +178,17 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
                 gaps.append(dict(scope=root['path'], reason='没有可读取的完整索引'))
                 continue
             key = location(root['path'], root['node'])
+            # A completed directory summary still omits files and deeper paths.
+            # Only its positive top-level directory observations are evidence.
+            directory_summary = head.get('index_mode') == 'directories'
+            full_index = valid and not directory_summary
             if not valid:
                 gaps.append(dict(scope=root['path'], reason='扫描未完成、有读取缺口或快照过期'))
+            elif directory_summary:
+                gaps.append(dict(scope=root['path'], reason='仅有目录统计，未核对文件和深层路径'))
             try:
                 with sqlite3.connect(database.resolve().as_uri() + '?mode=ro&immutable=1', uri=True) as db:
-                    if valid:
+                    if full_index:
                         coverage.append(dict(key=key, observed_at=head['observed_at'], database=str(database), source='full_scan'))
                     kind = next((k for k, folder in KINDS.items()
                                  if root['path'] in ('/data/share/' + folder, '/data/share_cold/' + folder)), None)
@@ -194,7 +200,7 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
                             if rel and not rel.startswith('.'):
                                 readme_flag = None
                                 archive_flag = None
-                                if valid and entry_kind == 'directory':
+                                if full_index and entry_kind == 'directory':
                                     rel_json = json.dumps(rel, ensure_ascii=True)
                                     has_any_child = db.execute(
                                         'SELECT 1 FROM entries WHERE parent=? LIMIT 1',
@@ -225,7 +231,7 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
                                         readme_flag = False
                                 add(kind, str(PurePosixPath(root['path']) / rel), root['node'],
                                     head.get('observed_at'), has_readme=readme_flag, archive_only=archive_flag)
-                    elif root.get('category') in {'member', 'member_shared'}:
+                    elif not directory_summary and root.get('category') in {'member', 'member_shared'}:
                         # File names alone cannot reliably identify a dataset/model. Keep candidates private.
                         for (raw,) in db.execute("SELECT data FROM entries WHERE kind='file' AND name='sounex-asset.json'"):
                             row = json.loads(raw)
@@ -238,16 +244,18 @@ def storage_inventory(storage_state=None, shared=None, *, as_of, max_age_hours):
             gaps.append(dict(scope='storage', reason='未配置扫描索引来源'))
     if shared:
         when = shared.get('observed_at')
+        shared_fresh = fresh(when, as_of, max_age_hours)
         for row in shared.get('items', []):
             kind, path = row['kind'], row['location']
             if kind not in KINDS or not (within(path, '/data/share/' + KINDS[kind]) or within(path, '/data/share_cold/' + KINDS[kind])):
                 raise ValueError('共享目录快照类型或位置无效')
             fields = row.get('fields', {})
             slug = PurePosixPath(path).name
-            readme_flag = row.get('has_readme') if isinstance(row.get('has_readme'), bool) else None
+            # A fresh directory timestamp must not refresh a stale file observation.
+            readme_flag = row.get('has_readme') if shared_fresh and isinstance(row.get('has_readme'), bool) else None
             add(kind, path, 'share', when, fields.get('version'), 'sounex:' + kind + ':' + slug, has_readme=readme_flag)
         # The shallow collector filters undeclared dirs. It can prove presence, never total absence.
-        if not fresh(when, as_of, max_age_hours) or any(shared.get('rejected', {}).values()):
+        if not shared_fresh or any(shared.get('rejected', {}).values()):
             gaps.append(dict(scope='shared', reason='浅层快照过期或存在无法读取的声明'))
     if not storage_state and not shared:
         gaps.append(dict(scope='storage', reason='没有服务器元数据快照'))
@@ -399,7 +407,7 @@ def reconcile(inventory, ledger, library=None, previous=None, *, as_of=None, max
             if rid in archive_flagged_records:
                 continue
             r_key, _ = record_keys[kind][rid]
-            if r_key is not None and is_archive_path(r_key.split(':', 1)[1]):
+            if r_key is not None and (kind, r_key) not in checked_assets and is_archive_path(r_key.split(':', 1)[1]):
                 finding('archive_only', kind, record=record, detail='台账路径直接指向压缩包文件')
                 evaluated_records.add((kind, rid))
         # Detect duplicate canonical storage paths or duplicate normalized primary titles within the same table.

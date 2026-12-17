@@ -1,0 +1,14 @@
+[Unit]
+Description=Local socket for registered storage capacity requests
+
+[Socket]
+ListenStream=/run/research-storage-capacity.sock
+SocketUser=root
+SocketGroup=rmp
+SocketMode=0660
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,29 @@
+[Unit]
+Description=Read-only administrator capacity measurement
+
+[Service]
+User=root
+Group=root
+EnvironmentFile=/etc/research-storage-tree.env
+ExecStart=/data/services/miniforge3/bin/python -IBS ${RCA_STORAGE_CODE}/research-data-center-next/tools/storage_tree_capacity.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=90%
+MemoryMax=768M
+RuntimeMaxSec=6h

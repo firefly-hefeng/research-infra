@@ -8,7 +8,10 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const bytes = n => { if (n == null || !Number.isFinite(n) || n<0) return '待核实'; if (!n) return '0 B'; const k=Math.min(5,Math.max(0,Math.floor(Math.log(n)/Math.log(1024)))); return `${(n/1024**k).toFixed(k ? 1 : 0)} ${['B','KiB','MiB','GiB','TiB','PiB'][k]}`; };
   const date = s => s!=null && Number.isFinite(new Date(s).getTime()) ? new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) : '暂无记录';
-  const restrictedNote = n => Number.isSafeInteger(n) && n>0 ? `另有 ${n} 处独立统计，未合并入上级容量。` : '';
+  function restrictedNote(n, mode) {
+    if(!Number.isSafeInteger(n) || n<=0) return '';
+    return mode==='directories' ? `有 ${n} 处受限目录仅展示总量，已计入上级容量。` : `另有 ${n} 处独立统计，未合并入上级容量。`;
+  }
   function badge({status,error_code}) {
     const reason=[1,13].includes(error_code) ? '权限不足' : [2,20,116].includes(error_code) ? '路径已变化' : '';
     return `<span class="storage-status ${['complete','file','hardlink'].includes(status)?'':'warn'}">${esc(labels[status] || status)}</span>${reason?`<small>${reason}</small>`:''}`;
@@ -23,10 +26,26 @@
   }
   let tree={}, chosen='', rel='', page=1, view=null, generation=0, timer=null;
   let directoryRequest, rootsRequest, refreshing=false, capacityAt=0, searchTimer;
+  const depth=path=>path ? path.split('/').length : 0;
+  const maxDepth=()=>view?.directory_depth || tree.directory_depth;
+  const rootRecord=()=>tree.roots?.find(item=>item.id===chosen);
+  const currentJob=()=>view?.job || (maxDepth() && rootRecord()?.job);
+  function describeScope(limit) {
+    $('storage-intro').textContent=limit ? `每个登记根目录下展示 ${limit} 层文件夹。文件计入容量，不显示文件名。` : '按存储位置查看已登记目录的容量。';
+    $('storage-file-search').placeholder=limit ? '筛选当前层文件夹' : '筛选当前层文件名';
+    for(const id of ['storage-root-sort','storage-sort']) {
+      const label=limit ? '逻辑大小' : '文件大小';
+      $(id).querySelector('[value="file_size"]').textContent=label+' · 降序';
+      $(id).querySelector('[value="file_size_asc"]').textContent=label+' · 升序';
+    }
+    $('storage-guidance').textContent=(limit
+      ? `第 ${limit} 层只显示容量，不再展开。重新统计会更新整个登记根目录。`
+      : '补扫子目录不会改写父目录旧的汇总值。')+'未完整读取时，容量仅为已知下限。稀疏文件和硬链接可能导致逻辑大小与实际占用不同。';
+  }
   const active = () => !$('storage-panel').hidden && location.hash==='#servers' && !document.hidden;
   function schedule() {
     clearTimeout(timer);
-    if (active()) timer=setTimeout(refresh, ['queued','running'].includes(view?.job?.status)?4000:30000);
+    if (active()) timer=setTimeout(refresh, ['queued','running'].includes(currentJob()?.status)?4000:30000);
   }
   function stop() {
     clearTimeout(timer); clearTimeout(searchTimer); ++generation;
@@ -93,7 +112,7 @@
   }
   function rootSize(r, sort) {
     if(diskKey(r)==='cold') return '对象 '+bytes(r.logical_bytes);
-    return sort.startsWith('file_size') ? '文件 '+bytes(r.logical_bytes) : bytes(r.disk_bytes);
+    return sort.startsWith('file_size') ? (tree.directory_depth?'逻辑 ':'文件 ')+bytes(r.logical_bytes) : bytes(r.disk_bytes);
   }
   function showMessage(message) {
     $('storage-detail').hidden=true; $('storage-selection').hidden=false;
@@ -130,7 +149,7 @@
     list.innerHTML=items.map(r=>`<button class="storage-root" type="button" data-root="${esc(r.id)}" aria-current="${r.id===chosen}">
       <strong>${esc(rootName(r))}</strong><small>${esc(diskLabel(r))} · ${esc(rootSize(r,sort))} · ${esc(rootStatus(r))}</small>
       <small>${esc(r.path)}</small>${sort.startsWith('modified')?`<small>扫描时间 · ${esc(date(r.observed_at))}</small>`:''}
-      ${restrictedNote(r.restricted_count)?`<small class="storage-restricted">${restrictedNote(r.restricted_count)}</small>`:''}
+      ${restrictedNote(r.restricted_count,r.index_mode)?`<small class="storage-restricted">${restrictedNote(r.restricted_count,r.index_mode)}</small>`:''}
     </button>`).join('');
     if(focus) Array.from(list.children).find(b=>b.dataset.root===focus)?.focus({preventScroll:true});
     const current=items.find(r=>r.id===chosen);
@@ -181,12 +200,15 @@
       else if(capacityResult?.status==='rejected') $('storage-capacity-status').textContent=capacityResult.reason.message+' 已有容量保留原观测时间。';
       if(treeResult.status==='rejected') throw treeResult.reason;
       const result=treeResult.value; if(!Array.isArray(result.roots)) throw new Error('目录快照格式不完整，保留上次结果。');
+      const scopeChanged=!!tree.roots && (tree.directory_depth || 0)!==(result.directory_depth || 0);
       tree=result;
+      if(scopeChanged) clearResults('目录展示范围已更新，正在读取根目录…');
+      describeScope(tree.directory_depth);
       $('storage-node').querySelector('[value="local"]').hidden=!result.demo;
       $('storage-coverage').textContent=(result.demo?'本地演示数据。':'')+result.coverage+(result.configured?'':' 尚未配置目录和采集器。');
-      if(result.scan_summary && !result.demo){const s=result.scan_summary; $('storage-coverage').textContent+=` 完整扫描：${s.complete} 个完成，${s.running} 个运行中，${s.queued} 个等待，${s.issues} 个有异常，${s.not_started} 个未开始。`;}
+      if(result.scan_summary && !result.demo){const s=result.scan_summary; $('storage-coverage').textContent+=` 目录统计：${s.complete} 个完成，${s.running} 个运行中，${s.queued} 个等待，${s.issues} 个有异常，${s.not_started} 个未开始。`;}
       const changed=renderRoots();
-      if (chosen && (changed || before===generation)) await openDirectory();
+      if (chosen && (changed || scopeChanged || before===generation)) await openDirectory();
     } catch(error) {
       if(error.clear) clearResults(error.message,true);
       else if(error.name!=='AbortError') $('storage-coverage').textContent=error.message;
@@ -194,6 +216,8 @@
     finally { refreshing=false; $('storage-refresh').disabled=false; schedule(); }
   }
   function renderEntries(cold, current) {
+    const limit=maxDepth(), bottom=limit && depth(rel)+1>=limit;
+    const sizeLabel=cold?'对象大小':limit?'逻辑大小':'文件大小';
     const amount=r=>!cold ? r.disk_bytes : r.status==='restricted_total' ? r.logical_bytes : r.file_bytes??r.logical_bytes;
     const max=Math.max(...view.items.map(r=>amount(r)||0),1);
     const sort=$('storage-sort').value;
@@ -201,7 +225,8 @@
     const table=document.querySelector('.storage-table');
     table.classList.toggle('is-cold',cold);
     const headers=table.querySelectorAll('th');
-    headers[2].textContent=cold ? '对象大小' : '文件大小';
+    headers[0].textContent=limit ? '子文件夹' : '名称';
+    headers[2].textContent=sizeLabel;
     headers[3].textContent=view.items.some(r=>r.status==='restricted_total')?'时间 / 所有者':'修改时间 / 所有者';
     ['name','size','file_size','modified'].forEach((key,i)=>{
       if(sort.startsWith(key)) headers[i].setAttribute('aria-sort',ascending?'ascending':'descending');
@@ -209,21 +234,21 @@
     });
     $('storage-entries').innerHTML=view.items.map(r=>{
       const bar=Number.isFinite(amount(r)) ? `<progress class="storage-bar" max="${max}" value="${amount(r)}" aria-label="相对本页最大条目的${cold?'对象大小':'实际占用'}"></progress>` : '';
-      // Restricted rows are independent totals, never links into a tree.
+      // The accounting changed between snapshot formats. Neither permits browsing.
       if(r.status==='restricted_total') return `<tr>
         <td>${esc(r.name && !r.name.includes('/') ? r.name : '受限目录')}</td>
         <td data-label="实际占用">${esc(bytes(r.disk_bytes))}${cold?'':bar}</td>
-        <td data-label="${cold?'对象大小':'文件大小'}">${esc(bytes(r.logical_bytes))}${cold?bar:''}</td>
-        <td data-label="统计时间">独立容量统计<small>${esc(date(r.total_observed_at))}</small></td>
+        <td data-label="${sizeLabel}">${esc(bytes(r.logical_bytes))}${cold?bar:''}</td>
+        <td data-label="统计时间">${r.included_in_parent?'已计入上级容量':'独立容量统计'}<small>${esc(date(r.total_observed_at))}</small></td>
         <td data-label="扫描状态">${badge({status:r.status})}</td>
       </tr>`;
-      const name=r.kind==='directory' && r.status!=='mount_boundary'
+      const name=r.kind==='directory' && r.status!=='mount_boundary' && !bottom && (!limit || depth(r.relative)<limit)
         ? `<button type="button" class="storage-entry-name" data-relative="${esc(r.relative)}"><span aria-hidden="true">▸ ▱ </span>${esc(r.name)}</button>`
         : `<span>${r.kind==='link'?'↗':'·'} ${esc(r.name)}</span>`;
       return `<tr>
         <td>${name}${r.target?`<small>指向 ${esc(r.target)}</small>`:''}</td>
         <td data-label="实际占用">${esc(bytes(r.disk_bytes))}${cold?'':bar}</td>
-        <td data-label="${cold?'对象大小':'文件大小'}">${esc(bytes(r.file_bytes??r.logical_bytes))}${cold?bar:''}${r.status==='hardlink'?'<small>此入口不重复计入汇总</small>':''}</td>
+        <td data-label="${sizeLabel}">${esc(bytes(r.file_bytes??r.logical_bytes))}${cold?bar:''}${r.status==='hardlink'?'<small>此入口不重复计入汇总</small>':''}</td>
         <td data-label="修改时间">${r.mtime_ns!=null?esc(date(r.mtime_ns/1e6)):'—'}<small>${r.uid!=null?'UID '+esc(r.uid):'所有者待扫描'}</small>${r.observed_at?`<small>补扫 ${esc(date(r.observed_at))}</small>`:''}</td>
         <td data-label="扫描状态">${badge(r)}</td>
       </tr>`;
@@ -231,7 +256,7 @@
       current.status==='index_error'?'索引不可读，请重新扫描根目录。':
       current.status==='mount_unavailable'?'挂载不可用，恢复后请重扫。':
       $('storage-file-search').value?'当前已记录的条目中没有匹配结果。':
-      current.listing_complete?'这个目录下没有条目。':'还没有这层目录的完整明细。'
+      !current.listing_complete?'还没有这层目录的完整明细。':limit?'本层没有可显示的子文件夹。':'这个目录下没有条目。'
     )}</td></tr>`;
   }
   function renderDirectory() {
@@ -241,23 +266,26 @@
     const crumbs=[{name:r.path.split('/').pop(),path:''}];
     rel.split('/').filter(Boolean).forEach((name,i,a)=>crumbs.push({name,path:a.slice(0,i+1).join('/')}));
     $('storage-breadcrumbs').innerHTML=crumbs.map(c=>`<button type="button" data-relative="${esc(c.path)}">${esc(c.name)}</button>`).join('<span aria-hidden="true">/</span>');
-    const cold=diskKey(r)==='cold';
+    const cold=diskKey(r)==='cold', limit=maxDepth();
+    const mode=view.index_mode || r.index_mode;
     $('storage-metrics').innerHTML=`<div><span>实际占用</span><strong>${cold?'不适用':esc(bytes(c.disk_bytes))}</strong></div>
-      <div><span>${cold?'对象大小':'文件大小 · 去重后'}</span><strong>${esc(bytes(c.logical_bytes))}</strong></div>
+      <div><span>${cold?'对象大小':limit?'逻辑大小':'文件大小 · 去重后'}</span><strong>${esc(bytes(c.logical_bytes))}</strong></div>
       <div><span>目录覆盖情况</span>${badge(c)}</div>`;
-    const notice=restrictedNote(r.restricted_count ?? tree.roots.find(item=>item.id===r.id)?.restricted_count);
+    const notice=restrictedNote(r.restricted_count ?? rootRecord()?.restricted_count,mode);
     $('storage-restricted').hidden=!notice;
     $('storage-restricted').textContent=notice ? '本根目录'+notice : '';
-    $('storage-observed').textContent=`${view.source==='team_progress'?'复用团队进度概要':'目录汇总时间'}：${date(view.observed_at)}${view.stale?' · 已过 24 小时或尚未扫描':''}`;
-    const job=view.job, running=job && ['queued','running'].includes(job.status);
-    $('storage-job').textContent=job ? ({queued:'已排队，等待对应服务器采集器。',running:'正在扫描，旧结果仍可查看。',complete:job.scan_status==='limited'?'本次达到扫描上限，可进入子目录继续补扫。':job.scan_status==='partial'?'本次有目录未能完整读取，请查看各项扫描状态。':'本次任务已完成。',failed:job.message,interrupted:job.message||'任务已中断，请重新补扫。'}[job.status]||job.status) : (view.worker.available?'点击补扫后在后台读取目录元数据。':'采集器暂未上线，当前展示已保存结果。');
+    const source=view.source==='team_progress'?'复用团队进度概要':limit && mode!=='directories'?'历史快照时间':'目录汇总时间';
+    const files=limit && !rel && Number.isSafeInteger(view.counts?.files) ? ` · 已统计 ${view.counts.files.toLocaleString('zh-CN')} 个文件` : '';
+    $('storage-observed').textContent=`${source}：${date(view.observed_at)}${view.stale?' · 已过 24 小时或尚未扫描':''}${files}`;
+    const job=currentJob(), running=job && ['queued','running'].includes(job.status);
+    $('storage-job').textContent=job ? ({queued:'已排队，等待对应服务器采集器。',running:'正在扫描，旧结果仍可查看。',complete:job.scan_status==='limited'?'上次统计未完成，请重新统计。':job.scan_status==='partial'?'本次有目录未能完整读取，请查看各项扫描状态。':'本次任务已完成。',failed:job.message,interrupted:job.message||'任务已中断，请重新统计。'}[job.status]||job.status) : (view.worker.available?'可在后台重新统计目录容量。':'采集器暂未上线，当前展示已保存结果。');
     $('storage-scan').disabled=!view.scan_enabled || !view.worker.available || !!running || c.status==='mount_boundary';
-    $('storage-scan').textContent=running?'扫描中…':c.status==='index_error' && !rel?'重新扫描根目录':'完整扫描此目录';
+    $('storage-scan').textContent=running?'统计中…':limit?'重新统计根目录':c.status==='index_error' && !rel?'重新扫描根目录':'完整扫描此目录';
     if(job?.mode==='full'){
       const p=job.progress||{};
-      if(job.status==='queued') $('storage-job').textContent=p.scanned_entries?`已记录 ${p.scanned_entries.toLocaleString()} 个条目，检查点已保存，等待自动续扫。`:'等待完整扫描，服务器将自动处理。';
+      if(job.status==='queued') $('storage-job').textContent=p.scanned_entries?`已记录 ${p.scanned_entries.toLocaleString()} 个条目，检查点已保存，等待自动续扫。`:limit?'根目录已排队，服务器将自动统计。':'等待完整扫描，服务器将自动处理。';
       if(job.status==='running') $('storage-job').textContent=`${({scanning:'正在遍历目录',aggregating:'正在计算容量',indexing:'正在建立查询索引',publishing:'正在发布完整结果'})[p.phase]||'准备扫描'} · 已记录 ${(p.scanned_entries||0).toLocaleString()} 个条目${p.pending_directories!=null?' · '+p.pending_directories+' 个目录待展开':''}`;
-      if(job.status==='complete') $('storage-job').textContent=job.scan_status==='complete'?'完整扫描已完成。':'遍历已结束，容量仅为已知下限。'+issueSummary(job.counts);
+      if(job.status==='complete') $('storage-job').textContent=job.scan_status==='complete'?'容量统计已完成。':'遍历已结束，容量仅为已知下限。'+issueSummary(job.counts);
       if(job.status==='failed') $('storage-job').textContent=`扫描未完成：${labels[job.scan_status]||job.message}`;
     }
     if(!running) {
@@ -266,7 +294,8 @@
       if(issue==='mount_unavailable') $('storage-job').textContent='挂载不可用，恢复后请重新扫描。'+(view.observed_at?'下方保留上次结果。':'');
     }
     renderEntries(cold,c);
-    $('storage-page-info').textContent=`已记录 ${view.total} 项 · ${page} / ${Math.max(1,Math.ceil(view.total/100))} 页${c.listing_complete?'':' · 此层清单可能不完整'}`;
+    const count=limit ? `第 ${depth(rel)+1} 层 · ${view.total} 个文件夹` : `已记录 ${view.total} 项`;
+    $('storage-page-info').textContent=`${count} · ${page} / ${Math.max(1,Math.ceil(view.total/100))} 页${c.listing_complete?'':' · 此层清单可能不完整'}`;
     $('storage-prev').disabled=page<=1; $('storage-next').disabled=page*100>=view.total;
   }
   async function openDirectory() {
@@ -301,7 +330,10 @@
     }
     finally {if(id===generation) {document.querySelector('.storage-browser').setAttribute('aria-busy','false');schedule();}}
   }
-  function navigate(path) {clearTimeout(searchTimer);rel=path;page=1;$('storage-file-search').value='';openDirectory();}
+  function navigate(path) {
+    if(maxDepth() && depth(path)>=maxDepth()) return;
+    clearTimeout(searchTimer);rel=path;page=1;$('storage-file-search').value='';openDirectory();
+  }
   $('server-compute-tab').onclick=()=>tabs(false); $('server-storage-tab').onclick=()=>tabs(true);
   $('storage-refresh').onclick=refresh; $('storage-node').onchange=filterRoots; $('storage-root-search').oninput=filterRoots;
   $('storage-root-list').onclick=e=>{const b=e.target.closest('[data-root]');if(b){chosen=b.dataset.root;renderRoots();navigate('');}};
@@ -312,19 +344,19 @@
   $('storage-prev').onclick=()=>{page--;openDirectory();}; $('storage-next').onclick=()=>{page++;openDirectory();};
   $('storage-copy').onclick=async()=>{try{await navigator.clipboard.writeText(view.root.path+(rel?'/'+rel:''));$('storage-copy').textContent='已复制';setTimeout(()=>$('storage-copy').textContent='复制路径',1500);}catch{$('storage-job').textContent='请选中上方完整路径复制。';}};
   $('storage-scan').onclick=async e=>{
-    const button=e.currentTarget, root=chosen, relative=rel;
+    const button=e.currentTarget, root=chosen, requestedFrom=rel, relative=maxDepth()?'':rel;
     button.disabled=true;
     try {
       const job=await api('/api/platform/storage/scan',{method:'POST',headers:{'Content-Type':'application/json','X-Storage-Request':'scan'},body:JSON.stringify({root,relative})});
-      if(root!==chosen || relative!==rel) return;
+      if(root!==chosen || requestedFrom!==rel) return;
       if(!relative) {
-        const item=tree.roots.find(r=>r.id===root);
+        const item=rootRecord();
         if(item) item.job=job;
         renderRoots();
       }
       await openDirectory();
     } catch(error) {
-      if(root!==chosen || relative!==rel) return;
+      if(root!==chosen || requestedFrom!==rel) return;
       if(error.clear) return clearResults(error.message,error.auth);
       $('storage-job').textContent=error.message;
       button.disabled=false;

@@ -169,8 +169,8 @@
         </details>
         <div class="platform-related"><a href="/docs/compute-guide.html">如何登录与选择机器<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/progress/#daily">记录本次研究进度<svg class="icon"><use href="#i-arrow"/></svg></a><a href="/docs/progress-guide.html">科研进度使用说明<svg class="icon"><use href="#i-book"/></svg></a></div>
         </div>
-        <section id="storage-panel" class="storage-panel" aria-labelledby="storage-title" hidden>
-          <header class="storage-heading"><div><h3 id="storage-title">文件存在哪里，空间用在哪里</h3><p>复用项目目录登记，完整扫描文件明细与空间占用。</p></div><button type="button" class="button button-secondary" id="storage-refresh">刷新结果</button></header>
+        <section id="storage-panel" class="storage-panel" aria-labelledby="storage-tree-title" hidden>
+          <header class="storage-heading"><div><h3 id="storage-tree-title">文件夹与空间占用</h3><p id="storage-intro">按存储位置查看已登记目录的容量。</p></div><button type="button" class="button button-secondary" id="storage-refresh">刷新结果</button></header>
           <section class="storage-capacity" aria-label="磁盘容量"><div class="storage-capacity-heading"><h4>磁盘容量</h4><p>已用与可用空间 · 读取服务器快照</p></div><div id="storage-disks" class="storage-disks"></div><p id="storage-capacity-status" class="storage-small" role="status">正在读取容量…</p></section>
           <p class="storage-notice" id="storage-coverage" role="status">正在读取目录清单…</p>
           <div class="storage-layout">
@@ -197,7 +197,7 @@
                 <p id="storage-full-path" class="storage-full-path"></p>
                 <div id="storage-metrics" class="storage-metrics"></div>
                 <p id="storage-restricted" class="storage-small" hidden></p>
-                <div class="storage-directory-tools"><div><p id="storage-observed"></p><p id="storage-job" role="status"></p></div><button id="storage-scan" type="button" class="button button-primary">完整扫描此目录</button></div>
+                <div class="storage-directory-tools"><div><p id="storage-observed"></p><p id="storage-job" role="status"></p></div><button id="storage-scan" type="button" class="button button-primary">重新统计</button></div>
                 <div class="storage-file-tools">
                   <label class="sr-only" for="storage-file-search">筛选当前层名称</label>
                   <input id="storage-file-search" type="search" placeholder="筛选当前层文件名" maxlength="200">
@@ -211,7 +211,7 @@
                 </div>
                 <div class="storage-table-wrap"><table class="storage-table"><thead><tr><th>名称</th><th>实际占用</th><th>文件大小</th><th>修改时间 / 所有者</th><th>扫描状态</th></tr></thead><tbody id="storage-entries"></tbody></table></div>
                 <div class="storage-pagination"><span id="storage-page-info"></span><div><button type="button" id="storage-prev">上一页</button><button type="button" id="storage-next">下一页</button></div></div>
-                <p class="storage-small">完整扫描会自动处理整个目录；存在读取异常时，容量只包含可读取的部分。文件大小与实际占用可能因稀疏文件、硬链接而不同。补扫子目录不会改写父目录旧的汇总值，请留意各自的更新时间。</p>
+                <p class="storage-small" id="storage-guidance">未完整读取时，容量仅为已知下限。稀疏文件和硬链接可能导致逻辑大小与实际占用不同。</p>
               </div>
             </div>
           </div>

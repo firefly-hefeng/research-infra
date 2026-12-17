@@ -167,13 +167,18 @@ def seed_rows(root):
     return [base, *children]
 
 
-def saved(state, root, rel):
+def saved(state, root, rel, heads=None):
     """Closest explicit subtree snapshot wins; ancestors keep their original totals."""
+    if heads is None:
+        heads = read(Path(state) / 'heads' / (root['id'] + '.json'), {})
+    # A directory-only generation is an atomic root view. Never re-open
+    # an older detailed subtree when its parent has switched formats.
+    if heads.get('', {}).get('index_mode') == 'directories':
+        rel = ''
     candidates = [rel]
     while candidates[-1]:
         parent = str(PurePosixPath(candidates[-1]).parent)
         candidates.append('' if parent == '.' else parent)
-    heads = read(Path(state) / 'heads' / (root['id'] + '.json'), {})
     for scope in candidates:
         if scope not in heads:
             continue
@@ -196,11 +201,24 @@ def sort_spec(sort):
     return SORT_FIELDS[field], sort == 'name_desc' or (field != 'name' and not sort.endswith('_asc'))
 
 
+def directory_depth(config):
+    return 3 if config.get('directory_depth') == 3 else None
+
+
+def restricted_count(record, totals):
+    if record.get('index_mode') == 'directories':
+        return record.get('counts', {}).get('restricted', 0)
+    return len(totals)
+
+
 def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
     root = root_for(config, root_id)
     if root is None:
         raise ValueError('目录未登记')
     rel = relative(rel)
+    depth = directory_depth(config)
+    if depth and len(PurePosixPath(rel).parts) >= depth:
+        raise ValueError('第三层仅展示目录容量')
     if not 1 <= page <= 100000 or len(q) > 200:
         raise ValueError('分页或筛选参数无效')
     cold = root.get('storage_tier') == 'cold'
@@ -209,20 +227,29 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
     field, descending = sort_spec(sort)
     from storage_tree_full import page as full_page, totals_for
     heads = read(Path(state)/'heads'/(root['id']+'.json'),{})
-    registry = read(Path(state)/'restricted-totals.json',{}) if root.get('shared') else {}
-    totals = totals_for(state, root, heads.get('',{}), registry)
+    head = heads.get('', {})
+    registry = (read(Path(state)/'restricted-totals.json',{})
+                if root.get('shared') and head.get('index_mode') != 'directories' else {})
+    totals = totals_for(state, root, head, registry)
     if any(rel == k or rel.startswith(k+'/') for k in totals):
         raise ValueError('受限目录仅提供总量')
-    root = dict(root, restricted_count=len(totals))
-    record = saved(state, root, rel)
+    root = dict(root, restricted_count=restricted_count(head, totals), index_mode=head.get('index_mode'))
+    record = saved(state, root, rel, heads)
+    mode = record.get('index_mode')
+    if mode == 'directories':
+        heads = {}
+    job = job_status(state, root, '' if depth else rel)
     if record.get('database'):
         overrides = {k:dict(h['current'], observed_at=h['observed_at']) for k,h in heads.items()
                      if k and k.rpartition('/')[0] == rel and h['observed_at'] >= record['observed_at']}
         if record.get('scope'):
             totals = totals_for(state, root, record, registry)
+            if any(rel == k or rel.startswith(k+'/') for k in totals):
+                raise ValueError('受限目录仅提供总量')
         overrides.update((k,v) for k,v in totals.items() if k.rpartition('/')[0] == rel)
         try:
-            current, children, total = full_page(state, record, rel, page, sort, q, overrides)
+            current, children, total = full_page(state, record, rel, page, sort, q, overrides,
+                                                  directories_only=bool(depth))
         except (sqlite3.Error, OSError):
             if rel:
                 raise
@@ -236,9 +263,17 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
         return dict(root={k:v for k,v in root.items() if k!='seed'},relative=rel,current=current,
                     observed_at=record['observed_at'],stale=not fresh(record['observed_at']),source=record['source'],
                     scan_status=record['status'],total=total,page=page,page_size=100,items=children,
-                    job=job_status(state,root,rel),worker=worker_status(state,root['node']),
+                    directory_depth=depth,index_mode=mode,job=job,worker=worker_status(state,root['node']),
                     scan_enabled=config.get('enabled',False),counts=record['counts'])
     rows = record['tree']
+    if depth or mode == 'directories':
+        rows = [row for row in rows if row['kind'] == 'directory']
+        for row in rows:
+            if row['status'] == 'restricted_total':
+                if rel == row['relative'] or rel.startswith(row['relative'] + '/'):
+                    raise ValueError('受限目录仅提供总量')
+                if mode == 'directories':
+                    row.update(included_in_parent=True, listing_complete=False, uid=None)
     # An unvisited directory's own inode blocks are not its content size.
     # Normalize existing snapshots as well, without rewriting their totals.
     for row in rows:
@@ -248,7 +283,6 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
     if current is None or current['kind'] != 'directory':
         raise ValueError('只能打开清单中已有的目录')
     children = [dict(r) for r in rows if r['relative'] != rel and (str(PurePosixPath(r['relative']).parent) if '/' in r['relative'] else '') == rel]
-    heads = read(Path(state) / 'heads' / (root['id'] + '.json'), {})
     for row in children:
         if row['kind'] == 'directory':
             override = heads.get(row['relative'])
@@ -257,6 +291,9 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
                 row['observed_at'] = override['observed_at']
     if q:
         children = [r for r in children if q.casefold() in r['name'].casefold()]
+    if cold and (depth or mode == 'directories'):
+        for item in [current, *children]:
+            item['disk_bytes'] = None
     if field == 'name':
         children.sort(key=lambda row: (row['name'].casefold(), row['name']), reverse=descending)
     else:
@@ -267,7 +304,7 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
     return dict(root={k: v for k, v in root.items() if k != 'seed'}, relative=rel,
                 current=current, observed_at=record.get('observed_at'), stale=not fresh(record.get('observed_at')),
                 source=record['source'], scan_status=record['status'], total=len(children), page=page, page_size=100,
-                items=children[(page-1)*100:page*100], job=job_status(state, root, rel),
+                items=children[(page-1)*100:page*100], job=job, directory_depth=depth, index_mode=mode,
                 worker=worker_status(state, root['node']), scan_enabled=config.get('enabled', False))
 
 
@@ -275,12 +312,14 @@ def index(state):
     from storage_tree_full import totals_for
     config = settings(state)
     items = []
-    registry = read(Path(state)/'restricted-totals.json',{}) if state else {}
+    registry = None
     summary = dict(total=len(config.get('roots',[])),queued=0,running=0,complete=0,issues=0,not_started=0)
     for root in config.get('roots', []):
         record = read(Path(state) / 'heads' / (root['id'] + '.json'), {}).get('', {})
         current = record.get('current') or seed_rows(root)[0]
-        totals = totals_for(state, root, record, registry)
+        if registry is None and root.get('shared') and record.get('index_mode') != 'directories':
+            registry = read(Path(state)/'restricted-totals.json', {})
+        totals = totals_for(state, root, record, registry or {})
         when = record.get('observed_at') or root.get('seed', {}).get('observed_at')
         job = job_status(state,root,'') if state else None
         if job and job.get('mode')=='full':
@@ -289,10 +328,11 @@ def index(state):
         else:
             summary['not_started'] += 1
         items.append(dict({k:v for k,v in root.items() if k != 'seed'}, status=current.get('status', 'unscanned'),
-                          restricted_count=len(totals),
+                          restricted_count=restricted_count(record, totals), index_mode=record.get('index_mode'),
                           disk_bytes=None if root.get('storage_tier') == 'cold' else current.get('disk_bytes'),
                           logical_bytes=current.get('logical_bytes'), observed_at=when, stale=not fresh(when),job=job))
     return dict(configured=bool(config), enabled=config.get('enabled', False), roots=items,
+                directory_depth=directory_depth(config),
                 workers={r['node']:worker_status(state, r['node']) for r in items}, demo=config.get('demo', False),scan_summary=summary,
                 coverage=('仅扫描已登记的成员目录、共享数据与模型及冷存储公开目录。'
                           if config.get('scope_policy') == 'members-and-key-directories-v1' else '仅覆盖已登记目录；') +
@@ -307,14 +347,26 @@ def enqueue(state, root_id, rel):
     if not root:
         raise ValueError('目录未登记')
     rel = relative(rel)
-    if rel and directory(state, config, root_id, rel)['current']['status'] == 'mount_boundary':
-        raise ValueError('跨挂载目录需要负责人单独登记')
+    if rel:
+        try:
+            status = directory(state, config, root_id, rel)['current']['status']
+        except sqlite3.Error as exc:
+            raise ValueError('无法验证该目录，请从登记根重新扫描') from exc
+        if status == 'mount_boundary':
+            raise ValueError('跨挂载目录需要负责人单独登记')
+        if directory_depth(config):
+            if status in ('restricted_total', 'unreadable'):
+                raise ValueError('受限目录无法补扫')
+            # Validate the requested child first. All callers then share one
+            # root job, so a subtree refresh cannot reset the depth boundary.
+            rel = ''
     if not worker_status(state,root['node'])['available']:
         raise ValueError('对应服务器的采集器离线，已有结果仍可查看')
     with lock(Path(state) / 'queue.lock'):
         # The administrator may narrow scope while an HTTP request is waiting.
         latest = settings(state)
-        if not latest.get('enabled') or not root_for(latest, root_id):
+        if (not latest.get('enabled') or not root_for(latest, root_id)
+                or directory_depth(latest) != directory_depth(config)):
             raise ValueError('扫描范围已变更，请刷新目录')
         existing = job_status(state, root, rel)
         if existing and (existing['status'] in ('queued', 'running') or fresh(existing.get('updated_at'), 60)):

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import sqlite3
 import threading
@@ -13,7 +14,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storage_tree import (digest, directory, fresh, import_roots, lock, read, relative,
                           root_for, scope_key, settings, snapshot_path, stamp, write,
-                          member_roots, project_labels)
+                          member_roots, project_labels, directory_depth)
 
 
 @contextmanager
@@ -39,7 +40,20 @@ def worker_heartbeat(state, node, *, interval=45):
         thread.join()
 
 
-def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, full_helpers=None, slice_seconds=None):
+def _summary(database, root, generation, notify):
+    """Reject malformed helper responses before the immutable publication step."""
+    try:
+        from tools.storage_tree_summary import scan_directories
+        result = scan_directories(database, root, generation, notify)
+        if result['status'] in ('complete', 'partial') and (
+                result.get('index_mode') != 'directories' or result['current']['relative'] != ''):
+            raise ValueError('拒绝发布非根目录汇总')
+        return result
+    except (ImportError, RuntimeError, IndexError, TypeError) as exc:
+        raise ValueError('目录统计服务不可用或响应不完整') from exc
+
+
+def run_once(state, node, measure=None, *, limit=20000, seconds=40, work_dir=None, full_helpers=None, slice_seconds=None):
     state = Path(state)
     config = settings(state)
     if not config or node not in {r['node'] for r in config['roots']}:
@@ -48,6 +62,12 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
     if not config.get('enabled'):
         return None
     with lock(state / ('worker-' + digest(node) + '.lock'), nonblocking=True), worker_heartbeat(state, node):
+        # Scope changes acquire this same lock. Do not use the configuration
+        # read before it was acquired to select a more detailed collector.
+        config = settings(state)
+        if not config.get('enabled'):
+            return None
+        directories = directory_depth(config) == 3
         # Holding the node lock proves that no previous worker is still active.
         # Keep its checkpoint, but show it as waiting while other roots get a turn.
         for path in (state / 'jobs').glob('*.json'):
@@ -60,28 +80,36 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
             if job.get('node') != node or job['status'] not in ('queued', 'running'):
                 continue
             full = job.get('mode') == 'full'
-            if not full and (job['status'] == 'running' or not fresh(job.get('updated_at'), 300)):
+            if not directories and not full and (job['status'] == 'running' or not fresh(job.get('updated_at'), 300)):
                 job.update(status='interrupted', updated_at=stamp(), message='上次任务中断或等待超时，请重新提交')
                 write(path, job)
                 continue
-            root = root_for(config, job['root_id'])
             try:
+                root = root_for(config, job['root_id'])
                 rel = relative(job['relative'])
                 if not root or root['node'] != node or root['path'] != job.get('registered_path') or job['id'] != scope_key(root, rel) or path.name != job['id'] + '.json':
                     raise ValueError('目录登记已变更')
+                if directories:
+                    generation = job.get('generation')
+                    if (not full or rel or not isinstance(generation, str)
+                            or not re.fullmatch(r'[0-9a-f]{32}', generation)):
+                        raise ValueError('三层扫描仅接受已登记的完整根任务')
                 if rel and directory(state, config, root['id'], rel)['current']['status'] == 'mount_boundary':
                     raise ValueError('跨挂载目录需单独登记')
                 job.update(status='running', updated_at=stamp())
                 write(path, job)
                 if full:
-                    if work_dir is None or full_helpers is None:
+                    if work_dir is None or (not directories and full_helpers is None):
                         raise ValueError('完整扫描需配置本机检查点目录')
                     from storage_tree_full import scan, publish
                     database = Path(work_dir) / (job['id']+'-'+digest(job['generation'])+'.sqlite3')
                     def notify(value):
                         job.update(progress=value,updated_at=stamp())
                         write(path,job)
-                    result = scan(database,root,rel,job['generation'],full_helpers,notify,yield_seconds=slice_seconds)
+                    if directories:
+                        result = _summary(database, root, generation, notify)
+                    else:
+                        result = scan(database,root,rel,job['generation'],full_helpers,notify,yield_seconds=slice_seconds)
                     if result['status']=='running':
                         job.update(status='queued',message='检查点已保存，将自动继续完整扫描')
                     elif result['status'] in ('complete','partial'):
@@ -90,6 +118,8 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
                     else:
                         job.update(status='failed',scan_status=result['status'],message='目录不可扫描；已记录原因并保留旧结果')
                 else:
+                    if measure is None:
+                        raise ValueError('未配置旧版概要采集器')
                     result = measure(dict(root, path=str(Path(root['path']) / rel)), [], limit, tree=True, seconds=seconds)
                 if full:
                     pass
@@ -235,7 +265,7 @@ def main():
     batch.add_argument('--if-idle', action='store_true', help='Skip the entire new round if any scan is queued or running')
     worker = commands.add_parser('once')
     worker.add_argument('--node', required=True)
-    worker.add_argument('--progress-code', type=Path, required=True, help='Trusted directory containing research_weekly/')
+    worker.add_argument('--progress-code', type=Path, help='Trusted directory containing research_weekly/ for legacy scans')
     worker.add_argument('--entry-limit', type=int, default=20000)
     worker.add_argument('--seconds', type=int, default=40)
     worker.add_argument('--work-dir',type=Path,help='Node-local private checkpoint directory; never use NFS for active SQLite')
@@ -274,12 +304,17 @@ def main():
         return
     if not 1 <= args.entry_limit <= 50000 or not 1 <= args.seconds <= 60 or not 1 <= args.slice_seconds <= 3600:
         parser.error('entry-limit must be 1..50000; seconds must be 1..60')
-    sys.path.insert(0, str(args.progress_code.resolve()))
-    from research_weekly.project_storage import measure, entries_at, tree_entry
+    measure = full_helpers = None
+    if directory_depth(settings(args.state)) is None:
+        if args.progress_code is None:
+            parser.error('--progress-code is required for legacy scans')
+        sys.path.insert(0, str(args.progress_code.resolve()))
+        from research_weekly.project_storage import measure, entries_at, tree_entry
+        full_helpers = (entries_at, tree_entry)
     while True:
         try:
             result = run_once(args.state, args.node, measure, limit=args.entry_limit, seconds=args.seconds,
-                              work_dir=args.work_dir,full_helpers=(entries_at,tree_entry),slice_seconds=args.slice_seconds)
+                              work_dir=args.work_dir,full_helpers=full_helpers,slice_seconds=args.slice_seconds)
         except BlockingIOError:
             result = dict(status='busy')
         print(json.dumps(result or dict(status='idle'), ensure_ascii=True),flush=True)
