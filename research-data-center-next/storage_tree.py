@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 from pathlib import Path, PurePosixPath
 import tempfile
 import time
@@ -76,7 +77,7 @@ def root_for(config, root_id):
     return next((r for r in config.get('roots', []) if r['id'] == root_id), None)
 
 
-def member_roots(inventory):
+def member_roots(inventory, cold_paths=()):
     """Explicit member inventory, never discover or recurse through system roots."""
     if set(inventory) != {'101', '47'}:
         raise ValueError('成员清册必须分别列出 101 和 47')
@@ -97,6 +98,23 @@ def member_roots(inventory):
         path = '/data/share/' + name
         key = digest('101:' + path)
         result[key] = dict(id=key,node='101',path=path,shared=True,aliases=['101','47'],projects=[],category=name)
+    # The cold mount can contain operational backups too. Never enumerate it to
+    # discover new roots, even when it is accessible to the collector.
+    members = set(inventory['101']) | set(inventory['47'])
+    cold_base = '/data/share_cold/'
+    allowed = {cold_base + 'public/' + m: 'member_cold' for m in members}
+    allowed.update({cold_base + name: name for name in ('datasets','models')})
+    for path in cold_paths:
+        if not isinstance(path, str):
+            raise ValueError('冷存储清册格式无效')
+        category = allowed.get(path)
+        if re.fullmatch(r'/data/share_cold/public/rmp/(?:library|storage-relief)-[0-9]{8}(?:-v[0-9]+)?', path):
+            category = 'archive'
+        key = digest('101:' + path)
+        if not category or key in result:
+            raise ValueError('冷存储入口未获准或重复')
+        result[key] = dict(id=key, node='101', path=path, shared=True, storage_tier='cold',
+                           aliases=['101','47'], projects=[], category=category)
     return sorted(result.values(), key=lambda r:(r['category'] not in ('datasets','models'),r['node'],r['path']))
 
 
@@ -168,22 +186,53 @@ def saved(state, root, rel):
                 status=root.get('seed', {}).get('status', 'unscanned'), tree=seed_rows(root))
 
 
+SORT_FIELDS = {'size': 'disk_bytes', 'file_size': 'logical_bytes', 'modified': 'mtime_ns', 'name': 'name'}
+
+
+def sort_spec(sort):
+    if sort not in ('size', 'size_asc', 'file_size', 'file_size_asc', 'modified', 'modified_asc', 'name', 'name_desc'):
+        raise ValueError('排序参数无效')
+    field = sort.removesuffix('_asc').removesuffix('_desc')
+    return SORT_FIELDS[field], sort == 'name_desc' or (field != 'name' and not sort.endswith('_asc'))
+
+
 def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
     root = root_for(config, root_id)
     if root is None:
         raise ValueError('目录未登记')
     rel = relative(rel)
-    if not 1 <= page <= 100000 or sort not in ('size', 'file_size', 'name', 'modified') or len(q) > 200:
+    if not 1 <= page <= 100000 or len(q) > 200:
         raise ValueError('分页或筛选参数无效')
+    cold = root.get('storage_tier') == 'cold'
+    if cold and sort in ('size', 'size_asc'):
+        sort = 'file_' + sort
+    field, descending = sort_spec(sort)
+    from storage_tree_full import page as full_page, totals_for
+    heads = read(Path(state)/'heads'/(root['id']+'.json'),{})
+    registry = read(Path(state)/'restricted-totals.json',{}) if root.get('shared') else {}
+    totals = totals_for(state, root, heads.get('',{}), registry)
+    if any(rel == k or rel.startswith(k+'/') for k in totals):
+        raise ValueError('受限目录仅提供总量')
+    root = dict(root, restricted_count=len(totals))
     record = saved(state, root, rel)
     if record.get('database'):
-        from storage_tree_full import page as full_page
-        current, children, total = full_page(state, record, rel, page, sort, q)
-        heads = read(Path(state)/'heads'/(root['id']+'.json'),{})
-        for child in children:
-            override = heads.get(child['relative'])
-            if override and override['observed_at'] >= record['observed_at']:
-                child.update(override['current'],observed_at=override['observed_at'])
+        overrides = {k:dict(h['current'], observed_at=h['observed_at']) for k,h in heads.items()
+                     if k and k.rpartition('/')[0] == rel and h['observed_at'] >= record['observed_at']}
+        if record.get('scope'):
+            totals = totals_for(state, root, record, registry)
+        overrides.update((k,v) for k,v in totals.items() if k.rpartition('/')[0] == rel)
+        try:
+            current, children, total = full_page(state, record, rel, page, sort, q, overrides)
+        except (sqlite3.Error, OSError):
+            if rel:
+                raise
+            # A missing SQLite file must not make the registered root impossible to repair.
+            current = dict(record['current'], status='index_error', listing_complete=False)
+            children, total = [], 0
+            record = dict(record, status='index_error')
+        if cold:
+            for row in [current, *children]:
+                row['disk_bytes'] = None
         return dict(root={k:v for k,v in root.items() if k!='seed'},relative=rel,current=current,
                     observed_at=record['observed_at'],stale=not fresh(record['observed_at']),source=record['source'],
                     scan_status=record['status'],total=total,page=page,page_size=100,items=children,
@@ -208,12 +257,13 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
                 row['observed_at'] = override['observed_at']
     if q:
         children = [r for r in children if q.casefold() in r['name'].casefold()]
-    field = {'size': 'disk_bytes', 'file_size': 'logical_bytes', 'modified': 'mtime_ns'}.get(sort)
-    def order(row):
-        if sort == 'name': return (row['kind'] != 'directory', row['name'].casefold(), row['name'])
-        value = row.get('file_bytes', row.get(field)) if sort == 'file_size' else row.get(field)
-        return (value is None, -(value or 0), row['name'].casefold(), row['name'])
-    children.sort(key=order)
+    if field == 'name':
+        children.sort(key=lambda row: (row['name'].casefold(), row['name']), reverse=descending)
+    else:
+        def order(row):
+            value = row.get('file_bytes', row.get(field)) if field == 'logical_bytes' else row.get(field)
+            return (value is None, (-1 if descending else 1) * (value or 0), row['name'].casefold(), row['name'])
+        children.sort(key=order)
     return dict(root={k: v for k, v in root.items() if k != 'seed'}, relative=rel,
                 current=current, observed_at=record.get('observed_at'), stale=not fresh(record.get('observed_at')),
                 source=record['source'], scan_status=record['status'], total=len(children), page=page, page_size=100,
@@ -222,12 +272,15 @@ def directory(state, config, root_id, rel='', page=1, sort='size', q=''):
 
 
 def index(state):
+    from storage_tree_full import totals_for
     config = settings(state)
     items = []
+    registry = read(Path(state)/'restricted-totals.json',{}) if state else {}
     summary = dict(total=len(config.get('roots',[])),queued=0,running=0,complete=0,issues=0,not_started=0)
     for root in config.get('roots', []):
         record = read(Path(state) / 'heads' / (root['id'] + '.json'), {}).get('', {})
         current = record.get('current') or seed_rows(root)[0]
+        totals = totals_for(state, root, record, registry)
         when = record.get('observed_at') or root.get('seed', {}).get('observed_at')
         job = job_status(state,root,'') if state else None
         if job and job.get('mode')=='full':
@@ -236,10 +289,12 @@ def index(state):
         else:
             summary['not_started'] += 1
         items.append(dict({k:v for k,v in root.items() if k != 'seed'}, status=current.get('status', 'unscanned'),
-                          disk_bytes=current.get('disk_bytes'), observed_at=when, stale=not fresh(when),job=job))
+                          restricted_count=len(totals),
+                          disk_bytes=None if root.get('storage_tier') == 'cold' else current.get('disk_bytes'),
+                          logical_bytes=current.get('logical_bytes'), observed_at=when, stale=not fresh(when),job=job))
     return dict(configured=bool(config), enabled=config.get('enabled', False), roots=items,
                 workers={r['node']:worker_status(state, r['node']) for r in items}, demo=config.get('demo', False),scan_summary=summary,
-                coverage=('仅扫描成员工作目录、成员共享目录及 datasets、models；Bench 由独立浅层目录提供，旧 incoming 与系统目录退出扫描。'
+                coverage=('仅扫描已登记的成员目录、共享数据与模型及冷存储公开目录。'
                           if config.get('scope_policy') == 'members-and-key-directories-v1' else '仅覆盖已登记目录；') +
                          '软链接目标和跨挂载目录未扫描。共享盘只扫一次；容量不能跨重叠范围相加。')
 
@@ -248,11 +303,13 @@ def enqueue(state, root_id, rel):
     config = settings(state)
     if not state or not config.get('enabled'):
         raise ValueError('补扫未启用，请先配置节点采集器')
-    view = directory(state, config, root_id, rel)
-    if view['current']['status'] == 'mount_boundary':
-        raise ValueError('跨挂载目录需要负责人单独登记')
     root = root_for(config, root_id)
-    if not view['worker']['available']:
+    if not root:
+        raise ValueError('目录未登记')
+    rel = relative(rel)
+    if rel and directory(state, config, root_id, rel)['current']['status'] == 'mount_boundary':
+        raise ValueError('跨挂载目录需要负责人单独登记')
+    if not worker_status(state,root['node'])['available']:
         raise ValueError('对应服务器的采集器离线，已有结果仍可查看')
     with lock(Path(state) / 'queue.lock'):
         # The administrator may narrow scope while an HTTP request is waiting.

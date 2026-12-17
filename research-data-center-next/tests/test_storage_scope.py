@@ -1,11 +1,49 @@
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
 import storage_tree as tree
-from tools.storage_tree_worker import configure_scope,queue_all
+from tools.storage_tree_worker import configure_scope,queue_all,import_totals
 
 
 class ScopeTests(unittest.TestCase):
+    def test_only_complete_approved_aggregate_batch_can_be_imported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state=Path(directory)
+            roots=tree.member_roots({'101':['alice'],'47':['bob']})
+            tree.write(state/'settings.json',dict(enabled=True,scan_mode='full',roots=roots))
+            inventory=[dict(root='/data/share/datasets',relative='locked',device=1,inode=20,uid=4,mode=448)]
+            row=dict(id=hashlib.sha256(b'/data/share/datasets/locked').hexdigest(),status='complete',
+                     observed_at=tree.stamp(),disk_bytes=4096,logical_bytes=3)
+            target=state/'restricted-totals.json'
+            self.assertEqual(import_totals(state,inventory,[row])['measured'],1)
+            self.assertFalse(target.exists())
+            import_totals(state,inventory,[row],apply=True)
+            initial=target.read_bytes()
+            for bad in ([],[row,row],[dict(row,disk_bytes=-1)],[dict(row,status='unavailable')]):
+                with self.assertRaises(ValueError):
+                    import_totals(state,inventory,bad,apply=True)
+                self.assertEqual(initial,target.read_bytes())
+
+    def test_only_explicit_cold_member_or_public_library_once(self):
+        members = {'101':['alice'], '47':['bob']}
+        base = '/data/share_cold/'
+        paths = [base+'public/bob', base+'public/rmp/library-20261130', base+'datasets', base+'models']
+        roots = tree.member_roots(members, paths)
+        cold = [r for r in roots if r.get('storage_tier') == 'cold']
+        self.assertCountEqual([r['path'] for r in cold], paths)
+        self.assertTrue(all(r['node']=='101' and r['shared'] for r in cold))
+        self.assertEqual([r for r in roots if r not in cold], tree.member_roots(members))
+        for bad in ('', 'public/rmp', 'public/root', 'public/missing', 'public/bob/..', 'bench',
+                    'public/rmp/doctor-20261217', 'public/rmp/library-20261130/../secret'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                tree.member_roots(members, [base + bad])
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            tree.write(state/'settings.json',dict(enabled=True,scan_mode='full',roots=roots))
+            self.assertEqual(configure_scope(state,members)['removed'],[])
+            self.assertEqual(len(configure_scope(state,members,cold_paths=[])['removed']),4)
+
     def test_only_member_and_key_roots_no_nested_or_system(self):
         roots=tree.member_roots({'101':['alice','bob'],'47':['alice']})
         self.assertEqual(len(roots),7)

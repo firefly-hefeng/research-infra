@@ -1,5 +1,6 @@
 """Node-local stat-only worker. No SSH credentials, data writes or content hashing."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -43,8 +44,7 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
                 rel = relative(job['relative'])
                 if not root or root['node'] != node or root['path'] != job.get('registered_path') or job['id'] != scope_key(root, rel) or path.name != job['id'] + '.json':
                     raise ValueError('目录登记已变更')
-                view = directory(state, config, root['id'], rel)
-                if view['current']['status'] == 'mount_boundary':
+                if rel and directory(state, config, root['id'], rel)['current']['status'] == 'mount_boundary':
                     raise ValueError('跨挂载目录需单独登记')
                 job.update(status='running', updated_at=stamp())
                 write(path, job)
@@ -130,12 +130,16 @@ def queue_all(state, *, if_idle=False):
     return dict(queued=total)
 
 
-def configure_scope(state, inventory, apply=False):
+def configure_scope(state, inventory, apply=False, *, cold_paths=None):
     """Caller stops node workers for apply; old observations remain on disk."""
     state = Path(state)
-    roots = member_roots(inventory)
     with lock(state / 'queue.lock'):
         current = settings(state)
+        if cold_paths is None:
+            cold_paths = [r['path'] for r in current.get('roots', []) if r.get('storage_tier') == 'cold']
+        if not isinstance(cold_paths, list):
+            raise ValueError('冷存储清册必须是路径数组')
+        roots = member_roots(inventory, cold_paths)
         project_labels(roots, current.get('roots', []))
         ids = {r['id'] for r in roots}
         removed = [r for r in current.get('roots', []) if r['id'] not in ids]
@@ -155,14 +159,53 @@ def configure_scope(state, inventory, apply=False):
         return result
 
 
+def import_totals(state, inventory, results, *, apply=False):
+    """Join path-free measurements to a reviewed inventory, as the unprivileged worker."""
+    from tools.storage_tree_totals import validate
+    validate(inventory)
+    with lock(state/'queue.lock'):
+        roots = {r['path']:r for r in settings(state)['roots'] if r.get('shared') and r['node']=='101'}
+        rows = {v['id']:v for v in results}
+        if len(rows) != len(results) or len(rows) != len(inventory) or not rows:
+            raise ValueError('统计回执不全或重复')
+        groups = {}
+        added = 0
+        for item in inventory:
+            root = roots[item['root']]
+            rel = relative(item['relative'])
+            row = rows[hashlib.sha256((root['path']+'/'+rel).encode()).hexdigest()]
+            if row['status'] == 'unavailable':
+                continue
+            if row['status'] != 'complete' or not fresh(row.get('observed_at'), 7*86400):
+                raise ValueError('统计回执失效')
+            logical, disk = row['logical_bytes'], row['disk_bytes']
+            if (type(logical) is not int or not 0 <= logical < 2**63 or
+                    (disk is not None if root.get('storage_tier')=='cold'
+                     else type(disk) is not int or not 0 <= disk < 2**63)):
+                raise ValueError('无效的容量记录')
+            groups.setdefault(root['id'],{})[rel] = dict(device=item['device'], inode=item['inode'],
+                uid=item['uid'], logical_bytes=logical, disk_bytes=disk, observed_at=row['observed_at'])
+            added += 1
+        if not added:
+            raise ValueError('没有可用的统计回执')
+        if apply:
+            write(state/'restricted-totals.json', groups)
+        return dict(applied=apply, measured=added, unavailable=len(rows)-added, roots=len(groups))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', type=Path, required=True)
     commands = parser.add_subparsers(dest='command', required=True)
+    totals = commands.add_parser('import-totals', help='Validate an isolated measurement batch; no elevated permissions')
+    totals.add_argument('--inventory', type=Path, required=True)
+    totals.add_argument('--totals', type=Path, required=True)
+    totals.add_argument('--apply', action='store_true')
     seed = commands.add_parser('import-projects')
     seed.add_argument('--input', type=Path, required=True, help='Saved team-visible /api/team/project-cards response')
     scope = commands.add_parser('configure-scope',help='Plan member/key-directory scope from a reviewed member inventory')
     scope.add_argument('--inventory',type=Path,required=True,help='JSON: {"101":["member"],"47":["member"]}')
+    scope.add_argument('--cold-inventory', type=Path, help='JSON array of approved cold roots; omit to retain existing ones')
     scope.add_argument('--apply',action='store_true',help='Apply after stopping both node collectors; retain old snapshots')
     batch = commands.add_parser('queue-all',help='Queue a complete metadata scan of every registered root')
     batch.add_argument('--if-idle', action='store_true', help='Skip the entire new round if any scan is queued or running')
@@ -175,8 +218,17 @@ def main():
     worker.add_argument('--drain',action='store_true',help='Process queued roots sequentially until this node has no pending jobs')
     worker.add_argument('--slice-seconds',type=int,default=45,help='Yield between directories for fair scheduling; unfinished scans are automatically resumed')
     args = parser.parse_args()
+    if args.command == 'import-totals':
+        try:
+            inventory = read(args.inventory)
+            rows = [json.loads(line) for line in args.totals.read_text(encoding='utf-8').splitlines()]
+            print(json.dumps(import_totals(args.state, inventory, rows, apply=args.apply)))
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
+            parser.error('统计清册或回执无效，未写入')
+        return
     if args.command == 'configure-scope':
-        print(json.dumps(configure_scope(args.state,read(args.inventory),args.apply),ensure_ascii=False))
+        cold_paths = json.loads(args.cold_inventory.read_text(encoding='utf-8')) if args.cold_inventory else None
+        print(json.dumps(configure_scope(args.state,read(args.inventory),args.apply,cold_paths=cold_paths),ensure_ascii=False))
         return
     if args.command == 'import-projects':
         args.state.mkdir(mode=0o700, parents=True, exist_ok=True)

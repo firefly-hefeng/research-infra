@@ -8,6 +8,7 @@ Type=oneshot
 User=rmp
 Group=rmp
 EnvironmentFile=/etc/research-storage-tree.env
+ExecStartPre=-/bin/sh -c 'exec /data/services/miniforge3/bin/python "$RCA_STORAGE_CODE/research-data-center-next/tools/storage_tree_retention.py" --state /data/share/public/rmp/.storage-tree --apply'
 ExecStart=/bin/sh -c 'exec /data/services/miniforge3/bin/python "$RCA_STORAGE_CODE/research-data-center-next/tools/storage_tree_worker.py" --state /data/share/public/rmp/.storage-tree queue-all --if-idle'
 UMask=0077
 NoNewPrivileges=true

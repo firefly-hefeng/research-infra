@@ -2,6 +2,8 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import sqlite3
+from unittest.mock import patch
 import sys
 import tempfile
 import unittest
@@ -9,7 +11,7 @@ import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'research-progress-next'))
 from research_weekly.project_storage import entries_at, tree_entry, measure
 import storage_tree as tree
-from storage_tree_full import scan, publish, connect
+from storage_tree_full import scan, publish, connect, mounted
 from tools.storage_tree_worker import queue_all, run_once
 
 
@@ -74,6 +76,119 @@ class FullStorageTests(unittest.TestCase):
         self.assertEqual(len({row['name'] for row in first + second}), 106)
         self.assertEqual(self.view(sort='file_size')['items'][0]['name'], 'file-104')
 
+    def test_rescanned_child_sorted_before_pagination_at_any_depth(self):
+        folder=self.data/'level'
+        folder.mkdir()
+        (folder/'zz').mkdir()
+        for i in range(101):
+            (folder/f'f-{i:03}').write_bytes(b'x'*(8192+i))
+        self.finish()
+        self.assertEqual(self.view('level',sort='file_size',page=2)['items'][-1]['name'],'zz')
+        (folder/'zz'/'burst').write_bytes(b'b'*65536)
+        tree.enqueue(self.state,self.root['id'],'level/zz')
+        result=run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers)
+        self.assertEqual(result['status'],'complete')
+        for field,order in [('disk_bytes','size'),('logical_bytes','file_size'),('mtime_ns','modified'),('name','name_desc')]:
+            for reverse in [True,False]:
+                sort=order if reverse else 'name' if field=='name' else order+'_asc'
+                rows=sum((self.view('level',sort=sort,page=p)['items'] for p in [1,2]),[])
+                self.assertEqual(len({r['name'] for r in rows}),102)
+                values=[r[field] for r in rows]
+                self.assertEqual(values, sorted(values,reverse=reverse))
+                if field in ('disk_bytes','logical_bytes','name'):
+                    self.assertEqual(rows[0 if reverse else -1]['name'],'zz')
+        self.assertEqual(self.view('level',sort='file_size',q='zz')['items'][0]['logical_bytes'],65536)
+        with self.assertRaises(ValueError):
+            self.view(sort='name DESC')
+
+    def test_missing_and_corrupt_index_can_rebuild_without_reading_old_children(self):
+        (self.data/'child').mkdir()
+        for content in [None,b'corrupt']:
+            self.finish()
+            path=self.state/'snapshots'/tree.saved(self.state,self.root,'')['database']
+            if content is None:
+                path.unlink()
+            else:
+                path.write_bytes(content)
+            self.assertEqual(self.view()['scan_status'],'index_error')
+            with self.assertRaises((sqlite3.Error,ValueError,OSError)):
+                tree.enqueue(self.state,self.root['id'],'child')
+            queue_all(self.state)
+            self.assertEqual(run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers)['status'],'complete')
+            self.assertEqual(self.view()['total'],1)
+
+    def test_mount_guard_rejects_fallback_and_preserves_previous_snapshot(self):
+        mounts=self.base/'mountinfo'
+        mounts.write_text('1 2 8:1 / /data rw - xfs /dev/x rw\n2 3 0:2 / /data/share rw - nfs nas rw\n')
+        self.assertTrue(mounted(Path('/data/users/alice'),mounts))
+        self.assertTrue(mounted(Path('/data/share/datasets'),mounts))
+        self.assertFalse(mounted(Path('/data/share_cold/public/alice'),mounts))
+        mounts.write_text('1 2 0:1 / /data/share_cold ro - fuse.ossfs cold rw\n')
+        self.assertTrue(mounted(Path('/data/share_cold/public/alice'),mounts))
+        self.assertFalse(mounted(Path('/data/share/models'),mounts))
+        self.finish()
+        old=tree.saved(self.state,self.root,'')
+        tree.enqueue(self.state,self.root['id'],'')
+        with patch('storage_tree_full.mounted',side_effect=[True,False]):
+            failed=run_once(self.state,'local',measure,work_dir=self.work,full_helpers=self.helpers)
+        self.assertEqual(failed['scan_status'],'mount_unavailable')
+        self.assertEqual(tree.saved(self.state,self.root,''),old)
+
+    def test_cold_object_sizes_and_error_categories(self):
+        self.root['storage_tier']='cold'
+        tree.write(self.state/'settings.json',dict(enabled=True,scan_mode='full',roots=[self.root]))
+        for name in ['private','missing']:(self.data/name).mkdir()
+        (self.data/'small').write_bytes(b'x')
+        (self.data/'large').write_bytes(b'abc')
+        @contextmanager
+        def restricted(path,identity):
+            if path.name=='private': raise PermissionError(13,'fixture')
+            if path.name=='missing': raise FileNotFoundError(2,'fixture')
+            with entries_at(path,identity) as result: yield result
+        result=scan(self.db,self.root,'','generation',(restricted,tree_entry))
+        self.assertEqual(result['counts']['issue_reasons'],{'permission_denied':1,'disappeared':1})
+        publish(self.state,self.root,'',self.db,'generation',result)
+        self.assertIsNone(tree.index(self.state)['roots'][0]['disk_bytes'])
+        self.assertEqual(self.view()['items'][0]['name'],'large')
+        self.assertEqual(self.view(sort='size_asc')['items'][0]['name'],'small')
+        self.assertTrue(all(r['disk_bytes'] is None for r in self.view()['items']))
+        self.assertEqual(self.view('private')['current']['error_code'],13)
+
+    def test_restricted_metric_is_independent_not_browsable_and_identity_bound(self):
+        self.root['shared']=True
+        tree.write(self.state/'settings.json',dict(enabled=True,scan_mode='full',roots=[self.root]))
+        for name in ('blocked','unknown'):(self.data/name).mkdir()
+        (self.data/'regular').write_bytes(b'abc')
+        @contextmanager
+        def restricted(path,identity):
+            if path.name in ('blocked','unknown'): raise PermissionError(13,'fixture')
+            with entries_at(path,identity) as result: yield result
+        result=scan(self.db,self.root,'','generation',(restricted,tree_entry))
+        publish(self.state,self.root,'',self.db,'generation',result)
+        st=(self.data/'blocked').stat()
+        entry=dict(device=st.st_dev,inode=st.st_ino,uid=st.st_uid,disk_bytes=123456,
+                   logical_bytes=55555,observed_at=tree.stamp())
+        registry={self.root['id']:{'blocked':entry}}
+        def update():tree.write(self.state/'restricted-totals.json',registry)
+        update()
+        for order in ('size','file_size'):
+            rows=self.view(sort=order)['items']
+            self.assertEqual([r['name'] for r in rows],['blocked','regular','unknown'])
+            self.assertEqual(rows[0]['status'],'restricted_total')
+            self.assertIsNone(rows[0]['uid'])
+            self.assertEqual([r['name'] for r in self.view(sort=order+'_asc')['items']],['regular','blocked','unknown'])
+        self.assertEqual(self.view()['current']['logical_bytes'],3)
+        self.assertEqual(tree.index(self.state)['roots'][0]['restricted_count'],1)
+        for path in ('blocked','blocked/secret'):
+            with self.assertRaises(ValueError):self.view(path)
+            with self.assertRaises(ValueError):tree.enqueue(self.state,self.root['id'],path)
+        entry['inode']+=1
+        update()
+        self.assertEqual(self.view()['root']['restricted_count'],0)
+        entry.update(inode=st.st_ino,observed_at='2000-01-01T00:00:00Z')
+        update()
+        self.assertEqual(self.view()['root']['restricted_count'],0)
+
     def test_interrupted_listing_is_retried_without_stale_duplicates(self):
         (self.data/'old').touch()
         def stop(progress): raise RuntimeError('simulate process termination after checkpoint')
@@ -95,7 +210,7 @@ class FullStorageTests(unittest.TestCase):
                 db.execute('UPDATE entries SET status=?,disk_bytes=?,logical_bytes=? WHERE name=?',
                            (status,2**40,2**40,name))
         publish(self.state,self.root,'',self.db,'generation',result)
-        for sort in ('size','file_size'):
+        for sort in ('size','file_size','size_asc','file_size_asc'):
             first=self.view(sort=sort)['items']
             second=self.view(page=2,sort=sort)['items']
             self.assertEqual(len(first),100)

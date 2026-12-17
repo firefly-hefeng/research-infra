@@ -1,5 +1,7 @@
 """Complete, resumable metadata traversal. Mutable SQLite stays on node-local disk."""
 from contextlib import closing
+import errno
+from functools import lru_cache
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -8,7 +10,7 @@ import sqlite3
 import stat
 import time
 
-from storage_tree import digest, read, scope_key, stamp, write
+from storage_tree import digest, fresh, read, scope_key, sort_spec, stamp, write
 
 
 def key(path):
@@ -78,6 +80,20 @@ def progress(db, phase):
                 pending_directories=db.execute('SELECT COUNT(*) FROM entries WHERE pending>0').fetchone()[0])
 
 
+def mounted(base, mountinfo=Path('/proc/self/mountinfo')):
+    """Refuse to scan a fallback directory when an expected volume disappears."""
+    expected = {'/data/share': {'nfs', 'nfs4'}, '/data/share_cold': {'fuse.ossfs', 'fuse.ossfs2'}}
+    if not base.is_relative_to('/data'):
+        return True
+    mount = next((p for p in expected if base.is_relative_to(p)), '/data')
+    try:
+        matches = [line.split(' - ',1)[1].split()[0] for line in mountinfo.read_text(
+            encoding='utf-8', errors='replace').splitlines() if line.split()[4] == mount]
+        return bool(matches) and (mount == '/data' or matches[-1] in expected[mount])
+    except (OSError, IndexError):
+        return False
+
+
 def scan(database, root, scope, identity, helpers, notify=lambda value: None, *, stop_after_directories=None, yield_seconds=None):
     """Finish the entire scope, recovering from the last committed checkpoint.
 
@@ -90,10 +106,14 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
     slice_started = time.monotonic()
     base = Path(root['path'])
     start = base / scope
+    if not mounted(base):
+        return dict(status='mount_unavailable')
     try:
         info = start.lstat()
         if stat.S_ISLNK(info.st_mode) or start.resolve(strict=True) != start:
             return dict(status='link')
+        if scope and info.st_dev != base.lstat().st_dev:
+            return dict(status='mount_boundary')
         if not stat.S_ISDIR(info.st_mode):
             return dict(status='not_directory')
     except OSError as exc:
@@ -137,8 +157,9 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
                             if row['kind'] == 'link':
                                 try:
                                     row['target'] = os.path.normpath(os.path.join(str(current_path),os.readlink(entry.name, dir_fd=directory_fd)))
-                                except OSError:
+                                except OSError as exc:
                                     row['status'] = 'unreadable'
+                                    row['error_code'] = exc.errno
                                     issue = 1
                             elif st.st_dev != info.st_dev:
                                 row.update(status='mount_boundary',disk_bytes=0,logical_bytes=0)
@@ -160,9 +181,11 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
                             db.commit()
                             notify(progress(db,'scanning'))
                             last = time.monotonic()
-            except OSError:
+            except OSError as exc:
                 status = 'unreadable'
                 own_issue = 1
+                db.execute("UPDATE entries SET data=json_set(data,'$.error_code',?) WHERE key=?",
+                           (exc.errno, current['key']))
             db.execute('UPDATE entries SET pending=0,status=?,listing_complete=?,own_issue=? WHERE key=?',
                        (status, int(status=='complete' and listing_ok), own_issue, current['key']))
             done += 1
@@ -176,7 +199,8 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
                 notify(progress(db,'scanning'))
                 return dict(status='running')
         db.commit()
-        notify(progress(db,'aggregating'))
+        aggregation = progress(db,'aggregating')
+        notify(aggregation)
         # Deterministic inode deduplication is performed after complete traversal,
         # so a resumed directory cannot accidentally reserve an absent hardlink.
         db.execute("UPDATE entries SET disk_bytes=own_disk,logical_bytes=own_logical,issue_count=own_issue")
@@ -193,20 +217,36 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
                        (folder['own_disk']+totals[0],folder['own_logical']+totals[1],issues,status,folder['key']))
             if index % 1000 == 0:
                 db.commit()
-                notify(progress(db,'aggregating'))
+                if time.monotonic() - last > 5:
+                    notify(aggregation)
+                    last = time.monotonic()
         db.commit()
         notify(progress(db,'indexing'))
         db.execute("CREATE INDEX IF NOT EXISTS browse_name ON entries(parent,kind,name)")
         db.execute("CREATE INDEX IF NOT EXISTS browse_visible_size ON entries(parent,(status IN ('unreadable','mount_boundary')),disk_bytes DESC,name,key)")
         db.commit()
         row = db.execute('SELECT * FROM entries WHERE key=?',(rootkey,)).fetchone()
+        issues = {reason: n for reason,n in db.execute('''
+          SELECT CASE WHEN status='mount_boundary' THEN 'mount_boundary'
+                 WHEN json_extract(data,'$.error_code') IN (?,?) THEN 'permission_denied'
+                 WHEN json_extract(data,'$.error_code') IN (?,?,?) THEN 'disappeared'
+                 ELSE 'other' END, COUNT(*) FROM entries WHERE own_issue>0 GROUP BY 1''',
+            (errno.EACCES, errno.EPERM, errno.ENOENT, errno.ENOTDIR, errno.ESTALE))}
         counts = dict(entries=db.execute('SELECT COUNT(*)-1 FROM entries').fetchone()[0],
                       files=db.execute("SELECT COUNT(*) FROM entries WHERE kind='file'").fetchone()[0],
                       directories=db.execute("SELECT COUNT(*) FROM entries WHERE kind='directory'").fetchone()[0],
                       links=db.execute("SELECT COUNT(*) FROM entries WHERE kind='link'").fetchone()[0],
-                      errors=db.execute('SELECT COUNT(*) FROM entries WHERE own_issue>0').fetchone()[0])
+                      errors=sum(issues.values()), issue_reasons=issues)
         result = dict(status='partial' if counts['errors'] else 'complete', current=public_row(row), counts=counts,
                       started_at=db.execute("SELECT value FROM meta WHERE key='started_at'").fetchone()[0], observed_at=stamp())
+        if not mounted(base):
+            return dict(status='mount_unavailable')
+        try:
+            final = start.lstat()
+            if not os.path.samestat(info, final) or start.resolve(strict=True) != start:
+                return dict(status='changed')
+        except OSError:
+            return dict(status='changed')
         if row['status'] == 'unreadable':
             result['status'] = 'unreadable'
         db.execute("INSERT OR REPLACE INTO meta VALUES('result',?)",(json.dumps(result),))
@@ -238,7 +278,41 @@ def publish(state, root, scope, database, generation, result, notify=lambda valu
     return head
 
 
-def page(state, record, rel, number, sort, q):
+@lru_cache(maxsize=96)
+def _matching_totals(path, signatures):
+    """Only bind an approved aggregate to the same, still unreadable inode."""
+    result = []
+    with closing(connect(path, immutable=True)) as db:
+        for relative, device, inode, uid in signatures:
+            row = db.execute("""SELECT * FROM entries WHERE key=? AND kind='directory'
+                AND status='unreadable' AND device=? AND inode=?
+                AND NOT EXISTS (SELECT 1 FROM entries WHERE parent=?)""",
+                (key(relative), device, inode, key(relative))).fetchone()
+            if row and json.loads(row['data']).get('uid') == uid:
+                result.append(relative)
+    return result
+
+
+def totals_for(state, root, record, registry):
+    name = record.get('database')
+    approved = registry.get(root['id'], {})
+    if (not approved or not root.get('shared') or record.get('status') != 'partial'
+            or not name or Path(name).name != name or not name.endswith('.sqlite3')):
+        return {}
+    signatures = tuple((rel, str(v['device']), str(v['inode']), v['uid']) for rel,v in approved.items()
+                       if fresh(v['observed_at'], 7*86400))
+    if not signatures:
+        return {}
+    try:
+        matches = _matching_totals(Path(state)/'snapshots'/name, signatures)
+    except (sqlite3.Error, OSError):
+        return {}
+    return {rel:dict(status='restricted_total', disk_bytes=approved[rel]['disk_bytes'],
+                     logical_bytes=approved[rel]['logical_bytes'], total_observed_at=approved[rel]['observed_at'],
+                     listing_complete=False, uid=None) for rel in matches}
+
+
+def page(state, record, rel, number, sort, q, overrides=None):
     name = record['database']
     if Path(name).name != name or not name.endswith('.sqlite3'):
         raise ValueError('无效快照索引')
@@ -255,8 +329,31 @@ def page(state, record, rel, number, sort, q):
         total = db.execute('SELECT COUNT(*) FROM entries WHERE '+where,args).fetchone()[0]
         # Unknown content sizes must sort after measured entries, including in
         # old snapshots that retained the unreadable directory's inode blocks.
-        unknown = "status IN ('unreadable','mount_boundary'),"
-        order = {'size':unknown+'disk_bytes DESC,name,key', 'file_size':unknown+"CASE WHEN kind='file' THEN own_logical ELSE logical_bytes END DESC,name,key",
-                 'name':'kind,name,key','modified':"json_extract(data,'$.mtime_ns') DESC,name,key"}[sort]
-        rows = db.execute('SELECT * FROM entries WHERE '+where+' ORDER BY '+order+' LIMIT 100 OFFSET ?',[*args,(number-1)*100]).fetchall()
-        return public_row(current),[public_row(row) for row in rows],total
+        field, descending = sort_spec(sort)
+        direction = ' DESC' if descending else ' ASC'
+        join = ''
+        if field == 'name':
+            order = 'name' + direction + ',e.key' + direction
+        else:
+            expr = {'disk_bytes': 'disk_bytes',
+                    'logical_bytes': "CASE WHEN kind='file' THEN own_logical ELSE logical_bytes END",
+                    'mtime_ns': "json_extract(data,'$.mtime_ns')"}[field]
+            unknown = "status IN ('unreadable','mount_boundary')" if field != 'mtime_ns' else f'{expr} IS NULL'
+            if overrides and (field != 'mtime_ns' or any('mtime_ns' in x for x in overrides.values())):
+                # A child rescan can move an item across a page boundary. Keep the
+                # immutable base index intact and merge only direct children here.
+                db.execute('CREATE TEMP TABLE latest (child TEXT PRIMARY KEY, metric INTEGER) WITHOUT ROWID')
+                db.executemany('INSERT INTO latest VALUES (?,?)', [(key(k), v[field]) for k,v in overrides.items() if field in v])
+                join = ' LEFT JOIN latest ON latest.child=e.key'
+                if field != 'mtime_ns':
+                    expr = f"CASE WHEN status IN ('unreadable','mount_boundary') THEN NULL ELSE {expr} END"
+                expr = f'CASE WHEN latest.child IS NULL THEN {expr} ELSE latest.metric END'
+                unknown = f'({expr}) IS NULL'
+            order = f'{unknown},{expr}{direction},name,e.key'
+        rows = db.execute('SELECT e.* FROM entries e'+join+' WHERE '+where+' ORDER BY '+order+' LIMIT 100 OFFSET ?',
+                          [*args,(number-1)*100]).fetchall()
+        items = [public_row(row) for row in rows]
+        if overrides:
+            for item in items:
+                item.update(overrides.get(item['relative'], {}))
+        return public_row(current),items,total
