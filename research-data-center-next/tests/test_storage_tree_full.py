@@ -6,13 +6,14 @@ import sqlite3
 from unittest.mock import patch
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'research-progress-next'))
 from research_weekly.project_storage import entries_at, tree_entry, measure
 import storage_tree as tree
 from storage_tree_full import scan, publish, connect, mounted
-from tools.storage_tree_worker import queue_all, run_once
+from tools.storage_tree_worker import queue_all, run_once, worker_heartbeat
 
 
 class FullStorageTests(unittest.TestCase):
@@ -61,6 +62,28 @@ class FullStorageTests(unittest.TestCase):
         self.assertNotIn(self.data,visited)
         self.assertEqual(result['current']['logical_bytes'],3)
         self.assertEqual(result['status'],'complete')
+
+    def test_slow_listing_keeps_worker_available_without_advancing_job(self):
+        original=tree.enqueue(self.state,self.root['id'],'')
+        worker=self.state/'workers'/(tree.digest('local')+'.json')
+        tree.write(worker,dict(node='local',observed_at='2000-01-01T00:00:00+00:00'))
+        self.assertFalse(tree.worker_status(self.state,'local')['available'])
+        pulse=threading.Event()
+        calls=[]
+        def report(path,value):
+            calls.append(threading.current_thread())
+            if len(calls)==1:
+                raise OSError('temporary write failure')
+            tree.write(path,value)
+            pulse.set()
+        with patch('tools.storage_tree_worker.write',side_effect=report):
+            with self.assertRaisesRegex(RuntimeError,'interrupted'):
+                with worker_heartbeat(self.state,'local',interval=0.01):
+                    self.assertTrue(pulse.wait(3))
+                    self.assertTrue(tree.worker_status(self.state,'local')['available'])
+                    self.assertEqual(tree.job_status(self.state,self.root,''),original)
+                    raise RuntimeError('interrupted')
+        self.assertFalse(calls[-1].is_alive())
 
     def test_size_order_across_types_and_pages(self):
         (self.data/'a-small-directory').mkdir()

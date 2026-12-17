@@ -1,17 +1,42 @@
 """Node-local stat-only worker. No SSH credentials, data writes or content hashing."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 import sqlite3
+import threading
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from storage_tree import (digest, directory, fresh, import_roots, lock, read, relative,
                           root_for, scope_key, settings, snapshot_path, stamp, write,
                           member_roots, project_labels)
+
+
+@contextmanager
+def worker_heartbeat(state, node, *, interval=45):
+    """Keep only the worker lease fresh across blocking directory reads."""
+    stop = threading.Event()
+    target = state / 'workers' / (digest(node) + '.json')
+
+    def pulse():
+        while not stop.wait(interval):
+            try:
+                write(target, dict(node=node, observed_at=stamp()))
+            except OSError:
+                # A failed write does not extend the lease. Retry next interval.
+                continue
+
+    thread = threading.Thread(target=pulse, name='storage-heartbeat', daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
 
 
 def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, full_helpers=None, slice_seconds=None):
@@ -22,7 +47,7 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
     write(state / 'workers' / (digest(node) + '.json'), dict(node=node, observed_at=stamp()))
     if not config.get('enabled'):
         return None
-    with lock(state / ('worker-' + digest(node) + '.lock'), nonblocking=True):
+    with lock(state / ('worker-' + digest(node) + '.lock'), nonblocking=True), worker_heartbeat(state, node):
         # Holding the node lock proves that no previous worker is still active.
         # Keep its checkpoint, but show it as waiting while other roots get a turn.
         for path in (state / 'jobs').glob('*.json'):
@@ -56,7 +81,6 @@ def run_once(state, node, measure, *, limit=20000, seconds=40, work_dir=None, fu
                     def notify(value):
                         job.update(progress=value,updated_at=stamp())
                         write(path,job)
-                        write(state/'workers'/(digest(node)+'.json'),dict(node=node,observed_at=stamp()))
                     result = scan(database,root,rel,job['generation'],full_helpers,notify,yield_seconds=slice_seconds)
                     if result['status']=='running':
                         job.update(status='queued',message='检查点已保存，将自动继续完整扫描')
