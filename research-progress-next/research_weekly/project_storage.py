@@ -58,7 +58,7 @@ def stamp():
 
 
 @contextmanager
-def entries_at(path, identity):
+def entries_at(path, identity, *, recheck_inode=None):
     # Anchor every component: O_NOFOLLOW on only the final directory would still
     # allow a renamed ancestor to redirect a queued scan outside its scope.
     parts = Path(path).parts
@@ -69,7 +69,10 @@ def entries_at(path, identity):
             os.close(fd)
             fd = child
         st = os.fstat(fd)
-        if (st.st_dev, st.st_ino) != identity:
+        # Only the OSS tree worker may revalidate a volatile inode, using
+        # metadata on this open descriptor. A device change is never accepted.
+        if st.st_dev != identity[0] or (st.st_ino != identity[1] and
+                                       (recheck_inode is None or not recheck_inode(st))):
             raise OSError('目录在扫描期间被替换')
         with os.scandir(fd) as entries:
             yield entries, fd

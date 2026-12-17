@@ -94,6 +94,28 @@ def mounted(base, mountinfo=Path('/proc/self/mountinfo')):
         return False
 
 
+OSS_MOUNT = Path('/data/share_cold')
+
+
+def _oss_matches(row, st):
+    data = json.loads(row['data'])
+    return (stat.S_ISDIR(st.st_mode) and str(st.st_dev) == row['device']
+            and st.st_uid == data.get('uid') and st.st_mtime_ns == data.get('mtime_ns'))
+
+
+def _root_matches(row, st, path, oss, entries_at):
+    if (row['device'], row['inode']) == (str(st.st_dev), str(st.st_ino)):
+        return True
+    if not oss or not _oss_matches(row, st):
+        return False
+    # Reopen every component without following links, including on resume.
+    try:
+        with entries_at(path, (st.st_dev, st.st_ino)) as (_, fd):
+            return _oss_matches(row, os.fstat(fd))
+    except OSError:
+        return False
+
+
 def scan(database, root, scope, identity, helpers, notify=lambda value: None, *, stop_after_directories=None, yield_seconds=None):
     """Finish the entire scope, recovering from the last committed checkpoint.
 
@@ -116,14 +138,17 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
             return dict(status='mount_boundary')
         if not stat.S_ISDIR(info.st_mode):
             return dict(status='not_directory')
+        oss = root.get('storage_tier') == 'cold' and base.is_relative_to(OSS_MOUNT)
+        if oss and info.st_dev != OSS_MOUNT.lstat().st_dev:
+            return dict(status='mount_boundary')
     except OSError as exc:
         return dict(status='missing' if isinstance(exc, FileNotFoundError) else 'unreadable')
     database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(connect(database)) as db:
         schema(db, identity)
         rootkey = key(scope)
-        stored = db.execute('SELECT device,inode FROM entries WHERE key=?', (rootkey,)).fetchone()
-        if stored and (stored['device'],stored['inode']) != (str(info.st_dev),str(info.st_ino)):
+        stored = db.execute('SELECT device,inode,data FROM entries WHERE key=?', (rootkey,)).fetchone()
+        if stored and not _root_matches(stored, info, start, oss, entries_at):
             return dict(status='changed')
         if not stored:
             insert(db, tree_entry(start, base, info), info, None, pending=1)
@@ -146,7 +171,9 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
             listing_ok = True
             status = 'complete'
             try:
-                with entries_at(current_path, (int(current['device']),int(current['inode']))) as (entries, directory_fd):
+                # ossfs may recycle inode numbers while a listing waits in the queue.
+                checks = {'recheck_inode': lambda st: _oss_matches(current, st)} if oss else {}
+                with entries_at(current_path, (int(current['device']),int(current['inode'])), **checks) as (entries, directory_fd):
                     for entry in entries:
                         path = current_path / entry.name
                         issue = 0
@@ -243,7 +270,8 @@ def scan(database, root, scope, identity, helpers, notify=lambda value: None, *,
             return dict(status='mount_unavailable')
         try:
             final = start.lstat()
-            if not os.path.samestat(info, final) or start.resolve(strict=True) != start:
+            if (start.resolve(strict=True) != start
+                    or not _root_matches(row, final, start, oss, entries_at)):
                 return dict(status='changed')
         except OSError:
             return dict(status='changed')

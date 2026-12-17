@@ -134,6 +134,62 @@ class FullStorageTests(unittest.TestCase):
         self.assertEqual(failed['scan_status'],'mount_unavailable')
         self.assertEqual(tree.saved(self.state,self.root,''),old)
 
+    def test_oss_inode_refresh_on_resume_listing_and_publish(self):
+        self.root['storage_tier']='cold'
+        nested=self.data/'nested'
+        nested.mkdir()
+        (nested/'payload').write_bytes(b'abc')
+        scan(self.db,self.root,'','generation',self.helpers,stop_after_directories=1)
+        with connect(self.db) as db:
+            db.execute("UPDATE entries SET inode='-1'")
+        db.close()
+        with patch('storage_tree_full.OSS_MOUNT',self.base):
+            result=scan(self.db,self.root,'','generation',self.helpers)
+        self.assertEqual(result['status'],'complete')
+        self.assertEqual(result['counts']['entries'],2)
+        self.assertEqual(result['current']['logical_bytes'],3)
+
+    def test_oss_recheck_never_accepts_changed_metadata_links_or_other_volumes(self):
+        self.root['storage_tier']='cold'
+        for name in ('device','mtime','uid','link','denied'):
+            folder=self.data/name
+            folder.mkdir()
+            (folder/'payload').write_bytes(b'abc')
+        scan(self.db,self.root,'','generation',self.helpers,stop_after_directories=1)
+        with connect(self.db) as db:
+            db.execute("UPDATE entries SET inode='-1' WHERE parent IS NOT NULL")
+            db.execute("UPDATE entries SET device='-1' WHERE name='device'")
+            db.execute("UPDATE entries SET data=json_set(data,'$.mtime_ns',-1) WHERE name='mtime'")
+            db.execute("UPDATE entries SET data=json_set(data,'$.uid',-1) WHERE name='uid'")
+        db.close()
+        (self.data/'link').rename(self.base/'outside')
+        (self.data/'link').symlink_to(self.base/'outside')
+        @contextmanager
+        def guarded(path,identity,**kwargs):
+            if path.name=='denied':
+                raise PermissionError(13,'fixture')
+            with entries_at(path,identity,**kwargs) as result: yield result
+        with patch('storage_tree_full.OSS_MOUNT',self.base):
+            result=scan(self.db,self.root,'','generation',(guarded,tree_entry))
+        self.assertEqual(result['counts']['files'],0)
+        self.assertEqual(result['counts']['errors'],5)
+        self.assertEqual(result['counts']['issue_reasons']['permission_denied'],1)
+        self.assertEqual(result['status'],'partial')
+
+    def test_oss_recheck_requires_both_mount_path_and_cold_registration(self):
+        (self.data/'child').mkdir()
+        for tier,mount in [('cold',self.base/'other'),('hot',self.base),('cold',self.base)]:
+            path=self.work/(tier+'-'+mount.name+'.sqlite3')
+            self.root['storage_tier']=tier
+            scan(path,self.root,'','generation',self.helpers,stop_after_directories=1)
+            with connect(path) as db:
+                db.execute("UPDATE entries SET inode='-1'")
+                if tier=='cold' and mount==self.base:
+                    db.execute("UPDATE entries SET data=json_set(data,'$.uid',-1)")
+            db.close()
+            with patch('storage_tree_full.OSS_MOUNT',mount):
+                self.assertEqual(scan(path,self.root,'','generation',self.helpers)['status'],'changed')
+
     def test_cold_object_sizes_and_error_categories(self):
         self.root['storage_tier']='cold'
         tree.write(self.state/'settings.json',dict(enabled=True,scan_mode='full',roots=[self.root]))
