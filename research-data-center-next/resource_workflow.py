@@ -115,9 +115,11 @@ def apply_publications(payload, cfg, con=None):
     pending = {r[0] for r in con.execute("SELECT DISTINCT card_id FROM jobs WHERE status IN ('queued','generating','pending','failed','conflict')")}
     pending.update(r[0] for r in con.execute('SELECT card_id FROM observations WHERE error IS NOT NULL'))
     for item in payload['items']:
-        pub = pubs.get(item['id'])
-        if not pub:
+        cids = (item['id'], *(item.get('merged_ids') or ()))
+        pub_id = next((cid for cid in cids if cid in pubs), None)
+        if not pub_id:
             continue
+        pub = pubs[pub_id]
         meta = item['card']['metadata']
         for field, value in json.loads(pub['fields']).items():
             if field == 'summary':
@@ -126,7 +128,7 @@ def apply_publications(payload, cfg, con=None):
                 meta[field] = value
         item['card'].setdefault('provenance', {}).update(json.loads(pub['provenance']))
         item['card']['publication'] = dict(published_at=pub['published_at'], reviewer=pub['reviewer'],
-                                           update_pending=item['id'] in pending)
+                                           update_pending=any(cid in pending for cid in cids))
     return payload
 
 

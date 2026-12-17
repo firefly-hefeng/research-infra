@@ -243,7 +243,7 @@ window.createResearchWorkspace = function ({ api, openAsset }) {
     if (!library.data) { $("dataset-detail").innerHTML = '<p role="status">正在读取资料…</p>'; return; }
     let id;
     try { id = decodeURIComponent(route[1] || ""); } catch { id = ""; }
-    const item = library.data.items.find(value => value.id === id);
+    const item = library.data.items.find(value => value.id === id || (Array.isArray(value.merged_ids) && value.merged_ids.includes(id)));
     if (!item) { $("dataset-detail").innerHTML = '<h2>未找到这份资料</h2><a href="#data-platform">返回数据集列表</a>'; return; }
     const tab = ["card","files","preview","usage"].includes(route[2]) ? route[2] : "card";
     const card = item.card || {}, meta = card.metadata || {};

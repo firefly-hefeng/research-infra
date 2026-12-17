@@ -30,7 +30,7 @@ from compute_history import KINDS as REPORT_KINDS, read_reports
 from platform_data import literature, servers_snapshot
 from research_portfolio import research_portfolio
 from dataset_cards import card_readme, finalize_cards
-from resource_library import load_library, query_library
+from resource_library import find_library_item, load_library, query_library
 import resource_review
 import resource_workflow
 from resource_directory import load_directory, query_directory, resource_readme
@@ -498,7 +498,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
             markdown = identity.endswith("/README.md")
             if markdown:
                 identity = identity.removesuffix("/README.md")
-            item = next((item for item in payload["items"] if item["id"] == identity), None)
+            item = find_library_item(payload, identity)
             if item is None:
                 return self._error(404, "not_found", "Resource not found.")
             if audio_name is not None:

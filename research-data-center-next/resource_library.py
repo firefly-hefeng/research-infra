@@ -122,6 +122,7 @@ def load_library(data_root, state_dir=None):
             pass
     apply_card_editorials(payload, data_root)
     apply_storage_review(payload, data_root)
+    deduplicate_library_cards(payload)
     finalize_cards(payload)
     return payload
 
@@ -206,8 +207,8 @@ def catalog_title(entry, group, legacy_name):
             return titles[legacy_name] + (f" · {environment}" if environment else "")
         platform = next((label for key, label in (("bilibili", "哔哩哔哩"), ("douyin", "抖音"), ("xiaohongshu", "小红书")) if key in legacy_name), None)
         if platform:
-            phase = "预筛选" if "prefilter" in legacy_name else "整理"
-            revision = " · 第二版" if legacy_name.endswith("-v2") else ""
+            phase = "预筛选" if "prefilter" in legacy_name else ("明细" if "-details-" in legacy_name or legacy_name.endswith("-details") else "整理")
+            revision = " · 第二版" if (legacy_name.endswith("-v2") or "-v2-" in legacy_name) else ""
             return platform + "主题语音候选" + phase + revision
     return FEATURE_TITLES.get(legacy_name, entry["display_name"])
 
@@ -632,12 +633,196 @@ def apply_storage_review(payload, data_root):
                 item["shared_location"] = shared
 
 
+def _shared_root_key(kind, location):
+    """Map a shared hot/cold path or subpath to (tier, kind, slug_casefold) when unambiguous."""
+    if not isinstance(location, str) or kind not in ROOTS:
+        return None
+    for tier, base in (("hot", "/data/share/"), ("cold", "/data/share_cold/")):
+        prefix = base + ROOTS[kind] + "/"
+        if location.startswith(prefix):
+            rest = location[len(prefix):].strip("/")
+            if not rest:
+                return None
+            slug = rest.split("/", 1)[0]
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", slug):
+                return (tier, kind, slug.casefold())
+    return None
+
+
+def _merge_card_into(primary, duplicate):
+    """Absorb non-destructive metadata and alias IDs from a provably duplicate card."""
+    merged_ids = list(primary.get("merged_ids") or [])
+    for cid in (duplicate.get("id"), *(duplicate.get("merged_ids") or ())):
+        if isinstance(cid, str) and cid and cid != primary.get("id") and cid not in merged_ids:
+            merged_ids.append(cid)
+    if merged_ids:
+        primary["merged_ids"] = merged_ids
+
+    aliases = list(primary.get("aliases") or [])
+    for alias in (duplicate.get("title"), *(duplicate.get("aliases") or ())):
+        if isinstance(alias, str) and alias and alias != primary.get("title") and alias not in aliases:
+            aliases.append(alias)
+    primary["aliases"] = aliases
+
+    for key in ("versions", "ledger_sync", "owner", "storage_tier", "ledger_entry", "registry_id", "api_url",
+                "detail_url", "source_url", "count_label", "version"):
+        if duplicate.get(key) and not primary.get(key):
+            primary[key] = duplicate[key]
+    if duplicate.get("ledger_refs"):
+        primary["ledger_refs"] = sorted(set(primary.get("ledger_refs") or ()) | set(duplicate["ledger_refs"]))
+    if not primary.get("shared_location") and duplicate.get("shared_location"):
+        primary["shared_location"] = duplicate["shared_location"]
+    if duplicate.get("use_cases") and not primary.get("use_cases"):
+        primary["use_cases"] = list(duplicate["use_cases"])
+
+    pcard = primary.setdefault("card", {})
+    dcard = duplicate.get("card") or {}
+    if not pcard.get("location") and dcard.get("location"):
+        pcard["location"] = dcard["location"]
+    for key in ("versions", "ledger_sync", "storage_tier", "storage_review", "size", "size_detail",
+                "files_checked_at", "ledger_human_fields"):
+        if dcard.get(key) and not pcard.get(key):
+            pcard[key] = dcard[key]
+    if dcard.get("files") and not pcard.get("files"):
+        pcard["files"] = dcard["files"]
+        if dcard.get("files_note"):
+            pcard["files_note"] = dcard["files_note"]
+    if (dcard.get("preview") or {}).get("available") and not (pcard.get("preview") or {}).get("available"):
+        pcard["preview"] = dcard["preview"]
+    if dcard.get("formats"):
+        pcard["formats"] = sorted(set(pcard.get("formats") or ()) | set(dcard["formats"]))
+    pmeta = pcard.setdefault("metadata", {})
+    for key, val in (dcard.get("metadata") or {}).items():
+        if val and not pmeta.get(key):
+            pmeta[key] = val
+
+
+def find_library_item(payload, identity):
+    """Resolve a resource card by primary ID or backward-compatible merged alias ID."""
+    items = payload.get("items") or []
+    for item in items:
+        if item.get("id") == identity:
+            return item
+    for item in items:
+        if identity in (item.get("merged_ids") or ()):
+            return item
+    return None
+
+
+def deduplicate_library_cards(payload):
+    """Merge provably duplicate multi-source cards while keeping every legacy ID resolvable."""
+    items = list(payload.get("items") or [])
+    if len(items) < 2:
+        return payload
+
+    dropped = set()
+    redirect = {}
+
+    def drop_into(primary, dup):
+        _merge_card_into(primary, dup)
+        dropped.add(dup["id"])
+        redirect[dup["id"]] = primary["id"]
+        for mid in dup.get("merged_ids") or ():
+            redirect[mid] = primary["id"]
+
+    # Pass 1: feishu + inventory sharing exact (kind, casefold title, normalized shared_location)
+    feishu_by_exact = {}
+    for item in items:
+        loc = (item.get("shared_location") or (item.get("card") or {}).get("location") or "").rstrip("/")
+        if item.get("source") == "feishu" and loc:
+            key = (item.get("kind"), (item.get("title") or "").strip().casefold(), loc)
+            feishu_by_exact.setdefault(key, []).append(item)
+    for item in items:
+        if item["id"] in dropped or item.get("source") != "inventory":
+            continue
+        loc = (item.get("shared_location") or (item.get("card") or {}).get("location") or "").rstrip("/")
+        if not loc:
+            continue
+        key = (item.get("kind"), (item.get("title") or "").strip().casefold(), loc)
+        matches = feishu_by_exact.get(key) or []
+        if len(matches) == 1:
+            drop_into(matches[0], item)
+
+    # Pass 2: shared collector root card -> unique non-shared card under the SAME (tier, kind, slug)
+    by_root = {}
+    for item in items:
+        if item["id"] in dropped or item.get("source") == "shared":
+            continue
+        loc = item.get("shared_location") or (item.get("card") or {}).get("location")
+        rk = _shared_root_key(item.get("kind"), loc)
+        if rk is not None:
+            by_root.setdefault(rk, []).append(item)
+    for item in items:
+        if item["id"] in dropped or item.get("source") != "shared":
+            continue
+        loc = item.get("shared_location") or (item.get("card") or {}).get("location")
+        rk = _shared_root_key(item.get("kind"), loc)
+        if rk is None:
+            continue
+        candidates = by_root.get(rk) or []
+        if len(candidates) == 1:
+            target = candidates[0]
+            if target.get("source") in ("feishu", "inventory") or (
+                (target.get("title") or "").strip().casefold() == (item.get("title") or "").strip().casefold()
+            ):
+                drop_into(target, item)
+
+    # Pass 3: feishu + catalog sharing exact (kind, casefold title) with no conflicting shared roots
+    feishu_by_kt = {}
+    for item in items:
+        if item["id"] not in dropped and item.get("source") == "feishu":
+            key = (item.get("kind"), (item.get("title") or "").strip().casefold())
+            feishu_by_kt.setdefault(key, []).append(item)
+    for item in items:
+        if item["id"] in dropped or item.get("source") != "catalog":
+            continue
+        key = (item.get("kind"), (item.get("title") or "").strip().casefold())
+        matches = feishu_by_kt.get(key) or []
+        if len(matches) != 1:
+            continue
+        target = matches[0]
+        t_loc = target.get("shared_location") or (target.get("card") or {}).get("location")
+        c_loc = item.get("shared_location") or (item.get("card") or {}).get("location")
+        if (not t_loc and not c_loc) or (
+            t_loc and c_loc and _shared_root_key(item.get("kind"), t_loc) == _shared_root_key(item.get("kind"), c_loc)
+        ):
+            drop_into(target, item)
+
+    if not dropped:
+        return payload
+
+    surviving = [item for item in items if item["id"] not in dropped]
+    valid_ids = {item["id"] for item in surviving}
+    for item in surviving:
+        card = item.get("card")
+        if isinstance(card, dict) and isinstance(card.get("related_ids"), list):
+            seen, remapped = set(), []
+            for rid in card["related_ids"]:
+                target_id = redirect.get(rid, rid)
+                if target_id != item["id"] and target_id in valid_ids and target_id not in seen:
+                    seen.add(target_id)
+                    remapped.append(target_id)
+            card["related_ids"] = remapped
+
+    payload["items"] = surviving
+    if isinstance(payload.get("sources"), list):
+        counts = {}
+        for item in surviving:
+            src = item.get("source")
+            if isinstance(src, str):
+                counts[src] = counts.get(src, 0) + 1
+        for src_entry in payload["sources"]:
+            if isinstance(src_entry, dict) and src_entry.get("id") in ("shared", "inventory", "catalog", "feishu"):
+                src_entry["count"] = counts.get(src_entry["id"], 0)
+    return payload
+
+
 def query_library(payload, kind="", query="", view=""):
     if kind and kind not in ROOTS or len(query) > 200 or view not in ("", "summary", "recent", "audit"):
         raise ValueError("Invalid library filter")
     terms = query.casefold().split()
     items = [item for item in payload["items"] if (not kind or item["kind"] == kind)
-             and all(word in " ".join(str(v) for v in (item["id"], item["title"], item.get("summary", ""),
+             and all(word in " ".join(str(v) for v in (item["id"], item.get("merged_ids", []), item["title"], item.get("summary", ""),
                      item.get("aliases", []), item.get("use_cases", []), item.get("card", {}).get("metadata", {}).get("tasks", []),
                      item.get("card", {}).get("storage_review", {}).get("label", ""), item.get("card", {}).get("storage_review", {}).get("state", ""))).casefold() for word in terms)]
     if view == "summary":

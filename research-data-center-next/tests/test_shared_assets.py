@@ -8,7 +8,16 @@ from shared_assets import (
     ROOTS, collect, publication_digest, validated,
     validated_aliases, validated_owner, validated_storage_tier,
 )
-from resource_library import add_shared_assets, apply_ledger_snapshot, apply_storage_review, library_payload, query_library
+from resource_library import (
+    add_shared_assets,
+    apply_ledger_snapshot,
+    apply_storage_review,
+    catalog_title,
+    deduplicate_library_cards,
+    find_library_item,
+    library_payload,
+    query_library,
+)
 from dataset_cards import card_readme
 
 
@@ -223,3 +232,109 @@ class SharedAssetTests(unittest.TestCase):
             linked_snap = collect(hot_link)
             self.assertEqual(linked_snap["items"], [])
             self.assertEqual(linked_snap["rejected"], {k: 1 for k in ROOTS})
+
+    def test_deduplicate_library_cards_preserves_aliases_distinct_tiers_and_containers(self):
+        payload = {
+            "sources": [
+                {"id": "catalog", "count": 2},
+                {"id": "feishu", "count": 2},
+                {"id": "inventory", "count": 2},
+                {"id": "shared", "count": 4},
+            ],
+            "items": [
+                # 3-way duplicate: feishu + inventory (exact same subpath) + shared (parent root)
+                {
+                    "id": "recExpresso", "kind": "dataset", "source": "feishu", "title": "Expresso",
+                    "shared_location": "/data/share/datasets/Expresso/expresso.tar",
+                    "card": {"location": "/data/share/datasets/Expresso/expresso.tar", "metadata": {}, "related_ids": ["shared-ds-expresso"]},
+                },
+                {
+                    "id": "inventory-expresso", "kind": "dataset", "source": "inventory", "title": "Expresso",
+                    "shared_location": "/data/share/datasets/Expresso/expresso.tar",
+                    "detail_url": "/docs/cards/reg-expresso.html",
+                    "card": {"location": "/data/share/datasets/Expresso/expresso.tar", "metadata": {"license": "CC-BY"}, "files": ["expresso.tar"]},
+                },
+                {
+                    "id": "shared-ds-expresso", "kind": "dataset", "source": "shared", "title": "expresso",
+                    "shared_location": "/data/share/datasets/Expresso", "storage_tier": "hot",
+                    "owner": "alice", "versions": ["v1"],
+                    "ledger_sync": {"state": "synced", "record_id": "recExpresso"},
+                    "card": {"location": "/data/share/datasets/Expresso", "metadata": {"version": "v1"}},
+                },
+                # Cold tier for same slug MUST NOT merge into hot tier
+                {
+                    "id": "shared-ds-expresso-cold", "kind": "dataset", "source": "shared", "title": "Expresso",
+                    "shared_location": "/data/share_cold/datasets/Expresso", "storage_tier": "cold",
+                    "card": {"location": "/data/share_cold/datasets/Expresso", "metadata": {}},
+                },
+                # Multi-child container root (2 distinct non-shared models under ATST-F): shared root MUST NOT merge
+                {
+                    "id": "inv-atst-1", "kind": "model", "source": "inventory", "title": "ATST Base",
+                    "shared_location": "/data/share/models/ATST-F",
+                    "card": {"location": "/data/share/models/ATST-F", "metadata": {}},
+                },
+                {
+                    "id": "cat-atst-2", "kind": "model", "source": "catalog", "title": "ATST Head",
+                    "shared_location": "/data/share/models/ATST-F/nonverbal-epoch7",
+                    "card": {"location": "/data/share/models/ATST-F/nonverbal-epoch7", "metadata": {}},
+                },
+                {
+                    "id": "shared-model-atst", "kind": "model", "source": "shared", "title": "ATST-F",
+                    "shared_location": "/data/share/models/ATST-F", "storage_tier": "hot",
+                    "card": {"location": "/data/share/models/ATST-F", "metadata": {}},
+                },
+                # Exact feishu + catalog duplicate with no location (MiDasheng pattern)
+                {
+                    "id": "recMidasheng", "kind": "model", "source": "feishu", "title": "MiDasheng Test",
+                    "card": {"location": None, "metadata": {}, "related_ids": ["inventory-expresso"]},
+                },
+                {
+                    "id": "model-midasheng", "kind": "model", "source": "catalog", "title": "MiDasheng Test",
+                    "registry_id": "reg-midasheng",
+                    "card": {"location": None, "metadata": {"license": "restricted"}},
+                },
+                # Distinct shared-only card stays intact
+                {
+                    "id": "shared-ds-mosi", "kind": "dataset", "source": "shared", "title": "MOSI",
+                    "shared_location": "/data/share/datasets/MOSI", "storage_tier": "hot",
+                    "card": {"location": "/data/share/datasets/MOSI", "metadata": {}},
+                },
+            ],
+        }
+        deduplicate_library_cards(payload)
+        ids = [i["id"] for i in payload["items"]]
+        self.assertEqual(ids, [
+            "recExpresso", "shared-ds-expresso-cold", "inv-atst-1", "cat-atst-2",
+            "shared-model-atst", "recMidasheng", "shared-ds-mosi",
+        ])
+        exp = find_library_item(payload, "shared-ds-expresso")
+        self.assertIsNotNone(exp)
+        self.assertEqual(exp["id"], "recExpresso")
+        self.assertEqual(find_library_item(payload, "inventory-expresso")["id"], "recExpresso")
+        self.assertEqual(exp["owner"], "alice")
+        self.assertEqual(exp["versions"], ["v1"])
+        self.assertEqual(exp["detail_url"], "/docs/cards/reg-expresso.html")
+        self.assertEqual(exp["card"]["metadata"]["license"], "CC-BY")
+        self.assertEqual(exp["card"]["related_ids"], [])  # self-link dropped
+        # Remapped related_ids on MiDasheng points to surviving recExpresso
+        mid = find_library_item(payload, "model-midasheng")
+        self.assertEqual(mid["id"], "recMidasheng")
+        self.assertEqual(mid["registry_id"], "reg-midasheng")
+        self.assertEqual(mid["card"]["related_ids"], ["recExpresso"])
+        # Query by merged legacy ID finds canonical card
+        self.assertEqual([i["id"] for i in query_library(payload, query="inventory-expresso")["items"]], ["recExpresso"])
+        self.assertIn("recExpresso", [i["id"] for i in query_library(payload, query="shared-ds-expresso")["items"]])
+        # catalog_title distinguishes details and mid-string -v2- revisions
+        e1 = {"display_name": "topic_patient_media-staged-xiaohongshu-20260717"}
+        e2 = {"display_name": "topic_patient_media-staged-xiaohongshu-details-20260717"}
+        e3 = {"display_name": "topic_patient_media-staged-xiaohongshu-prefilter-20260718"}
+        e4 = {"display_name": "topic_patient_media-staged-xiaohongshu-prefilter-v2-20260718"}
+        self.assertNotEqual(
+            catalog_title(e1, "wuwangwo/fmn", e1["display_name"]),
+            catalog_title(e2, "wuwangwo/fmn", e2["display_name"]),
+        )
+        self.assertNotEqual(
+            catalog_title(e3, "wuwangwo/fmn", e3["display_name"]),
+            catalog_title(e4, "wuwangwo/fmn", e4["display_name"]),
+        )
+        self.assertIn("第二版", catalog_title(e4, "wuwangwo/fmn", e4["display_name"]))
